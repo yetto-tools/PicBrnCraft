@@ -1,0 +1,33 @@
+# Grabar, leer y borrar
+
+> Coloque el chip como indica el dibujo del zócalo. Un chip al revés se puede dañar.
+
+| Chip | Pin 1 del chip en el pin del zócalo de 40 |
+|---|---|
+| 40 y 28 pines | 1 |
+| 18 pines | 2 |
+| 8 y 14 pines | 13 (puede variar según la placa) |
+
+## Con el asistente
+
+Botón **Asistente**: elegir chip, elegir `.hex`, colocar el chip y **Grabar ahora**.
+
+## A mano
+
+Elija el chip, **Cargar** el `.hex`, revise **Fusibles** y pulse **Programar**. Por defecto borra antes y verifica después.
+
+## Leer y respaldar
+
+**Leer** y después **Guardar**. Respalde antes de borrar un chip cuyo programa no tenga. Con protección de código, lo leído no sirve como respaldo.
+
+## Verificar, borrar y blanco
+
+- **Verificar** compara con el archivo cargado. Sin archivo, avisa.
+- **Borrar** permite borrar (solo chips Flash) o comprobar.
+- **Blank** comprueba si está en blanco.
+
+## Fusibles y calibración
+
+Revise oscilador, WDT, MCLRE, LVP y protección de código. En los **16F88x** el firmware de la placa no escribe la segunda palabra de configuración (`0x2008`).
+
+Mantenga activa **Conservar calibración original (OSCCAL)**. Use **CALIB** solo si sabe qué valor escribir.

@@ -8,9 +8,9 @@ comandos, más una extensión de VS Code.
 
 ## Estado
 
-Las pruebas automáticas se ejecutan contra un **programador simulado**. Que algo pase en el
-simulador no garantiza que funcione igual en la placa y el chip reales. El driver USB propio
-para el PL2303 está **sin probar con la placa**.
+El driver USB propio para el PL2303 se probó en una placa K150 real: **programar, leer y borrar**
+funcionan. Las pruebas automáticas, en cambio, se ejecutan contra un **programador simulado**;
+que algo pase en el simulador no garantiza que funcione igual con otras placas o chips.
 
 > [!WARNING]
 > `program`, `erase` y `vtest` sin `--sim` actúan sobre el chip y los voltajes reales.
@@ -23,6 +23,9 @@ para el PL2303 está **sin probar con la placa**.
 - Lista de chips en formato `chipdata.cid`. Incluye una lista mínima propia y puede importar
   la del software K150.
 - Conexión por puerto serie, o directa por USB con un PL2303 usando WinUSB.
+- Cambio del driver de Windows del adaptador desde la app (pide permisos de administrador).
+- Asistentes para configurar el K150 y grabar un PIC, e indicadores de estado de la placa.
+- Editor para añadir o corregir chips que la lista base no tiene.
 - Análisis del firmware de la placa (`epk*.hex`) y corrección de líneas HEX impares.
 - Salida en líneas JSON para integrarlo con otras herramientas.
 
@@ -83,3 +86,9 @@ proyecto independiente, sin relación con los fabricantes de las placas K150 ni 
 ## Licencia
 
 [MIT](LICENSE).
+
+## Documentación y ayuda
+
+- [Manual de usuario](wiki/Manual-de-usuario.md)
+- [Manual técnico](wiki/Manual-técnico.md)
+- [Informar un fallo o pedir una mejora](https://github.com/yetto-tools/PicBrnCraft/issues/new/choose)
