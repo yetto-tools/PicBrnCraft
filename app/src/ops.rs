@@ -219,7 +219,9 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
         for (k, (&a, &b)) in want.fuses.iter().zip(got.fuses.iter()).enumerate() {
             let m = fuse_mask(chip, k);
             if (a ^ b) & m != 0 {
-                errs.push(format!("Fusible {}: esperado {a:04X}, leído {b:04X}", k + 1));
+                let diffs = crate::chipdb::fuse_differences(chip, k, a, b);
+                let detail = if diffs.is_empty() { String::new() } else { format!(" ({})", diffs.join("; ")) };
+                errs.push(format!("Fusible {}: esperado {a:04X}, leído {b:04X}{detail}", k + 1));
             }
         }
     }

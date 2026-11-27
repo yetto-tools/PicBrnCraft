@@ -1,8 +1,8 @@
 //! Respuestas sobre el 16F887, chipdata.cid y el firmware P18A, deducidas del
 //! firmware epk150.hex (direcciones de palabra entre paréntesis). Se muestran en
-//! Ayuda → "Notas 16F887 y chipdata.cid".
+//! Ayuda › "Notas 16F887 y chipdata.cid".
 
-pub const TEXT: &str = r#"Reloj de la placa: cristal de 6 MHz → 1 ciclo de instrucción = 0,667 µs.
+pub const TEXT: &str = r#"Reloj de la placa: cristal de 6 MHz › 1 ciclo de instrucción = 0,667 µs.
 Todo lo de abajo sale del firmware epk150.hex; lo que no se pudo medir está marcado.
 
 1. ¿Qué falla con el 16F887?
@@ -23,8 +23,8 @@ el 16F88x usa 0x0A para terminar.
 Leer CONFIG2 sí funciona: el comando 13 lee 0x2007, 0x2008 y 0x2009 (0x3CA).
 
 2. Comandos con EraseMode=2 y CoreType=bit14_B
-Borrado (0x4A2): 0x09 → espera 32,8 ms → 0x00 Load Configuration (PC=0x2000)
-→ 0x09 (borra programa + configuración + ID) → 32,8 ms → 0x0B (EEPROM) → 32,8 ms.
+Borrado (0x4A2): 0x09 › espera 32,8 ms › 0x00 Load Configuration (PC=0x2000)
+› 0x09 (borra programa + configuración + ID) › 32,8 ms › 0x0B (EEPROM) › 32,8 ms.
 Programa, por palabra (0x208): si es 3FFF solo incrementa; si no: 0x02 + dato,
 0x08, espera ProgramDelay, 0x04 lee y compara, 0x06.
 EEPROM, por byte (0x244): 0x03 + dato, 0x08, espera ProgramDelay, 0x06 (sin leer).
@@ -59,19 +59,19 @@ VPP1 la usan todos los chips de 28 y 40 pines (MCLR en el pin 1 del zócalo),
 así que para el 16F887 en el zócalo la combinación correcta sería Vpp1Vcc.
 Lo que no se puede saber sin medir: si el circuito de VPP1 entrega los 13 V con
 VCC apagado y cuánto tardan en subir. Mídalo sin chip con
-Programador → Voltajes y tiempos → Prueba de voltajes (deja los voltajes
+Programador › Voltajes y tiempos › Prueba de voltajes (deja los voltajes
 encendidos los segundos que elija).
 
 5. VPP1 y VPP2
 Son dos salidas distintas del firmware (RB6 y RB7) que llegan a pines distintos
 del zócalo. Por el uso en chipdata.cid: VPP1 = pin 1 del zócalo (MCLR de los de
 28/40 pines); VPP2 = el MCLR de los chips de 8, 14 y 18 pines en su posición
-(18 pines en el pin 2 → pin 5 del zócalo; 8/14 pines en el pin 13 → pin 16).
+(18 pines en el pin 2 › pin 5 del zócalo; 8/14 pines en el pin 13 › pin 16).
 Esto último es inferido; confírmelo con el circuito o midiendo.
 
 6. ProgramDelay
 Unidad ≈ 0,1 ms: cada unidad son 148 ciclos ≈ 98,7 µs (rutina 0x634).
-50 → ≈ 4,9 ms después de cada Begin Programming (programa, EEPROM y fusibles).
+50 › ≈ 4,9 ms después de cada Begin Programming (programa, EEPROM y fusibles).
 El 16F88x usa temporizado interno; revise en la hoja DS41287 el TPINT de
 memoria de programa y de configuración/EEPROM (de memoria: ≈ 2,5 ms y ≈ 5 ms).
 Si es 5 ms, 50 queda justo; 60 (≈ 5,9 ms) da margen a costa de ~1 s por cada
@@ -91,7 +91,7 @@ Si es 5 ms, 50 queda justo; 60 (≈ 5,9 ms) da margen a costa de ~1 s por cada
 8. ¿Guardar omite las zonas en blanco?
 En esta app sí, a propósito: guarda la ROM hasta la última palabra con datos y
 la EEPROM hasta el último byte distinto de FF; ID y fusibles siempre. Active
-Opciones → "Guardar también las zonas en blanco" para guardar todo.
+Opciones › "Guardar también las zonas en blanco" para guardar todo.
 (El readme dice que MicroBrn guarda mal configuración, ID y EEPROM.)
 
 9. ¿Hay código fuente o protocolo?
@@ -103,9 +103,9 @@ software nuevo.
 
 Velocidad al programar
  • PC ↔ placa: 19200 baudios, 8N1.
- • Reloj ICSP (PGC): 12 ciclos por bit ≈ 8 µs → ≈ 125 kHz (≈ 5,3 µs alto, 2,7 µs bajo).
+ • Reloj ICSP (PGC): 12 ciclos por bit ≈ 8 µs › ≈ 125 kHz (≈ 5,3 µs alto, 2,7 µs bajo).
  • Por palabra con datos: ≈ 0,4 ms de comandos + ProgramDelay (4,9 ms con 50)
-   ≈ 5,3 ms → ≈ 190 palabras/s. Las palabras 3FFF se saltan (≈ 50 µs).
+   ≈ 5,3 ms › ≈ 190 palabras/s. Las palabras 3FFF se saltan (≈ 50 µs).
  • 8192 palabras llenas ≈ 44 s; un programa de 1000 palabras ≈ 5 s más el borrado
    (≈ 0,1 s) y la verificación (lectura ≈ 1 s por cada 1000 palabras a 19200).
 "#;

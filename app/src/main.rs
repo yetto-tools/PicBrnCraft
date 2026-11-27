@@ -9,8 +9,10 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod builtin_chips;
+mod chip_editor;
 mod chipdb;
 mod cli;
+mod drvinstall;
 mod gui;
 mod firmware;
 mod hexfile;
@@ -21,6 +23,7 @@ mod pl2303;
 mod protocol;
 mod settings;
 mod sim;
+mod status;
 
 use std::path::PathBuf;
 

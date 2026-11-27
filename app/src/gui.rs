@@ -14,6 +14,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
+mod wizard;
+
 const SILVER: Color32 = Color32::from_rgb(0xD4, 0xD0, 0xC8);
 const PANEL: Color32 = Color32::from_rgb(0xC0, 0xC0, 0xC0);
 const NAVY: Color32 = Color32::from_rgb(0x00, 0x00, 0x80);
@@ -89,6 +91,8 @@ pub struct App {
     show_driver_guide: bool,
     fw_report: Option<(PathBuf, crate::firmware::FirmwareReport)>,
     show_chip_list: bool,
+    chip_editor: Option<crate::chip_editor::ChipEditor>,
+    wizard: Option<wizard::Wizard>,
     edit_hex: bool,
     edit_cell: Option<(Tab, usize, String)>,
     fuse_text: Vec<String>,
@@ -97,6 +101,40 @@ pub struct App {
     icsp_mode: bool,
     shot: Option<Shot>,
     last_check: Instant,
+    /// Lo último que vio el hilo de detección (adaptador y driver).
+    presence: crate::status::Presence,
+    probe_cfg: Arc<Mutex<crate::status::ProbeConfig>>,
+    probe_rx: Receiver<crate::status::Presence>,
+    /// La placa respondió (firmware, protocolo, hora); se borra si se desconecta o falla.
+    board: Option<(String, i64)>,
+    /// Archivo de la grabación en curso, para anotarla al terminar.
+    pending_program: Option<String>,
+    /// Drivers de Windows posibles para el adaptador detectado (VID, PID).
+    driver_options: Vec<crate::drvinstall::DriverOption>,
+    driver_options_for: Option<(u16, u16)>,
+    driver_pick: usize,
+    driver_confirm: bool,
+    driver_rx: Option<Receiver<(bool, Result<String, String>)>>,
+}
+
+/// Hilo que cada 2 s mira si el adaptador está conectado y qué driver usa (sin tocar la placa).
+fn spawn_probe(
+    ctx: egui::Context,
+    cfg: Arc<Mutex<crate::status::ProbeConfig>>,
+) -> Receiver<crate::status::Presence> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let mut prober = crate::status::Prober::default();
+        loop {
+            let c = cfg.lock().unwrap().clone();
+            if tx.send(prober.probe(&c)).is_err() {
+                break;
+            }
+            ctx.request_repaint();
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    });
+    rx
 }
 
 impl App {
@@ -113,7 +151,19 @@ impl App {
             let c = &chips[chip_idx];
             sim.lock().unwrap().insert_blank(c.chip_id, c.family().word_mask());
         }
+        let probe_cfg = Arc::new(Mutex::new(crate::status::ProbeConfig::from(&s)));
+        let probe_rx = spawn_probe(cc.egui_ctx.clone(), probe_cfg.clone());
         let mut app = App {
+            presence: crate::status::Presence::default(),
+            probe_cfg,
+            probe_rx,
+            board: None,
+            pending_program: None,
+            driver_options: vec![],
+            driver_options_for: None,
+            driver_pick: 0,
+            driver_confirm: false,
+            driver_rx: None,
             s,
             chips,
             chips_source: source.clone(),
@@ -145,6 +195,8 @@ impl App {
             show_driver_guide: false,
             fw_report: None,
             show_chip_list: false,
+            chip_editor: None,
+            wizard: None,
             edit_hex: false,
             edit_cell: None,
             fuse_text: vec![],
@@ -159,6 +211,16 @@ impl App {
             app.push_log("Modo simulador activo: no se usa la placa real".into(), NAVY);
         }
         app.sync_fuse_text();
+        // Primera vez: el asistente de configuración (no en las capturas automáticas).
+        if !app.s.wizard_done && app.shot.is_none() {
+            app.open_wizard(wizard::Kind::Setup);
+        }
+        // Para capturas y pruebas: PICBRNCRAFT_WIZARD=setup|burn abre ese asistente al iniciar.
+        match std::env::var("PICBRNCRAFT_WIZARD").as_deref() {
+            Ok("setup") => app.open_wizard(wizard::Kind::Setup),
+            Ok("burn") => app.open_wizard(wizard::Kind::Burn),
+            _ => {}
+        }
         app
     }
 
@@ -202,7 +264,7 @@ impl App {
         self.sync_fuse_text();
         self.push_log(format!("Chip seleccionado: {}", chip.description()), DARK);
         if chip.is_16f88x() {
-            self.push_log("16F88x: el firmware P18A no graba CONFIG2 (0x2008). Ver Ayuda → Notas 16F887".into(), BAD);
+            self.push_log("16F88x: el firmware P18A no graba CONFIG2 (0x2008). Ver Ayuda › Notas 16F887".into(), BAD);
         }
     }
 
@@ -232,6 +294,14 @@ impl App {
                     );
                 }
                 self.s.push_recent(&path.display().to_string());
+                self.s.last_loaded = Some(crate::settings::LoadedStamp {
+                    path: path.display().to_string(),
+                    at: crate::status::now_secs(),
+                    file_time: self
+                        .file_time
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs() as i64),
+                });
                 self.s.save();
                 self.file = Some(path);
                 self.sync_fuse_text();
@@ -304,7 +374,27 @@ impl App {
             self.push_log("Este chip no tiene tamaño de ROM en la lista".into(), BAD);
             return;
         }
+        // Verificar compara el chip con un archivo; sin archivo compararía contra memoria en blanco.
+        let nothing_loaded = self.file.is_none()
+            && self.file_map.is_none()
+            && self.image.used_rom_words(&chip) == 0
+            && self.image.used_eeprom_bytes() == 0;
+        if matches!(op, Op::Verify(_)) && nothing_loaded {
+            self.push_log(
+                "Verificar compara el chip con un archivo .hex, y no hay ninguno cargado. Cargue el archivo (Cargar) \
+                 y vuelva a verificar, o use Leer para ver lo que tiene el chip."
+                    .into(),
+                BAD,
+            );
+            self.status = "Primero cargue un archivo .hex".into();
+            return;
+        }
         let name = op.name().to_string();
+        self.pending_program = if matches!(op, Op::Program(..)) {
+            Some(self.file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(memoria sin archivo)".into()))
+        } else {
+            None
+        };
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.busy = Some(name.clone());
@@ -320,6 +410,476 @@ impl App {
             let res = ops::run(&conn, Some(sim), &chip, &op, &mut rep);
             let _ = tx.send(Msg::Done(name, res, t0.elapsed().as_secs_f32()));
             ctx.request_repaint();
+        });
+    }
+
+    /// Recibe lo que vio el hilo de detección; si el adaptador acaba de aparecer, prueba la
+    /// conexión (ping: reinicia la placa y pregunta versión, sin encender voltajes).
+    fn poll_presence(&mut self, ctx: &egui::Context) {
+        let cfg = crate::status::ProbeConfig::from(&self.s);
+        {
+            let mut shared = self.probe_cfg.lock().unwrap();
+            if *shared != cfg {
+                *shared = cfg;
+                self.board = None;
+                // Con otra conexión hay que detectar (y comprobar) de nuevo.
+                self.presence = Default::default();
+                while self.probe_rx.try_recv().is_ok() {}
+            }
+        }
+        let mut latest = None;
+        while let Ok(p) = self.probe_rx.try_recv() {
+            latest = Some(p);
+        }
+        let Some(p) = latest else { return };
+        let appeared = p.present && !self.presence.present;
+        if !p.present && self.presence.present {
+            self.push_log(format!("Programador desconectado: {}", p.label), BAD);
+        }
+        if !p.present {
+            self.board = None;
+        }
+        if appeared {
+            self.push_log(format!("Adaptador detectado: {} — driver {}", p.label, p.driver), NAVY);
+        }
+        self.presence = p;
+        self.refresh_driver_options(false);
+        if appeared && self.s.auto_check && self.busy.is_none() && self.shot.is_none() {
+            self.start(ctx, Op::Ping);
+        }
+    }
+
+    /// Editor de chips propios: guarda o borra en user_chips.cid y recarga la lista.
+    fn chip_editor_window(&mut self, ctx: &egui::Context) {
+        use crate::chip_editor::Action;
+        let Some(ed) = self.chip_editor.as_mut() else { return };
+        match ed.show(ctx) {
+            Action::None => {}
+            Action::Close => self.chip_editor = None,
+            Action::Save(chip, original) => {
+                let mut user = chipdb::load_user();
+                if let Some(o) = &original {
+                    user.retain(|c| !c.name.eq_ignore_ascii_case(o));
+                }
+                user.retain(|c| !c.name.eq_ignore_ascii_case(&chip.name));
+                let name = chip.name.clone();
+                let replaces_base = self.chips.iter().any(|c| !c.user && c.name.eq_ignore_ascii_case(&name));
+                user.push(chip);
+                match chipdb::save_user(&user) {
+                    Ok(()) => {
+                        self.push_log(
+                            format!(
+                                "Chip propio {name} guardado en {}{}",
+                                chipdb::user_db_path().display(),
+                                if replaces_base { " (reemplaza al de la lista base)" } else { "" }
+                            ),
+                            OKGREEN,
+                        );
+                        self.reload_chips(&name);
+                        self.chip_editor = None;
+                    }
+                    Err(e) => self.push_log(e, BAD),
+                }
+            }
+            Action::Delete(name) => {
+                let mut user = chipdb::load_user();
+                user.retain(|c| !c.name.eq_ignore_ascii_case(&name));
+                match chipdb::save_user(&user) {
+                    Ok(()) => {
+                        self.push_log(format!("Chip propio {name} eliminado"), NAVY);
+                        let keep = self.chip().name.clone();
+                        self.reload_chips(&keep);
+                        self.chip_editor = None;
+                    }
+                    Err(e) => self.push_log(e, BAD),
+                }
+            }
+        }
+    }
+
+    /// Vuelve a leer la lista (base + propios) y selecciona `name` si existe.
+    fn reload_chips(&mut self, name: &str) {
+        let (chips, source) = crate::cli::load_chips(None, &self.s);
+        self.chips = chips;
+        self.chips_source = source;
+        self.chip_idx = usize::MAX;
+        let idx = self
+            .chips
+            .iter()
+            .position(|c| c.name.eq_ignore_ascii_case(name))
+            .or_else(|| self.chips.iter().position(|c| c.name == "16F887"))
+            .unwrap_or(0);
+        self.select_chip(idx);
+    }
+
+    /// Pasa la app a "Windows (puerto COM)" y elige sola el puerto del adaptador USB-serie.
+    fn use_com_port(&mut self) {
+        self.s.simulate = false;
+        self.s.usb_direct = false;
+        let adapter = self.presence.adapter.as_ref().map(|(v, p, _)| (*v, *p));
+        let port = serialport::available_ports().ok().and_then(|ports| {
+            ports.into_iter().find_map(|p| match p.port_type {
+                serialport::SerialPortType::UsbPort(u) if Some((u.vid, u.pid)) == adapter || adapter.is_none() && u.vid == 0x067B => {
+                    Some(p.port_name)
+                }
+                _ => None,
+            })
+        });
+        match port {
+            Some(name) => {
+                self.push_log(format!("Conexión: Windows (puerto COM) en {name}"), OKGREEN);
+                self.s.port = name;
+            }
+            None => self.push_log(
+                "Conexión: Windows (puerto COM). No se encontró el puerto del adaptador: elíjalo en Programador › Puerto.".into(),
+                NAVY,
+            ),
+        }
+        self.s.save();
+        self.ports = protocol::list_ports_detailed();
+    }
+
+    /// Lista de drivers de Windows para el adaptador detectado; elige el que está en uso.
+    fn refresh_driver_options(&mut self, force: bool) {
+        let id = self.presence.adapter.as_ref().map(|(v, p, _)| (*v, *p));
+        if !force && id == self.driver_options_for {
+            return;
+        }
+        self.driver_options_for = id;
+        self.driver_options = match id {
+            Some((v, p)) => crate::drvinstall::options_for(v, p),
+            None => vec![],
+        };
+        self.driver_pick = self.driver_in_use().unwrap_or(0);
+    }
+
+    /// Índice de la opción que coincide con el servicio que Windows usa ahora.
+    fn driver_in_use(&self) -> Option<usize> {
+        let svc = self.presence.adapter.as_ref().map(|(_, _, s)| s.as_str()).unwrap_or("");
+        if svc.is_empty() {
+            return None;
+        }
+        self.driver_options.iter().position(|o| o.service.eq_ignore_ascii_case(svc))
+    }
+
+    /// Resultado de la instalación de driver (se hace en otro hilo, con permisos de administrador).
+    fn poll_driver_install(&mut self) {
+        let Some(rx) = &self.driver_rx else { return };
+        let Ok((winusb, res)) = rx.try_recv() else { return };
+        self.driver_rx = None;
+        match res {
+            Ok(msg) => {
+                self.push_log(msg, OKGREEN);
+                // La app usa la conexión que corresponde al driver nuevo.
+                self.s.simulate = false;
+                self.s.usb_direct = winusb;
+                self.s.save();
+                self.push_log(
+                    if winusb {
+                        "Conexión de la app: Integrado (USB directo)".into()
+                    } else {
+                        "Conexión de la app: Windows (puerto COM). Revise el número de puerto en Programador › Puerto.".into()
+                    },
+                    NAVY,
+                );
+            }
+            Err(e) => {
+                self.push_log(format!("No se cambió el driver: {e}"), BAD);
+                if winusb {
+                    self.push_log("Alternativa: Guía del driver propio (elegir WinUSB a mano en el Administrador de dispositivos).".into(), NAVY);
+                }
+            }
+        }
+        self.board = None;
+        self.driver_options_for = None; // releer la lista en la próxima detección
+    }
+
+    /// Ventana que confirma el cambio de driver antes de pedir permisos a Windows.
+    fn driver_confirm_window(&mut self, ctx: &egui::Context) {
+        if !self.driver_confirm {
+            return;
+        }
+        let Some(opt) = self.driver_options.get(self.driver_pick).cloned() else {
+            self.driver_confirm = false;
+            return;
+        };
+        let Some((vid, pid, current)) = self.presence.adapter.clone() else {
+            self.driver_confirm = false;
+            return;
+        };
+        let hwid = format!("USB\\VID_{vid:04X}&PID_{pid:04X}");
+        let mut open = true;
+        let mut go = false;
+        egui::Window::new("Cambiar el driver de Windows").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label(RichText::new(format!("Adaptador {hwid} · driver actual: {}", if current.is_empty() { "ninguno" } else { &current })).strong());
+            ui.label(format!("Nuevo driver: {}", opt.label));
+            ui.add_space(4.0);
+            if opt.winusb {
+                ui.label("• El adaptador dejará de ser un puerto COM: MicroBrn y otros programas no lo verán.");
+                ui.label("• PicBrnCraft lo usará con su driver propio (Integrado, USB directo).");
+                if opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false) {
+                    ui.label(
+                        RichText::new("• El INF de WinUSB lo genera la app y no lleva firma: Windows puede pedir confirmación o rechazarlo.")
+                            .color(GRAY),
+                    );
+                } else {
+                    ui.label(RichText::new("• Se usa el paquete WinUSB que ya está instalado en Windows.").color(GRAY));
+                }
+            } else {
+                ui.label("• El adaptador volverá a ser un puerto COM con el driver del fabricante.");
+                ui.label("• PicBrnCraft lo usará como Windows (puerto COM).");
+            }
+            ui.label("• Windows pedirá permisos de administrador. No hace falta tener un chip en el zócalo.");
+            ui.label(RichText::new("• Se puede volver atrás eligiendo el otro driver aquí mismo.").color(GRAY));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(RichText::new("Instalar").strong()).clicked() {
+                    go = true;
+                }
+                if ui.button("Cancelar").clicked() {
+                    self.driver_confirm = false;
+                }
+            });
+        });
+        if !open {
+            self.driver_confirm = false;
+        }
+        if go {
+            self.driver_confirm = false;
+            // Solo el WinUSB propio de la app se genera; uno ya instalado (oem*.inf) se usa tal cual.
+            let generated = opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false);
+            let inf = if opt.winusb && generated {
+                match crate::drvinstall::write_winusb_inf(vid, pid) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        self.push_log(e, BAD);
+                        return;
+                    }
+                }
+            } else {
+                opt.inf.clone()
+            };
+            self.push_log(format!("Instalando driver {} para {hwid}... (acepte el aviso de Windows)", opt.label), NAVY);
+            let (tx, rx) = channel();
+            self.driver_rx = Some(rx);
+            let winusb = opt.winusb;
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let res = crate::drvinstall::install_elevated(&hwid, &inf);
+                let _ = tx.send((winusb, res));
+                ctx.request_repaint();
+            });
+        }
+    }
+
+    /// Franja de indicadores: programador, driver y último firmware.
+    fn indicators(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let card = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
+            egui::Frame::new()
+                .fill(Color32::from_rgb(0xF4, 0xF4, 0xEE))
+                .stroke(Stroke::new(1.0_f32, GRAY))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .show(ui, |ui| add(ui));
+        };
+        let dot = |ui: &mut egui::Ui, c: Color32| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover());
+            ui.painter().circle_filled(r.center(), 6.0, c);
+            ui.painter().circle_stroke(r.center(), 6.0, Stroke::new(1.0_f32, Color32::from_gray(60)));
+        };
+        let busy = self.busy.is_some();
+        ui.horizontal(|ui| {
+            // 1) Programador
+            card(ui, &mut |ui| {
+                ui.horizontal(|ui| {
+                    let (color, title) = match (&self.board, self.presence.present) {
+                        (Some(_), true) if self.s.simulate => (Color32::from_rgb(0x30, 0x80, 0xD0), "Simulador listo"),
+                        (Some(_), true) => (Color32::from_rgb(0x10, 0xA0, 0x30), "K150 conectado y listo"),
+                        (None, true) if busy => (Color32::from_rgb(0xE0, 0xA0, 0x10), "K150 conectado, comprobando..."),
+                        (None, true) => (Color32::from_rgb(0xE0, 0xA0, 0x10), "Adaptador conectado, sin confirmar"),
+                        (_, false) => (Color32::from_rgb(0xC0, 0x20, 0x20), "K150 no detectado"),
+                    };
+                    dot(ui, color);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(title).strong().color(DARK));
+                        let detail = match &self.board {
+                            Some((fw, at)) => format!("{} · firmware {fw} · respondió {}", self.presence.label, crate::status::fmt_time(*at)),
+                            None => self.presence.label.clone(),
+                        };
+                        ui.label(RichText::new(detail).size(11.5).color(GRAY));
+                    });
+                    if ui
+                        .add_enabled(!busy && self.presence.present, egui::Button::new("Comprobar"))
+                        .on_hover_text("Reinicia la placa y pregunta su versión (no enciende voltajes)")
+                        .clicked()
+                    {
+                        self.start(ctx, Op::Ping);
+                    }
+                });
+            });
+            // 2) Driver
+            card(ui, &mut |ui| {
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Driver en uso").strong().color(DARK));
+                        let txt = if self.presence.driver.is_empty() { "—".to_string() } else { self.presence.driver.clone() };
+                        ui.label(RichText::new(txt).monospace().size(11.5).color(NAVY));
+                    });
+                    // Driver de Windows del adaptador: elegir e instalar.
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Driver de Windows:").size(12.0).color(DARK));
+                        let in_use = self.driver_in_use();
+                        let installing = self.driver_rx.is_some();
+                        if self.driver_options.is_empty() {
+                            ui.label(RichText::new("conecte el adaptador para ver los drivers").size(11.5).color(GRAY));
+                        } else {
+                            let label = |i: usize, o: &crate::drvinstall::DriverOption| {
+                                if Some(i) == in_use {
+                                    format!("{} (en uso)", o.label)
+                                } else {
+                                    o.label.clone()
+                                }
+                            };
+                            let shown = self.driver_pick.min(self.driver_options.len() - 1);
+                            let selected_text = label(shown, &self.driver_options[shown]);
+                            let mut pick = shown;
+                            ui.add_enabled_ui(!busy && !installing, |ui| {
+                                egui::ComboBox::from_id_salt("windows_driver").width(330.0).selected_text(selected_text).show_ui(ui, |ui| {
+                                    for (i, o) in self.driver_options.iter().enumerate() {
+                                        ui.selectable_value(&mut pick, i, label(i, o));
+                                    }
+                                });
+                            });
+                            self.driver_pick = pick;
+                            let can = !busy && !installing && self.presence.adapter.is_some() && Some(pick) != in_use;
+                            if ui
+                                .add_enabled(can, egui::Button::new(if installing { "Instalando..." } else { "Instalar" }))
+                                .on_hover_text("Cambia el driver de Windows del adaptador (pide permisos de administrador)")
+                                .clicked()
+                            {
+                                self.driver_confirm = true;
+                            }
+                        }
+                        if ui.small_button("⟳").on_hover_text("Volver a buscar los drivers instalados").clicked() {
+                            self.refresh_driver_options(true);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Conexión de la app:").size(12.0).color(DARK));
+                        // Cómo se conecta PicBrnCraft. Debe corresponder al driver de Windows.
+                        const NAMES: [&str; 3] = ["Windows (puerto COM)", "Integrado (USB directo)", "Simulador"];
+                        let current = if self.s.simulate {
+                            2
+                        } else if self.s.usb_direct {
+                            1
+                        } else {
+                            0
+                        };
+                        let mut choice = current;
+                        ui.add_enabled_ui(!busy, |ui| {
+                            egui::ComboBox::from_id_salt("driver_mode").selected_text(NAMES[current]).show_ui(ui, |ui| {
+                                for (i, name) in NAMES.iter().enumerate() {
+                                    ui.selectable_value(&mut choice, i, *name);
+                                }
+                            });
+                        });
+                        if choice != current {
+                            self.s.simulate = choice == 2;
+                            if choice != 2 {
+                                self.s.usb_direct = choice == 1;
+                            }
+                            self.s.save();
+                            self.push_log(format!("Conexión: {}", NAMES[choice]), NAVY);
+                        }
+                        if ui
+                            .small_button("Administrador de dispositivos...")
+                            .on_hover_text("Abre la guía y el Administrador de dispositivos para cambiar el driver a mano")
+                            .clicked()
+                        {
+                            self.show_driver_guide = true;
+                            if let Err(e) = std::process::Command::new("cmd").args(["/C", "start", "", "devmgmt.msc"]).spawn() {
+                                self.push_log(format!("No se pudo abrir el Administrador de dispositivos: {e}"), BAD);
+                            }
+                        }
+                    });
+                    let svc = self.presence.adapter.as_ref().map(|(_, _, s)| s.clone()).unwrap_or_default();
+                    let mismatch = !self.s.simulate && self.s.usb_direct && !svc.is_empty() && !svc.eq_ignore_ascii_case("winusb");
+                    if mismatch {
+                        // La app quiere hablar por USB directo, pero Windows tiene puesto el driver del fabricante.
+                        ui.label(
+                            RichText::new(format!(
+                                "La app está en \"Integrado (USB directo)\", que necesita WinUSB, pero Windows usa {svc}. Elija una:"
+                            ))
+                            .size(11.0)
+                            .color(BAD),
+                        );
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(!busy, egui::Button::new("Usar puerto COM (recomendado)"))
+                                .on_hover_text("No cambia nada en Windows: la app usa el driver que ya funciona")
+                                .clicked()
+                            {
+                                self.use_com_port();
+                            }
+                            let winusb = self.driver_options.iter().position(|o| o.winusb);
+                            if ui
+                                .add_enabled(!busy && winusb.is_some() && self.driver_rx.is_none(), egui::Button::new("Instalar WinUSB..."))
+                                .on_hover_text("Cambia el driver de Windows (pide permisos de administrador)")
+                                .clicked()
+                            {
+                                if let Some(i) = winusb {
+                                    self.driver_pick = i;
+                                    self.driver_confirm = true;
+                                }
+                            }
+                        });
+                    } else if !self.presence.driver_note.is_empty() {
+                        ui.label(RichText::new(&self.presence.driver_note).size(11.0).color(BAD));
+                    }
+                });
+            });
+            // 3) Último firmware
+            card(ui, &mut |ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Último firmware").strong().color(DARK));
+                    match &self.s.last_loaded {
+                        Some(l) => {
+                            let name = std::path::Path::new(&l.path)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_else(|| l.path.clone());
+                            let modified = l.file_time.map(|t| format!(" (archivo del {})", crate::status::fmt_time(t))).unwrap_or_default();
+                            ui.label(
+                                RichText::new(format!("Cargado: {name} · {}{modified}", crate::status::fmt_time(l.at)))
+                                    .size(11.5)
+                                    .color(DARK),
+                            )
+                            .on_hover_text(&l.path);
+                        }
+                        None => {
+                            ui.label(RichText::new("Cargado: ninguno todavía").size(11.5).color(GRAY));
+                        }
+                    }
+                    match &self.s.last_programmed {
+                        Some(p) => {
+                            let name = std::path::Path::new(&p.path)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_else(|| p.path.clone());
+                            let (mark, color) = if p.ok { ("✔", OKGREEN) } else { ("✖", BAD) };
+                            ui.label(
+                                RichText::new(format!("Grabado: {mark} {name} en {} · {}", p.chip, crate::status::fmt_time(p.at)))
+                                    .size(11.5)
+                                    .color(color),
+                            )
+                            .on_hover_text(&p.message);
+                        }
+                        None => {
+                            ui.label(RichText::new("Grabado: ninguno todavía").size(11.5).color(GRAY));
+                        }
+                    }
+                });
+            });
         });
     }
 
@@ -350,6 +910,31 @@ impl App {
                     self.busy = None;
                     self.rx = None;
                     self.last_time = format!("{secs:.1} s");
+                    // Indicador "conectado y listo": la placa respondió con su firmware.
+                    match &res {
+                        Ok(out) => {
+                            if let Some(fw) = &out.firmware {
+                                self.board = Some((fw.clone(), crate::status::now_secs()));
+                            }
+                        }
+                        Err(e) if e.contains("no respondió") || e.contains("Reinicio") || e.contains("abrir") => {
+                            self.board = None;
+                        }
+                        Err(_) => {}
+                    }
+                    // Indicador de la última grabación.
+                    if let Some(path) = self.pending_program.take() {
+                        let chip = if self.s.simulate {
+                            format!("{} (simulador)", self.chip().name)
+                        } else {
+                            self.chip().name.clone()
+                        };
+                        match &res {
+                            Ok(out) => self.s.record_program(&path, &chip, true, &out.message),
+                            Err(e) => self.s.record_program(&path, &chip, false, e),
+                        }
+                        self.s.save();
+                    }
                     match res {
                         Ok(out) => {
                             self.status = out.message.clone();
@@ -554,6 +1139,34 @@ impl App {
                     ui.close_menu();
                     self.show_chip_list = true;
                 }
+                ui.menu_button("Chips propios", |ui| {
+                    if ui.button("Nuevo chip vacío...").clicked() {
+                        ui.close_menu();
+                        self.chip_editor = Some(crate::chip_editor::ChipEditor::blank());
+                    }
+                    if ui.button(format!("Nuevo a partir de {}...", self.chip().name)).clicked() {
+                        ui.close_menu();
+                        self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
+                    }
+                    let user: Vec<Chip> = self.chips.iter().filter(|c| c.user).cloned().collect();
+                    if !user.is_empty() {
+                        ui.separator();
+                        ui.label(RichText::new("Editar:").color(GRAY));
+                        for c in user {
+                            if ui.button(format!("★ {}", c.name)).clicked() {
+                                ui.close_menu();
+                                self.chip_editor = Some(crate::chip_editor::ChipEditor::new(&c, false));
+                            }
+                        }
+                    }
+                    ui.separator();
+                    if ui.button("Abrir la carpeta del archivo").clicked() {
+                        ui.close_menu();
+                        let dir = crate::settings::data_dir();
+                        let _ = std::fs::create_dir_all(&dir);
+                        let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                    }
+                });
                 ui.separator();
                 let mut changed = false;
                 changed |= ui.checkbox(&mut self.s.erase_first, "Borrar antes de programar").changed();
@@ -562,12 +1175,30 @@ impl App {
                 changed |= ui.checkbox(&mut self.s.keep_cal, "Conservar calibración original (OSCCAL)").changed();
                 changed |= ui.checkbox(&mut self.s.auto_reload, "Recargar el archivo si cambia").changed();
                 changed |= ui.checkbox(&mut self.s.save_full, "Guardar también las zonas en blanco").changed();
+                changed |= ui
+                    .checkbox(&mut self.s.auto_check, "Comprobar la placa al conectarla (sin voltajes)")
+                    .changed();
                 ui.checkbox(&mut self.icsp_mode, "Modo ICSP");
                 if changed {
                     self.s.save();
                 }
             });
             ui.menu_button("Ayuda", |ui| {
+                ui.menu_button("Asistentes", |ui| {
+                    if ui.button("Configurar el K150 (primer uso)").clicked() {
+                        ui.close_menu();
+                        self.open_wizard(wizard::Kind::Setup);
+                    }
+                    if ui.button("Grabar un PIC paso a paso").clicked() {
+                        ui.close_menu();
+                        self.open_wizard(wizard::Kind::Burn);
+                    }
+                    if ui.button("Añadir un chip nuevo").clicked() {
+                        ui.close_menu();
+                        self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
+                    }
+                });
+                ui.separator();
                 if ui.button("Notas 16F887 y chipdata.cid").clicked() {
                     ui.close_menu();
                     self.show_notes = true;
@@ -596,6 +1227,10 @@ impl App {
             .stroke(Stroke::new(1.0_f32, GRAY));
             ui.add_enabled(enabled, b).on_hover_text(hint).clicked()
         };
+        ui.add_space(4.0);
+        if big(ui, "★", "Asistente", Color32::from_rgb(0x24, 0x57, 0xA6), idle, "Grabar un PIC paso a paso") {
+            self.open_wizard(wizard::Kind::Burn);
+        }
         ui.add_space(4.0);
         if big(ui, "▶", "Programar", Color32::from_rgb(0xA0, 0x00, 0x00), idle, "Programar el chip") {
             self.start(ctx, Op::Program(self.image.clone(), self.program_options()));
@@ -646,7 +1281,7 @@ impl App {
     fn chip_panel(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         ui.label(RichText::new("Selector de chip").strong());
-        let current = self.chip().name.clone();
+        let current = if self.chip().user { format!("★ {}", self.chip().name) } else { self.chip().name.clone() };
         let mut pick = None;
         egui::ComboBox::from_id_salt("chip_select")
             .width(ui.available_width() - 4.0)
@@ -660,7 +1295,8 @@ impl App {
                     if (!f.is_empty() && !c.name.to_ascii_uppercase().contains(&f)) || (self.only_included && !c.include) {
                         continue;
                     }
-                    if ui.selectable_label(i == self.chip_idx, RichText::new(&c.name).monospace()).clicked() {
+                    let text = if c.user { format!("★ {} (propio)", c.name) } else { c.name.clone() };
+                    if ui.selectable_label(i == self.chip_idx, RichText::new(text).monospace()).clicked() {
                         pick = Some(i);
                     }
                 }
@@ -668,6 +1304,20 @@ impl App {
         if let Some(i) = pick {
             self.select_chip(i);
         }
+        ui.horizontal(|ui| {
+            if ui.small_button("➕ Nuevo chip").on_hover_text("Añadir un PIC que la lista no tiene").clicked() {
+                self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
+            }
+            let label = if self.chip().user { "✏ Editar" } else { "✏ Copiar y ajustar" };
+            if ui
+                .small_button(label)
+                .on_hover_text("Cambiar los parámetros de grabado; se guarda como chip propio")
+                .clicked()
+            {
+                let user = self.chip().user;
+                self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), !user));
+            }
+        });
         let chip = self.chip().clone();
         ui.add_space(6.0);
         egui::Grid::new("chip_info").num_columns(2).spacing([8.0, 3.0]).striped(true).show(ui, |ui| {
@@ -957,7 +1607,7 @@ impl App {
                                 a.revision(),
                                 a.bcd_device,
                                 a.driver,
-                                if a.ready() { "→ listo" } else { "→ falta cambiarlo a WinUSB (vea la guía)" }
+                                if a.ready() { "› listo" } else { "› falta cambiarlo a WinUSB (vea la guía)" }
                             ))
                             .monospace()
                             .color(if a.ready() { OKGREEN } else { BAD }),
@@ -1177,8 +1827,8 @@ impl App {
             egui::Window::new("Protocolo").open(&mut open).collapsible(false).show(ctx, |ui| {
                 ui.label("Protocolo serie P18A del firmware K150 (8N1, reinicio por DTR).");
                 ui.label("Al reiniciar la placa envía 'B' y el tipo de firmware (3 = K150).");
-                ui.label("Cada operación: 'P' → 'P', configurar chip (3) → 'I', voltajes (4) → 'V',");
-                ui.label("comando, voltajes apagados (5) → 'v' y salir (1) → 'Q'.");
+                ui.label("Cada operación: 'P' › 'P', configurar chip (3) › 'I', voltajes (4) › 'V',");
+                ui.label("comando, voltajes apagados (5) › 'v' y salir (1) › 'Q'.");
                 ui.label(format!("Programador elegido: {}  •  {} a {} baudios", self.s.programmer, self.s.port, self.s.baud));
             });
             self.show_protocol = open;
@@ -1322,9 +1972,17 @@ impl eframe::App for App {
         if self.busy.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
+        self.poll_presence(ctx);
+        self.poll_driver_install();
+        if self.driver_rx.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
         egui::TopBottomPanel::top("menu").frame(egui::Frame::new().fill(SILVER).inner_margin(4.0)).show(ctx, |ui| {
             self.menu(ui, ctx);
         });
+        egui::TopBottomPanel::top("indicators")
+            .frame(egui::Frame::new().fill(SILVER).inner_margin(egui::Margin::symmetric(6, 4)))
+            .show(ctx, |ui| self.indicators(ui, ctx));
         egui::TopBottomPanel::bottom("status")
             .frame(egui::Frame::new().fill(SILVER).inner_margin(egui::Margin::symmetric(8, 4)))
             .show(ctx, |ui| {
@@ -1382,6 +2040,9 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(Color32::from_rgb(0xF4, 0xF4, 0xEE)).inner_margin(8.0))
             .show(ctx, |ui| self.memory_view(ui));
         self.dialogs(ctx);
+        self.driver_confirm_window(ctx);
+        self.chip_editor_window(ctx);
+        self.wizard_window(ctx);
         self.take_screenshot(ctx);
     }
 }

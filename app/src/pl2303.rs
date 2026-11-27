@@ -137,7 +137,7 @@ impl Pl2303Link {
             .find(|d| d.vendor_id() == VID && PIDS.contains(&d.product_id()))
             .ok_or(
                 "No se encontró ningún PL2303 con WinUSB. Conecte la placa y cambie su driver a WinUSB \
-                 (Puerto serie → Guía del driver propio).",
+                 (Puerto serie › Guía del driver propio).",
             )?;
         let legacy = info.device_version() < 0x0300 && info.device_version() != 0;
         let device = info.open().map_err(|e| {
@@ -156,7 +156,7 @@ impl Pl2303Link {
         })?;
 
         // ---- Arranque del dispositivo, como ser2pl64.sys 3.3.11.152 (función 0x29B78) ----
-        // 1) ¿Tiene EEPROM con la firma 067B? (0x1BB28 → lectura de EEPROM 0x1C694:
+        // 1) ¿Tiene EEPROM con la firma 067B? (0x1BB28 › lectura de EEPROM 0x1C694:
         //    escribir 0x0404 con la dirección, consultar estado 0x8484, leer el dato en 0x8383).
         let signature = [eeprom_read(&iface, 0)?, eeprom_read(&iface, 1)?];
         let has_eeprom = signature == [0x7B, 0x06];
@@ -171,7 +171,7 @@ impl Pl2303Link {
             read_reg(&iface, r)?;
         }
 
-        // ---- Abrir el puerto, como la función 0x164C8 → 0x1A27C ----
+        // ---- Abrir el puerto, como la función 0x164C8 › 0x1A27C ----
         // 4) CLEAR_FEATURE(DEVICE_REMOTE_WAKEUP) (0x1C3E8).
         iface
             .control_out_blocking(
@@ -283,20 +283,25 @@ el chip es HXA/XA o un clon, que es lo que rechazan los drivers nuevos de Prolif
 (error 10). No hace falta firmar ni instalar ningún driver nuestro: se usa WinUSB,
 que ya viene en Windows.
 
-Cambiar a WinUSB (una vez):
+Forma rápida: en la franja de arriba, "Driver de Windows", elija "WinUSB" y pulse
+Instalar (Windows pide permisos de administrador). Para volver, elija el driver
+Prolific y pulse Instalar. Si Windows rechaza el INF de WinUSB (no lleva firma), use
+la forma manual:
+
+Cambiar a WinUSB a mano (una vez):
  1. Conecte el K150. Abra el Administrador de dispositivos.
- 2. Clic derecho en "Prolific USB-to-Serial Comm Port (COMx)" → Actualizar controlador.
- 3. "Buscar controladores en mi equipo" → "Elegir en una lista de controladores...".
+ 2. Clic derecho en "Prolific USB-to-Serial Comm Port (COMx)" › Actualizar controlador.
+ 3. "Buscar controladores en mi equipo" › "Elegir en una lista de controladores...".
  4. Quite "Mostrar hardware compatible" y elija "Dispositivos de bus serie universal"
-    (o "Universal Serial Bus devices") → fabricante "WinUsb Device" → "WinUsb Device".
+    (o "Universal Serial Bus devices") › fabricante "WinUsb Device" › "WinUsb Device".
  5. Acepte el aviso. El adaptador deja de ser un puerto COM.
  Alternativa: el programa libre Zadig hace lo mismo (elija el dispositivo 067B:2303 y WinUSB).
 
 Usarlo: en Puerto serie marque "PL2303 directo por USB" y pulse "Probar conexión".
 
 Volver al puerto COM (para otros programas):
- Administrador de dispositivos → clic derecho en el dispositivo → Desinstalar el
- dispositivo → desconecte y vuelva a conectar; Windows usa otra vez el driver de
+ Administrador de dispositivos › clic derecho en el dispositivo › Desinstalar el
+ dispositivo › desconecte y vuelva a conectar; Windows usa otra vez el driver de
  Prolific que ya tiene instalado (el 3.3.11.152 de su instalador v1.2.1.0).
 
 Por qué no un driver de kernel propio: Windows de 64 bits solo carga drivers de

@@ -1,7 +1,27 @@
-//! Preferencias guardadas entre sesiones (%APPDATA%\k150-studio\config.json).
+//! Preferencias guardadas entre sesiones (%APPDATA%\PicBrnCraft\config.json).
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+
+/// Último archivo HEX abierto en la app.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LoadedStamp {
+    pub path: String,
+    /// Cuándo se abrió (segundos Unix).
+    pub at: i64,
+    /// Fecha de modificación del archivo en disco (segundos Unix).
+    pub file_time: Option<i64>,
+}
+
+/// Última grabación de un chip.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProgrammedStamp {
+    pub path: String,
+    pub chip: String,
+    pub at: i64,
+    pub ok: bool,
+    pub message: String,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -27,6 +47,12 @@ pub struct Settings {
     /// ProgramDelay elegido por el usuario (0 = el del chip).
     pub delay_override: u8,
     pub vtest_secs: u32,
+    pub last_loaded: Option<LoadedStamp>,
+    pub last_programmed: Option<ProgrammedStamp>,
+    /// Probar la conexión (sin voltajes) cuando aparece el adaptador.
+    pub auto_check: bool,
+    /// Ya se mostró (o se cerró) el asistente de primer uso.
+    pub wizard_done: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +76,10 @@ impl Default for Settings {
             power_override: String::new(),
             delay_override: 0,
             vtest_secs: 10,
+            last_loaded: None,
+            last_programmed: None,
+            auto_check: true,
+            wizard_done: false,
         }
     }
 }
@@ -106,6 +136,17 @@ impl Settings {
             c.program_delay = self.delay_override;
         }
         c
+    }
+
+    /// Anota una grabación (la ventana y la línea de comandos la comparten).
+    pub fn record_program(&mut self, path: &str, chip: &str, ok: bool, message: &str) {
+        self.last_programmed = Some(ProgrammedStamp {
+            path: path.to_string(),
+            chip: chip.to_string(),
+            at: crate::status::now_secs(),
+            ok,
+            message: message.to_string(),
+        });
     }
 
     pub fn push_recent(&mut self, file: &str) {

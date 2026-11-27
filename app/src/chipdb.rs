@@ -94,6 +94,8 @@ pub struct Chip {
     pub icsp_only: bool,
     pub chip_id: u16,
     pub lists: Vec<FuseList>,
+    /// Chip agregado por la persona (lista propia `user_chips.cid`), no de la lista base.
+    pub user: bool,
 }
 
 impl Chip {
@@ -274,6 +276,7 @@ fn new_chip(name: &str) -> Chip {
         icsp_only: false,
         chip_id: 0xFFFF,
         lists: vec![],
+        user: false,
     }
 }
 
@@ -405,4 +408,169 @@ pub fn default_paths() -> Vec<std::path::PathBuf> {
 /// Lista pequeña incluida en el programa, por si no se encuentra un chipdata.cid.
 pub fn builtin() -> Vec<Chip> {
     parse(crate::builtin_chips::TEXT)
+}
+
+// ---------------- Chips propios (los que la lista base no tiene) ----------------
+
+/// Valores que acepta cada campo, para los menús del editor.
+pub const CORE_TYPES: [&str; 13] = [
+    "bit12_A", "bit12_B", "NewF12B", "bit14_A", "bit14_B", "bit14_C", "bit14_D", "bit14_E", "bit14_F", "bit14_G", "bit16_A",
+    "bit16_B", "bit16_C",
+];
+pub const POWER_SEQUENCES: [&str; 7] = ["Vcc", "VccVpp1", "VccVpp2", "Vpp1Vcc", "Vpp2Vcc", "VccFastVpp1", "VccFastVpp2"];
+pub const SOCKETS: [&str; 7] = ["8pin", "14pin", "18pin", "28Npin", "28Wpin", "40pin", "0pin"];
+
+/// Archivo con los chips agregados por la persona. Se lee después de la lista base y sus
+/// chips reemplazan a los de igual nombre.
+pub fn user_db_path() -> std::path::PathBuf {
+    crate::settings::data_dir().join("user_chips.cid")
+}
+
+pub fn load_user() -> Vec<Chip> {
+    let path = user_db_path();
+    let Ok(bytes) = std::fs::read(&path) else { return vec![] };
+    let mut chips = parse(&String::from_utf8_lossy(&bytes));
+    for c in chips.iter_mut() {
+        c.user = true;
+    }
+    chips
+}
+
+pub fn save_user(chips: &[Chip]) -> Result<(), String> {
+    let path = user_db_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("No se pudo crear {}: {e}", dir.display()))?;
+    }
+    let mut text = String::from(
+        "; Chips propios de PicBrnCraft (los que la lista base no tiene o que se corrigieron).\r\n\
+         ; Mismo formato que chipdata.cid. Se puede editar desde Opciones → Chips propios.\r\n\r\n",
+    );
+    for c in chips {
+        text.push_str(&c.to_cid_block().replace('\n', "\r\n"));
+        text.push_str("\r\n");
+    }
+    std::fs::write(&path, text).map_err(|e| format!("No se pudo guardar {}: {e}", path.display()))
+}
+
+/// Une la lista base con los chips propios (los propios reemplazan a los de igual nombre).
+pub fn merge(mut base: Vec<Chip>, user: Vec<Chip>) -> Vec<Chip> {
+    for u in user {
+        match base.iter().position(|c| c.name.eq_ignore_ascii_case(&u.name)) {
+            Some(i) => base[i] = u,
+            None => base.push(u),
+        }
+    }
+    base
+}
+
+/// En palabras, qué opciones de la palabra de fusibles `k` cambian entre `want` y `got`:
+/// "MCLRE: Activado › Desactivado".
+pub fn fuse_differences(chip: &Chip, k: usize, want: u16, got: u16) -> Vec<String> {
+    chip.lists
+        .iter()
+        .filter(|l| l.fuse == k)
+        .filter_map(|l| {
+            let (a, b) = (l.selected(want), l.selected(got));
+            if a == b {
+                return None;
+            }
+            let name = |i: Option<usize>| i.map(|i| l.options[i].name.clone()).unwrap_or_else(|| "(otro valor)".into());
+            Some(format!("{}: {} › {}", l.name, name(a), name(b)))
+        })
+        .collect()
+}
+
+/// Las líneas LISTn FUSEm de una lista de fusibles, como en chipdata.cid.
+pub fn lists_to_text(lists: &[FuseList]) -> String {
+    let mut out = String::new();
+    for (i, l) in lists.iter().enumerate() {
+        out.push_str(&format!("LIST{} FUSE{} \"{}\"", i + 1, l.fuse + 1, l.name));
+        for o in &l.options {
+            out.push_str(&format!(" \"{}\"={:04X}", o.name, o.value));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Lee líneas LIST...; devuelve las listas y cuántas líneas no se entendieron.
+pub fn lists_from_text(text: &str) -> (Vec<FuseList>, usize) {
+    let lines: Vec<&str> = text.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    let chips = parse(&format!("CHIPname=X\n{}", lines.join("\n")));
+    let lists = chips.into_iter().next().map(|c| c.lists).unwrap_or_default();
+    let bad = lines.len().saturating_sub(lists.len());
+    (lists, bad)
+}
+
+impl Chip {
+    /// Un chip en blanco para empezar a llenarlo en el editor.
+    pub fn empty(name: &str) -> Chip {
+        let mut c = new_chip(name);
+        c.socket = "40pin".into();
+        c.erase_mode = 2;
+        c.program_delay = 50;
+        c.fuse_blank = vec![0x3FFF];
+        c.user = true;
+        c
+    }
+
+    /// El bloque de texto de este chip en formato chipdata.cid.
+    pub fn to_cid_block(&self) -> String {
+        let yn = |b: bool| if b { "Y" } else { "N" };
+        let mut s = String::new();
+        s.push_str(&format!("CHIPname={}\n", self.name));
+        s.push_str(&format!("INCLUDE={}\n", yn(self.include)));
+        s.push_str(&format!("KITSRUS.COM={}\n", self.socket));
+        s.push_str(&format!("EraseMode={}\n", self.erase_mode));
+        s.push_str(&format!("FlashChip={}\n", yn(self.flash)));
+        s.push_str(&format!("PowerSequence={}\n", self.power_sequence));
+        s.push_str(&format!("ProgramDelay={}\n", self.program_delay));
+        s.push_str(&format!("ProgramFlag2={}\n", self.program_tries));
+        s.push_str(&format!("PanelSizing={}\n", self.panel_sizing));
+        s.push_str(&format!("CoreType={}\n", self.core_type));
+        s.push_str(&format!("ROMsize={:06X}\n", self.rom_size));
+        s.push_str(&format!("EEPROMsize={:08X}\n", self.eeprom_size));
+        let blank: Vec<String> = self.fuse_blank.iter().map(|f| format!("{f:04X}")).collect();
+        s.push_str(&format!("FUSEblank={}\n", blank.join(" ")));
+        s.push_str(&format!("CPwarn={}\n", yn(self.cp_warn)));
+        s.push_str(&format!("CALword={}\n", yn(self.cal_word)));
+        s.push_str(&format!("BandGap={}\n", yn(self.band_gap)));
+        s.push_str(&format!("ICSPonly={}\n", yn(self.icsp_only)));
+        s.push_str(&format!("ChipID={:04X}\n", self.chip_id));
+        s.push_str(&lists_to_text(&self.lists));
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explains_fuse_differences() {
+        let base = builtin();
+        let c = base.iter().find(|c| c.name == "16F887").unwrap();
+        let d = fuse_differences(c, 0, 0x3FFF, 0x20D4);
+        let text = d.join("; ");
+        assert!(text.contains("Oscilador: EXTRC_CLKOUT › INTRC_IO"), "{text}");
+        assert!(text.contains("MCLRE: Activado › Desactivado"), "{text}");
+        assert!(text.contains("WDT: Activado › Desactivado"), "{text}");
+    }
+
+    #[test]
+    fn chip_block_roundtrip() {
+        let base = builtin();
+        let c = base.iter().find(|c| c.name == "16F887").unwrap();
+        let again = parse(&c.to_cid_block());
+        assert_eq!(again.len(), 1);
+        let a = &again[0];
+        assert_eq!(a.rom_size, c.rom_size);
+        assert_eq!(a.eeprom_size, c.eeprom_size);
+        assert_eq!(a.chip_id, c.chip_id);
+        assert_eq!(a.core_type, c.core_type);
+        assert_eq!(a.lists.len(), c.lists.len());
+        assert_eq!(a.lists[0].options[1].value, c.lists[0].options[1].value);
+        let (lists, bad) = lists_from_text(&lists_to_text(&c.lists));
+        assert_eq!((lists.len(), bad), (c.lists.len(), 0));
+    }
 }

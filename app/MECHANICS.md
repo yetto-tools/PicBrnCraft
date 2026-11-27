@@ -147,8 +147,9 @@ relleno 0xFF), 7 palabras de fusibles little-endian (relleno 0xFFFF).
     (registros 0 y 1), 0x1C9FC GPIO 0x0606, lecturas 0x8686/0x8787/0x8C8C–0x8F8F (estado/GPIO).
   - Velocidad por defecto al arrancar 0x4B0 = 1200 baudios (0x29DAC); la app pone 19200.
 * El tipo de chip interno (campo +0x2FC) no se localizó; la app usa "antiguo" si bcdDevice < 0x0300 (**estimado**).
-* **Sin probar con la placa**: el adaptador aún usa el driver de Prolific. Un driver de kernel propio no se
-  hizo: Windows de 64 bits exige firma de Microsoft.
+* **Probado en la placa** (noviembre de 2026, adaptador 067B:2303 con WinUSB): conexión, programar,
+  leer y borrar funcionan. Un driver de kernel propio no se hizo: Windows de 64 bits exige firma de
+  Microsoft.
 
 ## Secuencia de cada operación (implementada en ops.rs)
 

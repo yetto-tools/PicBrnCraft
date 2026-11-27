@@ -16,6 +16,8 @@ const HELP: &str = "PicBrnCraft cli - programador PIC para placas K150 (protocol
   ports                          Lista los puertos serie y su chip USB-serie
   ping                           Prueba la conexión con la placa (sin voltajes)
   usb-list                       PL2303 que el driver propio puede abrir (WinUSB)
+  drivers [--vid 067B --pid 2303]  Drivers de Windows posibles para el adaptador
+  driver-install --hwid ID --inf ARCHIVO  Instala ese driver (como administrador)
   driver-guide                   Cómo pasar el PL2303 a WinUSB y volver atrás
   chips                          Lista los chips de chipdata.cid
   chip <NOMBRE>                  Muestra los datos y fusibles de un chip
@@ -56,7 +58,9 @@ struct Args {
 
 fn parse(args: &[String]) -> Args {
     let mut a = Args { cmd: String::new(), positional: vec![], flags: Default::default() };
-    let with_value = ["--port", "--baud", "--cid", "--chip", "--power", "--delay", "--seconds"];
+    let with_value = [
+        "--port", "--baud", "--cid", "--chip", "--power", "--delay", "--seconds", "--hwid", "--inf", "--result", "--vid", "--pid",
+    ];
     let mut i = 0;
     while i < args.len() {
         let s = &args[i];
@@ -104,9 +108,20 @@ impl Reporter for Out {
     }
 }
 
+/// Lista base más los chips propios (`user_chips.cid`), que reemplazan a los de igual nombre.
+pub fn load_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String) {
+    let (base, source) = load_base_chips(cid, settings);
+    let user = chipdb::load_user();
+    if user.is_empty() {
+        return (base, source);
+    }
+    let n = user.len();
+    (chipdb::merge(base, user), format!("{source} + {n} chips propios"))
+}
+
 /// Lista de chips: la indicada con --cid; si no, la propia de PicBrnCraft. Si aún no existe,
 /// se importa una vez desde un chipdata.cid encontrado y desde entonces no se vuelve a leer.
-pub fn load_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String) {
+fn load_base_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String) {
     if let Some(c) = cid {
         if let Ok(chips) = chipdb::load(std::path::Path::new(c)) {
             return (chips, c.to_string());
@@ -191,6 +206,45 @@ pub fn main(args: &[String]) -> i32 {
         }
         return 0;
     }
+    if a.cmd == "drivers" {
+        // Drivers de Windows posibles para un adaptador (por defecto el PL2303 067B:2303).
+        let hex = |k: &str, d: u16| a.flags.get(k).and_then(|v| u16::from_str_radix(v, 16).ok()).unwrap_or(d);
+        let (vid, pid) = (hex("--vid", 0x067B), hex("--pid", 0x2303));
+        let opts = crate::drvinstall::options_for(vid, pid);
+        if json {
+            let list: Vec<_> = opts
+                .iter()
+                .map(|o| json!({"label":o.label,"inf":o.inf.display().to_string(),"service":o.service,"winusb":o.winusb}))
+                .collect();
+            println!("{}", json!({"type":"result","ok":true,"hwid":format!("USB\\VID_{vid:04X}&PID_{pid:04X}"),"drivers":list}));
+        } else {
+            for o in opts {
+                println!("{}\n    {}", o.label, o.inf.display());
+            }
+        }
+        return 0;
+    }
+    if a.cmd == "driver-install" {
+        // Lo lanza la ventana con permisos de administrador (runas); también sirve a mano.
+        let (Some(hwid), Some(inf)) = (a.flags.get("--hwid"), a.flags.get("--inf")) else {
+            return fail("Faltan --hwid y --inf");
+        };
+        let res = crate::drvinstall::install_now(hwid, std::path::Path::new(inf));
+        let (code, text) = match &res {
+            Ok(true) => (0, "Driver instalado. Windows pide reiniciar el equipo para terminar.".to_string()),
+            Ok(false) => (0, "Driver instalado. Desconecte y vuelva a conectar la placa si no se actualiza solo.".to_string()),
+            Err(e) => (1, e.clone()),
+        };
+        if let Some(r) = a.flags.get("--result") {
+            let _ = std::fs::write(r, &text);
+        }
+        if json {
+            println!("{}", json!({"type":"result","ok":code == 0,"message":text}));
+        } else {
+            println!("{text}");
+        }
+        return code;
+    }
     if a.cmd == "make-icon" {
         // Guarda el ícono en PNG (para la extensión de VS Code, accesos directos, etc.).
         let out = a.positional.first().cloned().unwrap_or_else(|| "PicBrnCraft.png".into());
@@ -255,7 +309,7 @@ pub fn main(args: &[String]) -> i32 {
         if json {
             let list: Vec<_> = chips
                 .iter()
-                .map(|c| json!({"name":c.name,"rom":c.rom_size,"eeprom":c.eeprom_size,"core":c.core_type,"socket":c.socket,"flash":c.flash,"include":c.include}))
+                .map(|c| json!({"name":c.name,"rom":c.rom_size,"eeprom":c.eeprom_size,"core":c.core_type,"socket":c.socket,"flash":c.flash,"include":c.include,"user":c.user}))
                 .collect();
             println!("{}", json!({"type":"result","ok":true,"source":source,"chips":list}));
         } else {
@@ -344,7 +398,18 @@ pub fn main(args: &[String]) -> i32 {
     } else {
         None
     };
-    match ops::run(&conn, sim, &chip, &op, &mut out) {
+    let result = ops::run(&conn, sim, &chip, &op, &mut out);
+    // Las grabaciones en la placa real quedan anotadas para el indicador de la ventana.
+    if matches!(op, Op::Program(..)) && !conn.simulate {
+        let mut s = Settings::load();
+        let path = file.clone().unwrap_or_default();
+        match &result {
+            Ok(r) => s.record_program(&path, &chip.name, true, &r.message),
+            Err(e) => s.record_program(&path, &chip.name, false, e),
+        }
+        s.save();
+    }
+    match result {
         Ok(res) => {
             if let (Some(img), Some(f)) = (&res.image, &file) {
                 let text = hexfile::write_intel_hex(&hexfile::map_from_image(&chip, img, a.flags.contains_key("--save-full")));
