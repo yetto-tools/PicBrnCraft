@@ -1,0 +1,116 @@
+//! Preferencias guardadas entre sesiones (%APPDATA%\k150-studio\config.json).
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub cid_path: Option<String>,
+    pub port: String,
+    pub baud: u32,
+    pub dtr_positive: bool,
+    pub simulate: bool,
+    pub usb_direct: bool,
+    pub chip: String,
+    pub recent: Vec<String>,
+    pub programmer: String,
+    pub ignore_blank: bool,
+    pub verify_after: bool,
+    pub erase_first: bool,
+    pub keep_cal: bool,
+    pub auto_reload: bool,
+    /// Guardar también las zonas en blanco.
+    pub save_full: bool,
+    /// Secuencia de encendido elegida por el usuario ("" = la del chip).
+    pub power_override: String,
+    /// ProgramDelay elegido por el usuario (0 = el del chip).
+    pub delay_override: u8,
+    pub vtest_secs: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            cid_path: None,
+            port: "COM1".into(),
+            baud: 19200,
+            dtr_positive: true,
+            simulate: false,
+            usb_direct: false,
+            chip: "16F887".into(),
+            recent: vec![],
+            programmer: "K150".into(),
+            ignore_blank: false,
+            verify_after: true,
+            erase_first: true,
+            keep_cal: true,
+            auto_reload: true,
+            save_full: false,
+            power_override: String::new(),
+            delay_override: 0,
+            vtest_secs: 10,
+        }
+    }
+}
+
+fn appdata() -> PathBuf {
+    let base = std::env::var("APPDATA").ok().or_else(|| std::env::var("HOME").ok()).unwrap_or_else(|| ".".into());
+    PathBuf::from(base)
+}
+
+/// Carpeta de datos de PicBrnCraft (%APPDATA%\PicBrnCraft): ajustes y lista de chips propia.
+pub fn data_dir() -> PathBuf {
+    appdata().join("PicBrnCraft")
+}
+
+/// Carpetas de los nombres anteriores del programa (Forja, K150 Studio), de la más nueva a la más vieja.
+pub fn old_data_dirs() -> Vec<PathBuf> {
+    vec![appdata().join("Forja"), appdata().join("k150-studio")]
+}
+
+fn path() -> Option<PathBuf> {
+    Some(data_dir().join("config.json"))
+}
+
+impl Settings {
+    pub fn load() -> Settings {
+        let read = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Settings>(&t).ok());
+        if let Some(s) = path().and_then(read) {
+            return s;
+        }
+        // Primera vez con el nombre nuevo: se traen los ajustes del nombre anterior.
+        let s = old_data_dirs().into_iter().find_map(|d| read(d.join("config.json"))).unwrap_or_default();
+        s.save();
+        s
+    }
+
+    pub fn save(&self) {
+        if let Some(p) = path() {
+            if let Some(dir) = p.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if let Ok(t) = serde_json::to_string_pretty(self) {
+                let _ = std::fs::write(p, t);
+            }
+        }
+    }
+
+    /// El chip con los ajustes de encendido y retardo del usuario aplicados.
+    pub fn apply(&self, chip: &crate::chipdb::Chip) -> crate::chipdb::Chip {
+        let mut c = chip.clone();
+        if !self.power_override.is_empty() {
+            c.power_sequence = self.power_override.clone();
+        }
+        if self.delay_override > 0 {
+            c.program_delay = self.delay_override;
+        }
+        c
+    }
+
+    pub fn push_recent(&mut self, file: &str) {
+        self.recent.retain(|f| f != file);
+        self.recent.insert(0, file.to_string());
+        self.recent.truncate(4);
+    }
+}

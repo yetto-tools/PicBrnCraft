@@ -1,0 +1,11 @@
+# Solo se publica el código de la aplicación; el resto de la carpeta son
+# registros y material de análisis locales.
+/*
+!/.gitignore
+!/README.md
+!/app/
+
+# Dentro de app/
+/app/target/
+/app/shots/
+*.vsix

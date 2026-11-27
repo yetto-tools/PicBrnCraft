@@ -1,0 +1,64 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Qué es
+
+**PicBrnCraft** (antes Forja y K150 Studio): programador de microcontroladores PIC para placas K150 y compatibles (protocolo serie P18A). Reemplaza al antiguo `microbrn.exe`. Un solo binario Rust (egui/eframe) con ventana y CLI, más una extensión de VS Code. Código, comentarios y mensajes van en **español**.
+
+## Comandos
+
+```powershell
+cargo build --release                    # target\release\PicBrnCraft.exe
+cargo run                                # abre la ventana
+cargo run -- --screenshot shots\now.png  # dibuja, guarda captura y sale
+cargo test
+cargo test program_and_read_back         # un solo test (filtro por nombre)
+cargo clippy
+
+# CLI contra el programador simulado (no necesita placa)
+cargo run -- cli program --sim --chip 16F887 archivo.hex
+cargo run -- cli help
+```
+
+La extensión (`vscode-extension/`) es JavaScript plano sin build ni dependencias; su README explica cómo instalarla.
+
+## Restricciones
+
+- **No ejecutar el `microbrn.exe` original**, y cambiar archivos solo dentro de esta carpeta (`app/`). Las carpetas hermanas (`../investigation.cany`, `../checks`, etc.) son del análisis previo.
+- No hay forma de confirmar en el código el comportamiento sin placa: lo probado es contra `sim.rs`. No presentar como verificado en hardware algo que solo pasó en el simulador.
+- `Op::Program`, `Erase`, `VoltageTest` y `WriteCal` sin `--sim` actúan sobre el chip y los voltajes reales. La persona usuaria tiene un solo 16F887: no lanzar operaciones contra la placa sin pedirlo.
+- El `ping` (`cli ping`) es la única prueba de conexión que no enciende voltajes.
+- La CLI solo simula con `--sim`: el ajuste `simulate` guardado desde la ventana **no** le afecta. Sin `--port` usa el puerto guardado, o USB directo si está guardado `usb_direct`.
+
+## Arquitectura
+
+```
+gui.rs ─┐
+        ├─> ops::run(Connection, Chip, Op, Reporter) ─> protocol::K150<L: Link> ─┬─ SerialLink (puerto COM)
+cli.rs ─┘                                                                       ├─ pl2303::Pl2303Link (USB/WinUSB)
+   ▲                                                                            └─ sim::SimLink
+vscode-extension (spawn `PicBrnCraft cli … --json`)
+```
+
+- `ops.rs` es la única capa con la secuencia de cada operación (reset → comando 3 → Vpp → operación → apagar → salir). Ventana y CLI solo construyen un `Op` e implementan `Reporter`; la lógica nueva va aquí para que ambas la tengan. Los voltajes se apagan aunque la operación falle.
+- `protocol.rs` traduce cada comando del firmware a bytes. `sim.rs` responde byte a byte como el firmware: **un cambio en el protocolo exige el cambio equivalente en el simulador**, o los tests dejan de significar algo.
+- `chipdb.rs` parsea el formato `chipdata.cid`. El `Chip` resultante gobierna todo: familia (12/14/16 bits), los 11 bytes de inicialización, fusibles (la máscara de cada lista se deduce de las diferencias entre sus opciones).
+- `hexfile.rs` convierte entre Intel HEX (`ByteMap`) y la memoria del chip (`Image`); las direcciones de ID, fusibles y EEPROM dependen de la familia.
+- `firmware.rs` analiza el firmware de la propia placa (`epk*.hex`) y corrige líneas HEX impares (equivalente a `fixhex2`).
+- `icon.rs` dibuja el ícono por código (sin dependencias). Lo usan la ventana (`with_icon`) y `build.rs`, que lo incluye con `#[path]`, arma un `.ico` de 16–256 px y lo incrusta en el `.exe` con `embed-resource` (necesita `rc.exe` del Windows SDK). `cli make-icon archivo.png` lo guarda como PNG (así se generaron `assets/PicBrnCraft.png` y `vscode-extension/icon.png`).
+- `main.rs` declara los módulos; no hay `lib.rs`, los tests son `#[cfg(test)]` dentro de cada módulo y usan `chipdb::builtin()`.
+
+### Contrato CLI ↔ extensión
+
+Con `--json`, stdout lleva una línea JSON por evento: `progress`, `log` y un `result` final con `ok`/`message`. `extension.js` depende de esos nombres de campo y de las opciones de `cli.rs`; al cambiar uno, actualizar el otro y las claves `k150.*` de `package.json` (el prefijo `k150` se conserva aunque el programa se llame PicBrnCraft). `help`, `notes` y `driver-guide` imprimen texto plano aun con `--json`.
+
+### Datos en disco
+
+Todo en `%APPDATA%\PicBrnCraft`: `config.json` y `chips.cid` (la primera vez se copian de `%APPDATA%\Forja` o, si no, de `%APPDATA%\k150-studio`). La lista de chips se resuelve en `cli::load_chips` (también la usa la ventana): `--cid` → lista propia → importación única de un `chipdata.cid` encontrado → lista incluida (`builtin_chips.rs`, pocos chips). Ejecutar la app o la CLI puede por tanto crear o escribir esos archivos.
+
+## Fuentes de las reglas del protocolo
+
+`microbrn.exe` está empaquetado, así que el protocolo se dedujo desensamblando el firmware `epk150.hex`. Antes de cambiar bytes, tiempos o secuencias, leer `MECHANICS.md`: da la dirección de firmware de cada dato y marca los **estimados** (p. ej. línea DTR de reinicio, orden de los núcleos 0–2 de 18F, bit 4 de banderas). Mantener `MECHANICS.md` y `mechanics.json` al día cuando cambie un valor.
+
+Limitación del firmware relevante al 16F88x: con `bit14_B` nunca se escribe CONFIG2 (0x2008); la app solo avisa. `notes.rs` contiene la explicación que ve la persona usuaria (Ayuda → Notas).

@@ -1,0 +1,408 @@
+//! Base de datos de chips en el formato de texto `chipdata.cid` del K150.
+//!
+//! Cada chip es un bloque `Clave=Valor` que empieza en `CHIPname=` y termina en
+//! una línea vacía, más líneas `LISTn FUSEm "Nombre" "Opción"=HEX ...` que
+//! describen los fusibles. Ver MECHANICS.md.
+
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoreFamily {
+    Bit12,
+    Bit14,
+    Bit16,
+}
+
+impl CoreFamily {
+    pub fn word_mask(self) -> u16 {
+        match self {
+            CoreFamily::Bit12 => 0x0FFF,
+            CoreFamily::Bit14 => 0x3FFF,
+            CoreFamily::Bit16 => 0xFFFF,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            CoreFamily::Bit12 => "12 bits",
+            CoreFamily::Bit14 => "14 bits",
+            CoreFamily::Bit16 => "16 bits (18F)",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FuseOption {
+    pub name: String,
+    pub value: u16,
+}
+
+#[derive(Clone, Debug)]
+pub struct FuseList {
+    /// Índice de palabra de fusibles (0 = FUSE1).
+    pub fuse: usize,
+    pub name: String,
+    pub options: Vec<FuseOption>,
+}
+
+impl FuseList {
+    /// Bits que distinguen las opciones de esta lista.
+    pub fn mask(&self) -> u16 {
+        let mut and = 0xFFFFu16;
+        let mut or = 0u16;
+        for o in &self.options {
+            and &= o.value;
+            or |= o.value;
+        }
+        and ^ or
+    }
+
+    /// Opción cuyo patrón coincide con el valor actual de la palabra.
+    pub fn selected(&self, word: u16) -> Option<usize> {
+        let m = self.mask();
+        self.options.iter().position(|o| (o.value & m) == (word & m))
+    }
+
+    /// Aplica una opción a la palabra: limpia los bits de la lista y pone los de la opción.
+    pub fn apply(&self, word: u16, option: usize) -> u16 {
+        let m = self.mask();
+        match self.options.get(option) {
+            Some(o) => (word & !m) | (o.value & m),
+            None => word,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Chip {
+    pub name: String,
+    pub include: bool,
+    /// Texto `KITSRUS.COM=` (encapsulado: 8pin, 14pin, 18pin, 28Npin, 40pin, 0pin).
+    pub socket: String,
+    pub erase_mode: u8,
+    pub flash: bool,
+    pub power_sequence: String,
+    pub program_delay: u8,
+    pub program_tries: u8,
+    pub panel_sizing: u8,
+    pub core_type: String,
+    pub rom_size: u32,
+    pub eeprom_size: u32,
+    pub fuse_blank: Vec<u16>,
+    pub cp_warn: bool,
+    pub cal_word: bool,
+    pub band_gap: bool,
+    pub icsp_only: bool,
+    pub chip_id: u16,
+    pub lists: Vec<FuseList>,
+}
+
+impl Chip {
+    pub fn family(&self) -> CoreFamily {
+        let c = self.core_type.to_ascii_lowercase();
+        if c.starts_with("bit16") {
+            CoreFamily::Bit16
+        } else if c.starts_with("bit12") || c == "newf12b" {
+            CoreFamily::Bit12
+        } else {
+            CoreFamily::Bit14
+        }
+    }
+
+    /// Número de núcleo que espera el firmware (tablas en 0x050/0x05D/0x07E/0x09D de epk150.hex).
+    pub fn core_type_code(&self) -> u8 {
+        match self.core_type.to_ascii_lowercase().as_str() {
+            "bit16_a" => 0,
+            "bit16_b" => 1,
+            "bit16_c" => 2,
+            "bit14_g" => 3,
+            "bit12_a" => 4,
+            "bit14_a" => 5,
+            "bit14_b" => 6,
+            "bit14_c" => 7,
+            "bit14_d" => 8,
+            "bit14_e" => 9,
+            "bit14_f" => 10,
+            "bit12_b" => 11,
+            "newf12b" => 12,
+            _ => 6,
+        }
+    }
+
+    /// Secuencia de encendido para el firmware (0..4) y si lleva retardo Vcc/Vpp.
+    pub fn power_code(&self) -> (u8, bool) {
+        match self.power_sequence.to_ascii_lowercase().as_str() {
+            "vcc" => (0, false),
+            "vccvpp1" => (1, false),
+            "vccvpp2" => (2, false),
+            "vpp1vcc" => (3, false),
+            "vpp2vcc" => (4, false),
+            "vccfastvpp1" => (1, true),
+            "vccfastvpp2" => (2, true),
+            // Nombres propios de esta app (el firmware los admite: secuencia 3/4 con bit 3).
+            "vpp1fastvcc" => (3, true),
+            "vpp2fastvcc" => (4, true),
+            _ => (1, false),
+        }
+    }
+
+    /// Chips 16F882..16F887: el firmware P18A no escribe su CONFIG2 (0x2008).
+    pub fn is_16f88x(&self) -> bool {
+        let n = self.name.to_ascii_uppercase();
+        n.len() == 6 && n.starts_with("16F88") && matches!(n.as_bytes()[5], b'2'..=b'7')
+    }
+
+    pub fn fuse_count(&self) -> usize {
+        let from_lists = self.lists.iter().map(|l| l.fuse + 1).max().unwrap_or(0);
+        from_lists.max(self.fuse_blank.len()).max(1)
+    }
+
+    pub fn blank_fuses(&self) -> Vec<u16> {
+        let n = self.fuse_count();
+        let mut v = self.fuse_blank.clone();
+        let def = self.family().word_mask();
+        v.resize(n, def);
+        v
+    }
+
+    pub fn has_chip_id(&self) -> bool {
+        self.chip_id != 0xFFFF && self.chip_id != 0
+    }
+
+    /// Compara el ID leído del chip ignorando los 5 bits de revisión.
+    pub fn id_matches(&self, read: u16) -> bool {
+        (read & 0xFFE0) == (self.chip_id & 0xFFE0)
+    }
+
+    pub fn pins(&self) -> u32 {
+        let digits: String = self.socket.chars().take_while(|c| c.is_ascii_digit()).collect();
+        digits.parse().unwrap_or(0)
+    }
+
+    /// Pin del zócalo ZIF de 40 donde va el pin 1 del chip (dibujos del original, ver MECHANICS.md).
+    pub fn socket_pin1(&self) -> Option<u32> {
+        match self.pins() {
+            40 | 28 => Some(1),
+            18 => Some(2),
+            14 | 8 => Some(13),
+            _ => None,
+        }
+    }
+
+    pub fn description(&self) -> String {
+        format!(
+            "{}: ROM {} palabras, EEPROM {} bytes, núcleo {} ({})",
+            self.name,
+            self.rom_size,
+            self.eeprom_size,
+            self.core_type,
+            self.family().label()
+        )
+    }
+}
+
+fn parse_hex(s: &str) -> u32 {
+    u32::from_str_radix(s.trim(), 16).unwrap_or(0)
+}
+
+fn parse_yn(s: &str) -> bool {
+    matches!(s.trim().chars().next(), Some('Y') | Some('y') | Some('1'))
+}
+
+/// Separa `"WDT" "Enabled"=3FFF "Disabled"=3FFB` en (nombre, opciones).
+fn parse_list_tail(tail: &str) -> Option<(String, Vec<FuseOption>)> {
+    let mut chars = tail.chars().peekable();
+    let mut tokens: Vec<(String, Option<u16>)> = Vec::new();
+    while let Some(&c) = chars.peek() {
+        if c == '"' {
+            chars.next();
+            let mut s = String::new();
+            for c in chars.by_ref() {
+                if c == '"' {
+                    break;
+                }
+                s.push(c);
+            }
+            let mut val = None;
+            if chars.peek() == Some(&'=') {
+                chars.next();
+                let mut h = String::new();
+                while let Some(&c) = chars.peek() {
+                    if c.is_ascii_hexdigit() {
+                        h.push(c);
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                val = u16::from_str_radix(&h, 16).ok();
+            }
+            tokens.push((s, val));
+        } else {
+            chars.next();
+        }
+    }
+    let mut it = tokens.into_iter();
+    let (name, _) = it.next()?;
+    let options: Vec<FuseOption> = it
+        .filter_map(|(n, v)| v.map(|value| FuseOption { name: n, value }))
+        .collect();
+    if options.is_empty() {
+        None
+    } else {
+        Some((name, options))
+    }
+}
+
+fn new_chip(name: &str) -> Chip {
+    Chip {
+        name: name.trim().to_string(),
+        include: true,
+        socket: String::new(),
+        erase_mode: 0,
+        flash: true,
+        power_sequence: "VccVpp1".into(),
+        program_delay: 10,
+        program_tries: 1,
+        panel_sizing: 0,
+        core_type: "bit14_B".into(),
+        rom_size: 0,
+        eeprom_size: 0,
+        fuse_blank: vec![],
+        cp_warn: false,
+        cal_word: false,
+        band_gap: false,
+        icsp_only: false,
+        chip_id: 0xFFFF,
+        lists: vec![],
+    }
+}
+
+pub fn parse(text: &str) -> Vec<Chip> {
+    let mut chips = Vec::new();
+    let mut cur: Option<Chip> = None;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("CHIPname=") {
+            if let Some(c) = cur.take() {
+                chips.push(c);
+            }
+            cur = Some(new_chip(rest));
+            continue;
+        }
+        let Some(chip) = cur.as_mut() else { continue };
+        if line.starts_with("LIST") {
+            // LISTn FUSEm "..." ...
+            let mut parts = line.splitn(3, char::is_whitespace);
+            let _list = parts.next();
+            let fuse = parts.next().unwrap_or("FUSE1");
+            let tail = parts.next().unwrap_or("");
+            let fidx = fuse
+                .trim_start_matches(|c: char| !c.is_ascii_digit())
+                .parse::<usize>()
+                .unwrap_or(1)
+                .saturating_sub(1);
+            if let Some((name, options)) = parse_list_tail(tail) {
+                chip.lists.push(FuseList { fuse: fidx, name, options });
+            }
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let v = v.trim();
+        match k.trim().to_ascii_lowercase().as_str() {
+            "include" => chip.include = parse_yn(v),
+            "kitsrus.com" => chip.socket = v.to_string(),
+            "erasemode" => chip.erase_mode = v.parse().unwrap_or(0),
+            "flashchip" => chip.flash = parse_yn(v),
+            "powersequence" => chip.power_sequence = v.to_string(),
+            "programdelay" => chip.program_delay = v.parse().unwrap_or(10),
+            "programflag2" | "programtries" => chip.program_tries = v.parse().unwrap_or(1),
+            "panelsizing" => chip.panel_sizing = v.parse().unwrap_or(0),
+            "coretype" => chip.core_type = v.to_string(),
+            "romsize" => chip.rom_size = parse_hex(v),
+            "eepromsize" => chip.eeprom_size = parse_hex(v),
+            "fuseblank" => {
+                chip.fuse_blank = v
+                    .split_whitespace()
+                    .filter_map(|w| u16::from_str_radix(w, 16).ok())
+                    .collect()
+            }
+            "cpwarn" => chip.cp_warn = parse_yn(v),
+            "calword" => chip.cal_word = parse_yn(v),
+            "bandgap" => chip.band_gap = parse_yn(v),
+            "icsponly" => chip.icsp_only = parse_yn(v),
+            "chipid" => chip.chip_id = u16::from_str_radix(v, 16).unwrap_or(0xFFFF),
+            _ => {}
+        }
+    }
+    if let Some(c) = cur.take() {
+        chips.push(c);
+    }
+    chips
+}
+
+pub fn load(path: &Path) -> Result<Vec<Chip>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let chips = parse(&text);
+    if chips.is_empty() {
+        return Err(format!("{} no contiene chips (CHIPname=)", path.display()));
+    }
+    Ok(chips)
+}
+
+/// La lista de chips propia de PicBrnCraft (%APPDATA%\PicBrnCraft\chips.cid). Es la única que se lee
+/// al arrancar; las de MicroBrn solo se usan una vez para importarlas.
+pub fn own_db_path() -> std::path::PathBuf {
+    crate::settings::data_dir().join("chips.cid")
+}
+
+/// Copia una lista de chips (formato chipdata.cid) como lista propia de PicBrnCraft.
+pub fn import(from: &Path) -> Result<Vec<Chip>, String> {
+    let chips = load(from)?;
+    let to = own_db_path();
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("No se pudo crear {}: {e}", dir.display()))?;
+    }
+    let bytes = std::fs::read(from).map_err(|e| format!("No se pudo leer {}: {e}", from.display()))?;
+    let header = format!(
+        "; Lista de chips de PicBrnCraft. Importada de {} ({} chips).\r\n; Se puede editar: un bloque CHIPname=... por chip.\r\n\r\n",
+        from.display(),
+        chips.len()
+    );
+    let mut out = header.into_bytes();
+    out.extend_from_slice(&bytes);
+    std::fs::write(&to, out).map_err(|e| format!("No se pudo guardar {}: {e}", to.display()))?;
+    Ok(chips)
+}
+
+/// Lugares donde puede estar un chipdata.cid de MicroBrn para importarlo la primera vez.
+pub fn default_paths() -> Vec<std::path::PathBuf> {
+    let mut v = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            v.push(dir.join("chipdata.cid"));
+            v.push(dir.join("..").join("chipdata.cid"));
+            v.push(dir.join("..").join("..").join("chipdata.cid"));
+        }
+    }
+    v.push(std::path::PathBuf::from("chipdata.cid"));
+    if let Ok(home) = std::env::var("USERPROFILE") {
+        v.push(
+            Path::new(&home)
+                .join("Downloads")
+                .join("PROGRAMER K150 PIC")
+                .join("K150 Software")
+                .join("PIC Programmer Software")
+                .join("chipdata.cid"),
+        );
+    }
+    v
+}
+
+/// Lista pequeña incluida en el programa, por si no se encuentra un chipdata.cid.
+pub fn builtin() -> Vec<Chip> {
+    parse(crate::builtin_chips::TEXT)
+}
