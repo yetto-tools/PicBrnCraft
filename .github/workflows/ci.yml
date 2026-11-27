@@ -6,6 +6,12 @@ on:
     paths: ["app/**", ".github/workflows/ci.yml"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      perfil:
+        description: Perfil de compilación
+        type: choice
+        options: [release, debug]
+        default: release
 
 permissions:
   contents: read
@@ -13,6 +19,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # En push y pull request no hay selección: se compila release.
+      PERFIL: ${{ inputs.perfil || 'release' }}
     defaults:
       run:
         working-directory: app
@@ -29,9 +38,15 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('app/Cargo.lock') }}
       - name: Pruebas
         run: cargo test --locked
-      - name: Compilar
-        run: cargo build --release --locked
+      - name: Compilar (${{ env.PERFIL }})
+        shell: pwsh
+        run: |
+          $opciones = @('--locked')
+          if ($env:PERFIL -eq 'release') { $opciones += '--release' }
+          cargo build @opciones
       - uses: actions/upload-artifact@v4
         with:
-          name: PicBrnCraft-windows
-          path: app/target/release/PicBrnCraft.exe
+          name: PicBrnCraft-windows-${{ env.PERFIL }}
+          path: |
+            app/target/${{ env.PERFIL }}/PicBrnCraft.exe
+            app/target/${{ env.PERFIL }}/PicBrnCraft.pdb
