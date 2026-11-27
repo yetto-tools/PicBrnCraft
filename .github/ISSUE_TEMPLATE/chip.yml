@@ -1,0 +1,27 @@
+name: Chip
+description: Pedir o corregir un PIC de la lista, o informar que funciona
+labels: [enhancement]
+body:
+  - type: input
+    id: chip
+    attributes:
+      label: Chip
+      placeholder: 16F1827
+    validations:
+      required: true
+  - type: dropdown
+    id: tipo
+    attributes:
+      label: Tipo
+      options: [No está en la lista, Parámetros incorrectos, Probado y funciona]
+    validations:
+      required: true
+  - type: textarea
+    id: bloque
+    attributes:
+      label: Bloque en formato chipdata.cid (si lo tiene)
+      render: text
+  - type: textarea
+    id: notas
+    attributes:
+      label: Notas

@@ -4,6 +4,8 @@
 !/.gitignore
 !/README.md
 !/LICENSE
+!/wiki/
+!/.github/
 !/app/
 
 # Dentro de app/
