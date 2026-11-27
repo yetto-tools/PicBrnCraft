@@ -2,7 +2,7 @@
 //! Verificar, Blank, Cargar, Guardar, CALIB, Fusibles, Recargar, Fusionar),
 //! vista de memoria al centro, selector de chip y zócalo a la derecha.
 
-use crate::chipdb::{self, Chip, CoreFamily};
+use crate::chipdb::{self, Chip};
 use crate::hexfile::{self, ByteMap, Image};
 use crate::ops::{self, Connection, Op, Outcome, ProgramOptions, Reporter};
 use crate::protocol;
@@ -115,6 +115,8 @@ pub struct App {
     driver_pick: usize,
     driver_confirm: bool,
     driver_rx: Option<Receiver<(bool, Result<String, String>)>>,
+    /// Resultado de la última instalación de driver (para el asistente).
+    last_driver_result: Option<Result<String, String>>,
 }
 
 /// Hilo que cada 2 s mira si el adaptador está conectado y qué driver usa (sin tocar la placa).
@@ -164,6 +166,7 @@ impl App {
             driver_pick: 0,
             driver_confirm: false,
             driver_rx: None,
+            last_driver_result: None,
             s,
             chips,
             chips_source: source.clone(),
@@ -219,6 +222,7 @@ impl App {
         match std::env::var("PICBRNCRAFT_WIZARD").as_deref() {
             Ok("setup") => app.open_wizard(wizard::Kind::Setup),
             Ok("burn") => app.open_wizard(wizard::Kind::Burn),
+            Ok("driver") => app.open_wizard(wizard::Kind::Driver),
             _ => {}
         }
         app
@@ -513,7 +517,7 @@ impl App {
     }
 
     /// Pasa la app a "Windows (puerto COM)" y elige sola el puerto del adaptador USB-serie.
-    fn use_com_port(&mut self) {
+    fn use_com_port(&mut self) -> bool {
         self.s.simulate = false;
         self.s.usb_direct = false;
         let adapter = self.presence.adapter.as_ref().map(|(v, p, _)| (*v, *p));
@@ -525,6 +529,7 @@ impl App {
                 _ => None,
             })
         });
+        let found = port.is_some();
         match port {
             Some(name) => {
                 self.push_log(format!("Conexión: Windows (puerto COM) en {name}"), OKGREEN);
@@ -537,6 +542,7 @@ impl App {
         }
         self.s.save();
         self.ports = protocol::list_ports_detailed();
+        found
     }
 
     /// Lista de drivers de Windows para el adaptador detectado; elige el que está en uso.
@@ -567,6 +573,7 @@ impl App {
         let Some(rx) = &self.driver_rx else { return };
         let Ok((winusb, res)) = rx.try_recv() else { return };
         self.driver_rx = None;
+        self.last_driver_result = Some(res.clone());
         match res {
             Ok(msg) => {
                 self.push_log(msg, OKGREEN);
@@ -646,29 +653,63 @@ impl App {
         }
         if go {
             self.driver_confirm = false;
-            // Solo el WinUSB propio de la app se genera; uno ya instalado (oem*.inf) se usa tal cual.
-            let generated = opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false);
-            let inf = if opt.winusb && generated {
-                match crate::drvinstall::write_winusb_inf(vid, pid) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        self.push_log(e, BAD);
-                        return;
-                    }
+            self.begin_driver_install(ctx, &opt);
+        }
+    }
+
+    /// Instala `opt` en el adaptador detectado, en otro hilo (Windows pide permisos).
+    /// El resultado llega por `driver_rx` y queda en `last_driver_result`.
+    pub(crate) fn begin_driver_install(&mut self, ctx: &egui::Context, opt: &crate::drvinstall::DriverOption) -> bool {
+        let Some((vid, pid, _)) = self.presence.adapter.clone() else {
+            self.push_log("No hay ningún adaptador conectado".into(), BAD);
+            return false;
+        };
+        if self.driver_rx.is_some() {
+            return false;
+        }
+        let hwid = format!("USB\\VID_{vid:04X}&PID_{pid:04X}");
+        // Solo el WinUSB propio de la app se genera; uno ya instalado (oem*.inf) se usa tal cual.
+        let generated = opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false);
+        let inf = if opt.winusb && generated {
+            match crate::drvinstall::write_winusb_inf(vid, pid) {
+                Ok(p) => p,
+                Err(e) => {
+                    self.push_log(e, BAD);
+                    return false;
                 }
-            } else {
-                opt.inf.clone()
-            };
-            self.push_log(format!("Instalando driver {} para {hwid}... (acepte el aviso de Windows)", opt.label), NAVY);
-            let (tx, rx) = channel();
-            self.driver_rx = Some(rx);
-            let winusb = opt.winusb;
-            let ctx = ctx.clone();
-            std::thread::spawn(move || {
-                let res = crate::drvinstall::install_elevated(&hwid, &inf);
-                let _ = tx.send((winusb, res));
-                ctx.request_repaint();
-            });
+            }
+        } else {
+            opt.inf.clone()
+        };
+        self.push_log(format!("Instalando driver {} para {hwid}... (acepte el aviso de Windows)", opt.label), NAVY);
+        self.last_driver_result = None;
+        let (tx, rx) = channel();
+        self.driver_rx = Some(rx);
+        let winusb = opt.winusb;
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let res = crate::drvinstall::install_elevated(&hwid, &inf);
+            let _ = tx.send((winusb, res));
+            ctx.request_repaint();
+        });
+        true
+    }
+
+    /// ¿Cuadran el driver de Windows y la conexión de la app? Devuelve (bien, explicación).
+    pub(crate) fn driver_status(&self) -> (bool, String) {
+        if self.s.simulate {
+            return (true, "Simulador: no usa la placa".into());
+        }
+        let Some((_, _, svc)) = &self.presence.adapter else {
+            return (false, "No se detecta el adaptador USB del K150".into());
+        };
+        let winusb = svc.eq_ignore_ascii_case("winusb");
+        match (self.s.usb_direct, winusb) {
+            (true, true) => (true, "USB directo con WinUSB: correcto".into()),
+            (true, false) => (false, format!("La app usa USB directo, pero Windows tiene {svc} (hace falta WinUSB)")),
+            (false, true) => (false, "El adaptador tiene WinUSB (sin puerto COM), pero la app busca un puerto COM".into()),
+            (false, false) if self.presence.present => (true, format!("Puerto {} con el driver {svc}: correcto", self.s.port)),
+            (false, false) => (false, format!("No se encuentra {} (elija el puerto del adaptador)", self.s.port)),
         }
     }
 
@@ -718,123 +759,45 @@ impl App {
                 });
             });
             // 2) Driver
+            // Solo lo necesario a la vista; los cambios se hacen con el asistente.
             card(ui, &mut |ui| {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Driver en uso").strong().color(DARK));
+                        ui.label(RichText::new("Driver").strong().color(DARK));
                         let txt = if self.presence.driver.is_empty() { "—".to_string() } else { self.presence.driver.clone() };
                         ui.label(RichText::new(txt).monospace().size(11.5).color(NAVY));
                     });
-                    // Driver de Windows del adaptador: elegir e instalar.
+                    let mode = if self.s.simulate {
+                        "Simulador".to_string()
+                    } else if self.s.usb_direct {
+                        "USB directo".to_string()
+                    } else {
+                        format!("Puerto COM ({})", self.s.port)
+                    };
+                    let (ok, text) = self.driver_status();
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Driver de Windows:").size(12.0).color(DARK));
-                        let in_use = self.driver_in_use();
+                        ui.label(RichText::new(format!("Conexión: {mode}")).size(12.0).color(DARK));
+                        let (mark, color) = if ok { ("✔", OKGREEN) } else { ("✖", BAD) };
+                        ui.label(RichText::new(mark).color(color)).on_hover_text(&text);
                         let installing = self.driver_rx.is_some();
-                        if self.driver_options.is_empty() {
-                            ui.label(RichText::new("conecte el adaptador para ver los drivers").size(11.5).color(GRAY));
+                        let label = if installing {
+                            "Instalando..."
+                        } else if ok {
+                            "Cambiar..."
                         } else {
-                            let label = |i: usize, o: &crate::drvinstall::DriverOption| {
-                                if Some(i) == in_use {
-                                    format!("{} (en uso)", o.label)
-                                } else {
-                                    o.label.clone()
-                                }
-                            };
-                            let shown = self.driver_pick.min(self.driver_options.len() - 1);
-                            let selected_text = label(shown, &self.driver_options[shown]);
-                            let mut pick = shown;
-                            ui.add_enabled_ui(!busy && !installing, |ui| {
-                                egui::ComboBox::from_id_salt("windows_driver").width(330.0).selected_text(selected_text).show_ui(ui, |ui| {
-                                    for (i, o) in self.driver_options.iter().enumerate() {
-                                        ui.selectable_value(&mut pick, i, label(i, o));
-                                    }
-                                });
-                            });
-                            self.driver_pick = pick;
-                            let can = !busy && !installing && self.presence.adapter.is_some() && Some(pick) != in_use;
-                            if ui
-                                .add_enabled(can, egui::Button::new(if installing { "Instalando..." } else { "Instalar" }))
-                                .on_hover_text("Cambia el driver de Windows del adaptador (pide permisos de administrador)")
-                                .clicked()
-                            {
-                                self.driver_confirm = true;
-                            }
-                        }
-                        if ui.small_button("⟳").on_hover_text("Volver a buscar los drivers instalados").clicked() {
-                            self.refresh_driver_options(true);
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Conexión de la app:").size(12.0).color(DARK));
-                        // Cómo se conecta PicBrnCraft. Debe corresponder al driver de Windows.
-                        const NAMES: [&str; 3] = ["Windows (puerto COM)", "Integrado (USB directo)", "Simulador"];
-                        let current = if self.s.simulate {
-                            2
-                        } else if self.s.usb_direct {
-                            1
-                        } else {
-                            0
+                            "Corregir..."
                         };
-                        let mut choice = current;
-                        ui.add_enabled_ui(!busy, |ui| {
-                            egui::ComboBox::from_id_salt("driver_mode").selected_text(NAMES[current]).show_ui(ui, |ui| {
-                                for (i, name) in NAMES.iter().enumerate() {
-                                    ui.selectable_value(&mut choice, i, *name);
-                                }
-                            });
-                        });
-                        if choice != current {
-                            self.s.simulate = choice == 2;
-                            if choice != 2 {
-                                self.s.usb_direct = choice == 1;
-                            }
-                            self.s.save();
-                            self.push_log(format!("Conexión: {}", NAMES[choice]), NAVY);
-                        }
+                        let b = egui::Button::new(RichText::new(label).color(if ok { DARK } else { BAD }));
                         if ui
-                            .small_button("Administrador de dispositivos...")
-                            .on_hover_text("Abre la guía y el Administrador de dispositivos para cambiar el driver a mano")
+                            .add_enabled(!busy && !installing, b)
+                            .on_hover_text("Asistente para elegir el driver de Windows y la conexión de la app")
                             .clicked()
                         {
-                            self.show_driver_guide = true;
-                            if let Err(e) = std::process::Command::new("cmd").args(["/C", "start", "", "devmgmt.msc"]).spawn() {
-                                self.push_log(format!("No se pudo abrir el Administrador de dispositivos: {e}"), BAD);
-                            }
+                            self.open_wizard(wizard::Kind::Driver);
                         }
                     });
-                    let svc = self.presence.adapter.as_ref().map(|(_, _, s)| s.clone()).unwrap_or_default();
-                    let mismatch = !self.s.simulate && self.s.usb_direct && !svc.is_empty() && !svc.eq_ignore_ascii_case("winusb");
-                    if mismatch {
-                        // La app quiere hablar por USB directo, pero Windows tiene puesto el driver del fabricante.
-                        ui.label(
-                            RichText::new(format!(
-                                "La app está en \"Integrado (USB directo)\", que necesita WinUSB, pero Windows usa {svc}. Elija una:"
-                            ))
-                            .size(11.0)
-                            .color(BAD),
-                        );
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add_enabled(!busy, egui::Button::new("Usar puerto COM (recomendado)"))
-                                .on_hover_text("No cambia nada en Windows: la app usa el driver que ya funciona")
-                                .clicked()
-                            {
-                                self.use_com_port();
-                            }
-                            let winusb = self.driver_options.iter().position(|o| o.winusb);
-                            if ui
-                                .add_enabled(!busy && winusb.is_some() && self.driver_rx.is_none(), egui::Button::new("Instalar WinUSB..."))
-                                .on_hover_text("Cambia el driver de Windows (pide permisos de administrador)")
-                                .clicked()
-                            {
-                                if let Some(i) = winusb {
-                                    self.driver_pick = i;
-                                    self.driver_confirm = true;
-                                }
-                            }
-                        });
-                    } else if !self.presence.driver_note.is_empty() {
-                        ui.label(RichText::new(&self.presence.driver_note).size(11.0).color(BAD));
+                    if !ok {
+                        ui.label(RichText::new(text).size(11.0).color(BAD));
                     }
                 });
             });
@@ -1285,20 +1248,54 @@ impl App {
         let mut pick = None;
         egui::ComboBox::from_id_salt("chip_select")
             .width(ui.available_width() - 4.0)
-            .height(420.0)
+            .height(460.0)
+            // Si no, el clic en el cuadro de búsqueda cerraría la lista.
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .selected_text(RichText::new(&current).monospace().size(15.0))
             .show_ui(ui, |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.chip_filter).hint_text("buscar (ej. 16F88)"));
+                // Al abrir la lista, el cursor queda en la búsqueda.
+                let frame = ui.ctx().cumulative_pass_nr();
+                let seen = egui::Id::new("chip_select_seen");
+                let just_opened = ui.data(|d| d.get_temp::<u64>(seen)).map_or(true, |last| frame > last + 1);
+                ui.data_mut(|d| d.insert_temp(seen, frame));
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut self.chip_filter).hint_text("buscar (ej. 16F88)").desired_width(f32::INFINITY),
+                );
+                if just_opened {
+                    search.request_focus();
+                }
                 ui.checkbox(&mut self.only_included, "Solo marcados INCLUDE=Y");
-                let f = self.chip_filter.to_ascii_uppercase();
+                ui.separator();
+
+                // Chips agrupados por familia, como un <optgroup>.
+                let f = self.chip_filter.trim().to_ascii_uppercase();
+                let mut groups: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
                 for (i, c) in self.chips.iter().enumerate() {
                     if (!f.is_empty() && !c.name.to_ascii_uppercase().contains(&f)) || (self.only_included && !c.include) {
                         continue;
                     }
-                    let text = if c.user { format!("★ {} (propio)", c.name) } else { c.name.clone() };
-                    if ui.selectable_label(i == self.chip_idx, RichText::new(text).monospace()).clicked() {
-                        pick = Some(i);
+                    groups.entry(c.family_group()).or_default().push(i);
+                }
+                egui::ScrollArea::vertical().id_salt("chip_groups").max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
+                    if groups.is_empty() {
+                        ui.label(RichText::new("Ningún chip coincide").color(GRAY));
                     }
+                    for (group, indices) in &groups {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(format!("{}  ({})", if group == "Otros" { group.clone() } else { format!("PIC{group}") }, indices.len())).strong().color(NAVY));
+                        ui.indent(group, |ui| {
+                            for &i in indices {
+                                let c = &self.chips[i];
+                                let text = if c.user { format!("★ {} (propio)", c.name) } else { c.name.clone() };
+                                if ui.selectable_label(i == self.chip_idx, RichText::new(text).monospace()).clicked() {
+                                    pick = Some(i);
+                                }
+                            }
+                        });
+                    }
+                });
+                if pick.is_some() {
+                    ui.memory_mut(|m| m.close_popup());
                 }
             });
         if let Some(i) = pick {
@@ -2013,17 +2010,6 @@ impl eframe::App for App {
                     });
                 });
             });
-        egui::TopBottomPanel::bottom("log")
-            .resizable(true)
-            .default_height(120.0)
-            .frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(6.0).stroke(Stroke::new(1.0_f32, GRAY)))
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
-                    for (t, c) in &self.log {
-                        ui.label(RichText::new(t).monospace().size(12.5).color(*c));
-                    }
-                });
-            });
         egui::SidePanel::left("buttons")
             .exact_width(140.0)
             .resizable(false)
@@ -2035,6 +2021,18 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(SILVER).inner_margin(8.0))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| self.chip_panel(ui));
+            });
+        // El registro va después de los laterales: así queda solo en el centro y no los recorta.
+        egui::TopBottomPanel::bottom("log")
+            .resizable(true)
+            .default_height(120.0)
+            .frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(6.0).stroke(Stroke::new(1.0_f32, GRAY)))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
+                    for (t, c) in &self.log {
+                        ui.label(RichText::new(t).monospace().size(12.5).color(*c));
+                    }
+                });
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::from_rgb(0xF4, 0xF4, 0xEE)).inner_margin(8.0))
@@ -2077,7 +2075,8 @@ fn setup_style(ctx: &egui::Context) {
 /// Dibuja el zócalo ZIF de 40 pines con el chip colocado, o el conector ICSP.
 fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
     let w = ui.available_width().min(270.0);
-    let h = 330.0;
+    // El alto se adapta al espacio libre para que el zócalo se vea entero.
+    let h = (ui.available_height() - 4.0).clamp(280.0, 360.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), egui::Sense::hover());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 6.0, Color32::from_rgb(0x1E, 0x5A, 0x32));
@@ -2097,45 +2096,94 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
         }
         return;
     }
+    // Zócalo ZIF visto desde arriba: 20 ranuras por lado y el chip encima de las suyas.
     let pin1 = pin1.unwrap();
     let pins = chip.pins().max(8);
-    let top = rect.top() + 34.0;
-    let pitch = (h - 60.0) / 20.0;
-    let lx = rect.left() + w * 0.30;
-    let rx = rect.right() - w * 0.30;
-    // Cuerpo del zócalo
-    let body = egui::Rect::from_min_max(egui::pos2(lx - 18.0, top - 10.0), egui::pos2(rx + 18.0, top + pitch * 20.0));
-    p.rect_filled(body, 4.0, Color32::from_rgb(0x30, 0x30, 0x36));
-    p.rect_filled(egui::Rect::from_min_size(egui::pos2(lx - 30.0, top - 26.0), Vec2::new(14.0, 30.0)), 2.0, Color32::from_rgb(0x90, 0x90, 0x98));
-    p.text(egui::pos2(rect.center().x, rect.top() + 12.0), egui::Align2::CENTER_CENTER, "Zócalo ZIF 40 pines", egui::FontId::proportional(13.0), Color32::WHITE);
-    // Chip
     let rows = pins / 2;
     let first = pin1 - 1;
-    let narrow = pins < 40 && !(pins == 28 && chip.socket.contains('W'));
-    let inset = if narrow { (rx - lx) * 0.18 } else { 0.0 };
-    let chip_rect = egui::Rect::from_min_max(
-        egui::pos2(lx - 10.0 + inset, top + pitch * first as f32 - 2.0),
-        egui::pos2(rx + 10.0 - inset, top + pitch * (first + rows) as f32 + 2.0),
+
+    let yellow = Color32::from_rgb(0xFF, 0xD8, 0x30);
+    let metal = Color32::from_rgb(0xD8, 0xDC, 0xE0);
+    let cx = rect.center().x;
+    let top = rect.top() + 40.0;
+    let pitch = (h - 72.0) / 20.0;
+    let row_y = |i: u32| top + pitch * (i as f32 + 0.5);
+    let half = 50.0; // del centro a cada fila de ranuras
+    let (lx, rx) = (cx - half, cx + half);
+
+    p.text(egui::pos2(cx, rect.top() + 13.0), egui::Align2::CENTER_CENTER, "Zócalo ZIF 40 pines", egui::FontId::proportional(13.0), Color32::WHITE);
+
+    // Cuerpo del zócalo, canal central y palanca.
+    let body = egui::Rect::from_min_max(egui::pos2(lx - 22.0, top - 12.0), egui::pos2(rx + 22.0, top + pitch * 20.0 + 8.0));
+    p.rect_filled(body, 8.0, Color32::from_rgb(0x00, 0x80, 0x80));
+    p.rect_filled(
+        egui::Rect::from_min_max(egui::pos2(lx + 12.0, top - 4.0), egui::pos2(rx - 12.0, top + pitch * 20.0)),
+        2.0,
+        Color32::from_rgb(0x00, 0x5C, 0x5C),
     );
-    p.rect_filled(chip_rect, 3.0, Color32::from_rgba_unmultiplied(20, 20, 20, 230));
+    let knob = egui::pos2(body.left() - 9.0, body.top() - 4.0);
+    p.line_segment([egui::pos2(body.left() + 2.0, body.top() + 22.0), knob], Stroke::new(4.0_f32, metal));
+    p.circle_filled(knob, 5.5, metal);
+
+    // Ranuras: todas visibles, las vacías apagadas.
     for i in 0..20u32 {
-        let y = top + pitch * (i as f32 + 0.5);
-        let in_chip = i >= first && i < first + rows;
-        let col = if in_chip { Color32::from_rgb(0xF0, 0xD0, 0x50) } else { Color32::from_rgb(0x80, 0x80, 0x80) };
-        p.circle_filled(egui::pos2(lx, y), 4.0, col);
-        p.circle_filled(egui::pos2(rx, y), 4.0, col);
-        p.text(egui::pos2(lx - 22.0, y), egui::Align2::RIGHT_CENTER, (i + 1).to_string(), egui::FontId::monospace(10.0), Color32::from_gray(200));
-        p.text(egui::pos2(rx + 22.0, y), egui::Align2::LEFT_CENTER, (40 - i).to_string(), egui::FontId::monospace(10.0), Color32::from_gray(200));
+        for x in [lx, rx] {
+            let slot = egui::Rect::from_center_size(egui::pos2(x, row_y(i)), Vec2::new(14.0, pitch - 4.0));
+            p.rect_filled(slot, 1.5, Color32::from_rgb(0x00, 0x34, 0x34));
+            p.rect_stroke(slot, 1.5, Stroke::new(1.0_f32, Color32::from_rgb(0x70, 0xC8, 0xC8)), egui::StrokeKind::Inside);
+        }
     }
-    p.rect_stroke(chip_rect, 3.0, Stroke::new(1.5_f32, Color32::from_rgb(0xF0, 0xD0, 0x50)), egui::StrokeKind::Outside);
-    p.circle_filled(chip_rect.left_top() + Vec2::new(10.0, 9.0), 3.5, Color32::WHITE);
-    p.text(chip_rect.center(), egui::Align2::CENTER_CENTER, &chip.name, egui::FontId::monospace(14.0), Color32::WHITE);
+
+    // Chip: patas metálicas dentro de sus ranuras y cuerpo negro encima.
+    let narrow = pins < 28 || (pins == 28 && !chip.socket.contains('W'));
+    let chip_half = if narrow { half - 20.0 } else { half - 11.0 };
+    for i in first..first + rows {
+        let y = row_y(i);
+        for (slot_x, edge_x) in [(lx, cx - chip_half), (rx, cx + chip_half)] {
+            let leg = egui::Rect::from_two_pos(egui::pos2(slot_x - 4.0 * (cx - slot_x).signum(), y - 2.5), egui::pos2(edge_x, y + 2.5));
+            p.rect_filled(leg, 1.0, metal);
+        }
+    }
+    let chip_rect = egui::Rect::from_min_max(
+        egui::pos2(cx - chip_half, top + pitch * first as f32 + 1.0),
+        egui::pos2(cx + chip_half, top + pitch * (first + rows) as f32 - 1.0),
+    );
+    p.rect_filled(chip_rect, 3.0, Color32::from_rgb(0x16, 0x16, 0x18));
+    p.rect_stroke(chip_rect, 3.0, Stroke::new(1.0_f32, Color32::from_gray(120)), egui::StrokeKind::Outside);
+    // Muesca (indica la cabecera del chip) y punto del pin 1.
+    p.circle_filled(chip_rect.center_top() + Vec2::new(0.0, 1.0), 6.0, Color32::from_gray(95));
+    p.circle_filled(egui::pos2(chip_rect.left() + 8.0, row_y(first)), 4.0, yellow);
+
+    // Nombre del chip.
+    p.text(chip_rect.center(), egui::Align2::CENTER_CENTER, &chip.name, egui::FontId::monospace(13.0), Color32::WHITE);
+
+    // Números del zócalo: solo los que ayudan a ubicar el chip.
+    let last = first + rows - 1;
+    for i in 0..20u32 {
+        let mine = i == first || i == last;
+        if !(mine || i == 0 || i == 19) {
+            continue;
+        }
+        let color = if i == first { yellow } else if mine { Color32::WHITE } else { Color32::from_gray(150) };
+        let font = egui::FontId::monospace(if mine { 12.0 } else { 10.0 });
+        p.text(egui::pos2(body.left() - 6.0, row_y(i)), egui::Align2::RIGHT_CENTER, (i + 1).to_string(), font.clone(), color);
+        p.text(egui::pos2(body.right() + 6.0, row_y(i)), egui::Align2::LEFT_CENTER, (40 - i).to_string(), font, color);
+    }
+
+    // Flecha "PIN 1" a la altura donde va el pin 1 del chip.
+    let tip = egui::pos2(body.left() - 22.0, row_y(first));
+    p.add(egui::Shape::convex_polygon(
+        vec![tip, tip + Vec2::new(-10.0, -6.0), tip + Vec2::new(-10.0, 6.0)],
+        yellow,
+        Stroke::NONE,
+    ));
+    p.text(tip + Vec2::new(-13.0, 0.0), egui::Align2::RIGHT_CENTER, "PIN 1", egui::FontId::proportional(11.0), yellow);
+
     p.text(
-        egui::pos2(rect.center().x, rect.bottom() - 12.0),
+        egui::pos2(cx, rect.bottom() - 12.0),
         egui::Align2::CENTER_CENTER,
         format!("Pin 1 del chip en el pin {pin1} del zócalo"),
         egui::FontId::proportional(12.0),
-        Color32::from_rgb(0xFF, 0xE0, 0x80),
+        yellow,
     );
-    let _ = CoreFamily::Bit14;
 }

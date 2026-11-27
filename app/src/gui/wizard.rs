@@ -9,7 +9,14 @@ use super::*;
 pub enum Kind {
     Setup,
     Burn,
+    /// Cambiar el driver de Windows y la conexión de la app.
+    Driver,
 }
+
+/// Conexiones que se pueden elegir en el asistente de driver.
+const COM: usize = 0;
+const USB: usize = 1;
+const SIM: usize = 2;
 
 pub struct Wizard {
     pub kind: Kind,
@@ -19,17 +26,33 @@ pub struct Wizard {
     /// Momento en que se lanzó la grabación (para mostrar su resultado).
     burn_started: Option<i64>,
     ping_started: bool,
+    /// Asistente de driver: conexión elegida (COM, USB, SIM) y si ya se aplicó.
+    choice: Option<usize>,
+    applied: bool,
+    /// Paso más lejano alcanzado (hasta ahí se puede saltar con las pestañas).
+    max_step: usize,
 }
 
 impl Wizard {
     pub fn new(kind: Kind) -> Wizard {
-        Wizard { kind, step: 0, filter: String::new(), placed: false, burn_started: None, ping_started: false }
+        Wizard {
+            kind,
+            step: 0,
+            filter: String::new(),
+            placed: false,
+            burn_started: None,
+            ping_started: false,
+            choice: None,
+            applied: false,
+            max_step: 0,
+        }
     }
 
     fn titles(&self) -> &'static [&'static str] {
         match self.kind {
             Kind::Setup => &["Bienvenida", "Conectar", "Driver", "Probar", "Listo"],
             Kind::Burn => &["Chip", "Archivo", "Colocar", "Grabar"],
+            Kind::Driver => &["Estado actual", "Elegir", "Aplicar y probar", "Listo"],
         }
     }
 }
@@ -53,39 +76,70 @@ fn ok_line(ui: &mut egui::Ui, ok: bool, text: &str) {
 impl App {
     /// Abre un asistente (cierra el que hubiera).
     pub(super) fn open_wizard(&mut self, kind: Kind) {
+        self.last_driver_result = None;
+        self.refresh_driver_options(true);
         self.wizard = Some(Wizard::new(kind));
     }
 
+    /// El asistente se muestra como modal (fondo oscurecido, centrado) con pestañas arriba.
+    /// Si el asistente abrió otro diálogo (fusibles, editor de chips, confirmación de driver,
+    /// guía), el modal se oculta hasta que ese diálogo se cierre.
     pub(super) fn wizard_window(&mut self, ctx: &egui::Context) {
         let Some(mut wz) = self.wizard.take() else { return };
+        if self.show_fuses || self.chip_editor.is_some() || self.driver_confirm || self.show_driver_guide {
+            self.wizard = Some(wz);
+            return;
+        }
         let titles = wz.titles();
         let title = match wz.kind {
-            Kind::Setup => "Asistente: configurar el K150",
-            Kind::Burn => "Asistente: grabar un PIC",
+            Kind::Setup => "Configurar el K150",
+            Kind::Burn => "Grabar un PIC",
+            Kind::Driver => "Driver y conexión",
         };
-        let mut open = true;
+        let busy = self.busy.is_some();
         let mut close = false;
-        egui::Window::new(title)
-            .id(egui::Id::new("wizard"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(600.0)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .show(ctx, |ui| {
-                ui.set_width(600.0);
-                // Pasos arriba.
-                ui.horizontal(|ui| {
-                    for (i, t) in titles.iter().enumerate() {
-                        let color = if i == wz.step { STEP_ON } else if i < wz.step { OKGREEN } else { GRAY };
-                        let mark = if i < wz.step { "✔".to_string() } else { (i + 1).to_string() };
-                        ui.label(RichText::new(format!("{mark} {t}")).strong().color(color));
-                        if i + 1 < titles.len() {
-                            ui.label(RichText::new("›").color(GRAY));
-                        }
+        let modal = egui::Modal::new(egui::Id::new("wizard_modal")).show(ctx, |ui| {
+            ui.set_width(640.0);
+            // Encabezado.
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(title).size(20.0).strong().color(STEP_ON));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_enabled(!busy, egui::Button::new(RichText::new("✖").size(15.0)).frame(false)).on_hover_text("Cerrar").clicked() {
+                        close = true;
                     }
                 });
-                ui.separator();
+            });
+            ui.add_space(4.0);
+            // Pestañas: las ya visitadas se pueden abrir; en "Driver y conexión", todas.
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (i, t) in titles.iter().enumerate() {
+                    let reachable = wz.kind == Kind::Driver || i <= wz.max_step;
+                    let selected = i == wz.step;
+                    let mark = if i < wz.max_step && !selected { "✔ " } else { "" };
+                    let text = RichText::new(format!("{mark}{}. {t}", i + 1)).size(13.5).strong().color(if selected {
+                        Color32::WHITE
+                    } else if reachable {
+                        DARK
+                    } else {
+                        GRAY
+                    });
+                    let tab = egui::Button::new(text)
+                        .fill(if selected { STEP_ON } else { Color32::from_rgb(0xE4, 0xE2, 0xDA) })
+                        .stroke(Stroke::new(1.0_f32, if selected { STEP_ON } else { GRAY }))
+                        .corner_radius(egui::CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 })
+                        .min_size(Vec2::new(0.0, 28.0));
+                    if ui.add_enabled(reachable && !busy, tab).clicked() && !selected {
+                        wz.step = i;
+                        wz.ping_started = false;
+                    }
+                }
+            });
+            // Línea bajo las pestañas.
+            let r = ui.available_rect_before_wrap();
+            ui.painter().hline(r.x_range(), r.top(), Stroke::new(2.0_f32, STEP_ON));
+            ui.add_space(4.0);
+            {
                 let can_next = egui::Frame::new()
                     .inner_margin(egui::Margin::symmetric(4, 6))
                     .show(ui, |ui| {
@@ -93,45 +147,41 @@ impl App {
                         match wz.kind {
                             Kind::Setup => self.setup_step(ui, ctx, &mut wz),
                             Kind::Burn => self.burn_step(ui, ctx, &mut wz),
+                            Kind::Driver => self.driver_step(ui, ctx, &mut wz),
                         }
                     })
                     .inner;
                 ui.separator();
                 ui.horizontal(|ui| {
                     let last = wz.step + 1 == titles.len();
-                    if ui.add_enabled(wz.step > 0 && self.busy.is_none(), egui::Button::new("‹ Atrás")).clicked() {
+                    if ui.add_enabled(wz.step > 0 && !busy, egui::Button::new("‹ Atrás")).clicked() {
                         wz.step -= 1;
                     }
-                    if !last {
-                        let b = egui::Button::new(RichText::new("Siguiente ›").strong());
-                        if ui.add_enabled(can_next && self.busy.is_none(), b).clicked() {
-                            wz.step += 1;
-                            wz.ping_started = false;
-                        }
-                    } else if ui.add_enabled(self.busy.is_none(), egui::Button::new(RichText::new("Terminar").strong())).clicked() {
-                        if wz.kind == Kind::Setup {
-                            self.s.wizard_done = true;
-                            self.s.save();
-                        }
-                        close = true;
-                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add_enabled(self.busy.is_none(), egui::Button::new("Cerrar")).clicked() {
-                            if wz.kind == Kind::Setup {
-                                self.s.wizard_done = true;
-                                self.s.save();
+                        if !last {
+                            let b = egui::Button::new(RichText::new("Siguiente ›").strong()).fill(STEP_ON.gamma_multiply(0.15));
+                            if ui.add_enabled(can_next && !busy, b).clicked() {
+                                wz.step += 1;
+                                wz.max_step = wz.max_step.max(wz.step);
+                                wz.ping_started = false;
                             }
+                        } else if ui.add_enabled(!busy, egui::Button::new(RichText::new("Terminar").strong())).clicked() {
+                            close = true;
+                        }
+                        if ui.add_enabled(!busy, egui::Button::new("Cerrar")).clicked() {
                             close = true;
                         }
                     });
                 });
-            });
-        if !open {
-            if wz.kind == Kind::Setup {
-                self.s.wizard_done = true;
-                self.s.save();
             }
+        });
+        // Escape o clic fuera del modal también lo cierran (si no hay una operación en curso).
+        if modal.should_close() && !busy {
             close = true;
+        }
+        if close && wz.kind == Kind::Setup {
+            self.s.wizard_done = true;
+            self.s.save();
         }
         // Un paso puede haber pedido abrir otro asistente.
         if self.wizard.is_none() && !close {
@@ -252,6 +302,221 @@ impl App {
                     self.s.save();
                     self.open_wizard(Kind::Burn);
                 }
+                true
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ driver y conexión
+
+    fn driver_step(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, wz: &mut Wizard) -> bool {
+        let svc = self.presence.adapter.as_ref().map(|(_, _, s)| s.clone()).unwrap_or_default();
+        let has_winusb = svc.eq_ignore_ascii_case("winusb");
+        let vendor = self.driver_options.iter().find(|o| !o.winusb).cloned();
+        let winusb_opt = self.driver_options.iter().find(|o| o.winusb).cloned();
+        let current = if self.s.simulate {
+            SIM
+        } else if self.s.usb_direct {
+            USB
+        } else {
+            COM
+        };
+        let (ok, status) = self.driver_status();
+        // Recomendación: lo actual si funciona; si no, lo que el driver de Windows ya permite.
+        let recommended = if ok {
+            current
+        } else if has_winusb {
+            USB
+        } else {
+            COM
+        };
+        let choice = *wz.choice.get_or_insert(recommended);
+        let needs_install = match choice {
+            COM => has_winusb,
+            USB => !has_winusb,
+            _ => false,
+        };
+        let install_opt = match choice {
+            COM => vendor.clone(),
+            USB => winusb_opt.clone(),
+            _ => None,
+        };
+        let mode_name = |c: usize| match c {
+            COM => "Puerto COM (driver del fabricante)",
+            USB => "USB directo (WinUSB + driver propio de PicBrnCraft)",
+            _ => "Simulador (sin placa)",
+        };
+
+        match wz.step {
+            0 => {
+                heading(ui, "Estado actual");
+                egui::Grid::new("drv_state").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
+                    ui.label(RichText::new("Adaptador").color(GRAY));
+                    let adapter = match &self.presence.adapter {
+                        Some((v, p, _)) => {
+                            let rev = crate::pl2303::list()
+                                .into_iter()
+                                .find(|a| a.vid == *v && a.pid == *p)
+                                .map(|a| format!(" · revisión {}", a.revision()))
+                                .unwrap_or_default();
+                            let (chip, _) = crate::protocol::usb_chip(*v, *p);
+                            format!("{chip} (USB {v:04X}:{p:04X}){rev}")
+                        }
+                        None => "no detectado".into(),
+                    };
+                    ui.label(adapter);
+                    ui.end_row();
+                    ui.label(RichText::new("Driver de Windows").color(GRAY));
+                    ui.label(if self.presence.driver.is_empty() { "—".to_string() } else { self.presence.driver.clone() });
+                    ui.end_row();
+                    ui.label(RichText::new("Paquete instalado").color(GRAY));
+                    ui.label(self.driver_in_use().and_then(|i| self.driver_options.get(i)).map(|o| o.label.clone()).unwrap_or_else(|| "—".into()));
+                    ui.end_row();
+                    ui.label(RichText::new("Conexión de la app").color(GRAY));
+                    ui.label(if current == COM { format!("{} en {}", mode_name(COM), self.s.port) } else { mode_name(current).to_string() });
+                    ui.end_row();
+                    ui.label(RichText::new("Placa").color(GRAY));
+                    ui.label(match &self.board {
+                        Some((fw, at)) => format!("respondió (firmware {fw}) el {}", crate::status::fmt_time(*at)),
+                        None => "sin comprobar".into(),
+                    });
+                    ui.end_row();
+                });
+                ui.add_space(8.0);
+                ok_line(ui, ok, &status);
+                ui.add_space(8.0);
+                hint(ui, "Driver de Windows y conexión de la app deben ir juntos:");
+                ui.label("  • Driver del fabricante (Prolific) › la app usa el puerto COM.");
+                ui.label("  • WinUSB › la app habla directo por USB con su driver propio.");
+                true
+            }
+            1 => {
+                heading(ui, "¿Cómo quiere conectar el K150?");
+                let mut c = choice;
+                ui.radio_value(&mut c, COM, RichText::new(mode_name(COM)).strong());
+                hint(ui, "      Lo clásico: también lo ven MicroBrn y otros programas. Necesita el driver Prolific que acepte su chip.");
+                if vendor.is_none() {
+                    ui.label(RichText::new("      No hay un driver del fabricante instalado para este adaptador.").size(11.5).color(BAD));
+                }
+                ui.add_space(4.0);
+                ui.radio_value(&mut c, USB, RichText::new(mode_name(USB)).strong());
+                hint(ui, "      No depende del driver de Prolific (sirve con chips antiguos o clones). El adaptador deja de ser puerto COM.");
+                ui.add_space(4.0);
+                ui.radio_value(&mut c, SIM, RichText::new(mode_name(SIM)).strong());
+                hint(ui, "      Para practicar sin la placa.");
+                if c != choice {
+                    wz.choice = Some(c);
+                    wz.applied = false;
+                    wz.ping_started = false;
+                }
+                ui.add_space(10.0);
+                ui.label(RichText::new("Qué se hará:").strong());
+                let plan = match (c, c == COM && has_winusb || c == USB && !has_winusb) {
+                    (SIM, _) => "Nada en Windows; la app usa el simulador.".to_string(),
+                    (_, true) => format!(
+                        "Instalar el driver «{}» (Windows pide permisos de administrador) y luego probar la placa.",
+                        match c {
+                            COM => vendor.as_ref().map(|o| o.label.clone()).unwrap_or_else(|| "—".into()),
+                            _ => winusb_opt.as_ref().map(|o| o.label.clone()).unwrap_or_else(|| "WinUSB".into()),
+                        }
+                    ),
+                    (_, false) => "Nada en Windows (el driver ya es el correcto); solo cambia la conexión de la app y se prueba la placa.".into(),
+                };
+                ui.label(plan);
+                !(c == COM && vendor.is_none() && has_winusb)
+            }
+            2 => {
+                heading(ui, "Aplicar y probar");
+                // 1) Driver de Windows, si hace falta.
+                if needs_install {
+                    let Some(opt) = install_opt else {
+                        ok_line(ui, false, "No hay un paquete de driver para instalar");
+                        return false;
+                    };
+                    ui.label(format!("Hace falta cambiar el driver de Windows a: {}", opt.label));
+                    if self.driver_rx.is_some() {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Instalando... acepte el aviso de permisos de Windows.");
+                        });
+                    } else {
+                        if let Some(Err(e)) = &self.last_driver_result {
+                            ok_line(ui, false, e);
+                            if ui.small_button("Hacerlo a mano (Administrador de dispositivos y guía)").clicked() {
+                                self.show_driver_guide = true;
+                                let _ = std::process::Command::new("cmd").args(["/C", "start", "", "devmgmt.msc"]).spawn();
+                            }
+                        }
+                        if let Some(Ok(msg)) = &self.last_driver_result {
+                            ok_line(ui, true, msg);
+                            hint(ui, "Esperando a que Windows termine de cambiar el driver (unos segundos)...");
+                        } else if ui.button(RichText::new("Instalar driver ahora").strong()).clicked() {
+                            self.begin_driver_install(ctx, &opt);
+                        }
+                    }
+                    return false;
+                }
+                // 2) Conexión de la app.
+                if !wz.applied {
+                    match choice {
+                        SIM => {
+                            self.s.simulate = true;
+                            self.s.save();
+                            wz.applied = true;
+                        }
+                        USB => {
+                            self.s.simulate = false;
+                            self.s.usb_direct = true;
+                            self.s.save();
+                            wz.applied = true;
+                        }
+                        _ => wz.applied = self.use_com_port(),
+                    }
+                    self.board = None;
+                    wz.ping_started = false;
+                }
+                if !wz.applied {
+                    ok_line(ui, false, "No aparece el puerto COM del adaptador todavía");
+                    if ui.button("Buscar de nuevo").clicked() {
+                        wz.applied = false;
+                    }
+                    return false;
+                }
+                ok_line(ui, true, &format!("Conexión de la app: {}", mode_name(choice)));
+                // 3) Probar la placa.
+                if !wz.ping_started && self.busy.is_none() {
+                    wz.ping_started = true;
+                    self.start(ctx, Op::Ping);
+                }
+                if self.busy.is_some() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Probando la placa (sin voltajes)...");
+                    });
+                    false
+                } else if let Some((fw, _)) = &self.board {
+                    ok_line(ui, true, &format!("La placa respondió: firmware {fw}"));
+                    true
+                } else {
+                    ok_line(ui, false, "La placa no respondió");
+                    if let Some((t, _)) = self.log.iter().rev().find(|(_, c)| *c == BAD) {
+                        ui.label(RichText::new(t).size(11.5).color(BAD));
+                    }
+                    if ui.button("Probar de nuevo").clicked() {
+                        wz.ping_started = false;
+                    }
+                    false
+                }
+            }
+            _ => {
+                heading(ui, "¡Listo!");
+                let (ok, status) = self.driver_status();
+                ok_line(ui, ok, &status);
+                if let Some((fw, at)) = &self.board {
+                    ok_line(ui, true, &format!("Placa {fw} respondió el {}", crate::status::fmt_time(*at)));
+                }
+                ui.add_space(6.0);
+                hint(ui, "Puede volver a este asistente con el botón «Cambiar...» de la tarjeta Driver.");
                 true
             }
         }

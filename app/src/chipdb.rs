@@ -175,6 +175,16 @@ impl Chip {
         (read & 0xFFE0) == (self.chip_id & 0xFFE0)
     }
 
+    /// Familia para agrupar en las listas: "16F887" → "16F", "12CE518" → "12CE".
+    pub fn family_group(&self) -> String {
+        let digits = self.name.chars().take_while(char::is_ascii_digit).count();
+        if digits == 0 {
+            return "Otros".into();
+        }
+        let letters = self.name[digits..].chars().take_while(char::is_ascii_alphabetic).count();
+        self.name[..digits + letters].to_ascii_uppercase()
+    }
+
     pub fn pins(&self) -> u32 {
         let digits: String = self.socket.chars().take_while(|c| c.is_ascii_digit()).collect();
         digits.parse().unwrap_or(0)
@@ -545,6 +555,13 @@ impl Chip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn groups_chips_by_family() {
+        for (name, group) in [("16F887", "16F"), ("12CE518", "12CE"), ("18F2550", "18F"), ("10F200", "10F"), ("MIO", "Otros")] {
+            assert_eq!(Chip::empty(name).family_group(), group, "{name}");
+        }
+    }
 
     #[test]
     fn explains_fuse_differences() {
