@@ -79,3 +79,7 @@ Permite programar y verificar un `.hex` desde el editor. La instalación se expl
 El protocolo se dedujo desensamblando el firmware de la placa (`epk150.hex`) con fines de
 interoperabilidad. Este repositorio no incluye el software original ni su firmware. Es un
 proyecto independiente, sin relación con los fabricantes de las placas K150 ni con Prolific.
+
+## Licencia
+
+[MIT](LICENSE).
