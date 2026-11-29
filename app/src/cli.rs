@@ -304,7 +304,14 @@ pub fn main(args: &[String]) -> i32 {
         }
         return 0;
     }
-    let (chips, source) = load_chips(a.flags.get("--cid").map(|s| s.as_str()), &settings);
+    // un --cid que no se puede leer es un error: usar otra lista grabaría con datos de chip que no se pidieron
+    let cid = a.flags.get("--cid").map(|s| s.as_str());
+    if let Some(c) = cid {
+        if let Err(e) = chipdb::load(std::path::Path::new(c)) {
+            return fail(&e);
+        }
+    }
+    let (chips, source) = load_chips(cid, &settings);
     if a.cmd == "chips" {
         if json {
             let list: Vec<_> = chips
@@ -425,5 +432,22 @@ pub fn main(args: &[String]) -> i32 {
             0
         }
         Err(e) => fail(&e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_unreadable_cid_is_an_error_and_not_another_chip_list() {
+        let missing = std::env::temp_dir().join("picbrncraft-no-existe.cid");
+        let empty = std::env::temp_dir().join(format!("picbrncraft-sin-chips-{}.cid", std::process::id()));
+        std::fs::write(&empty, "esto no es una lista de chips\n").unwrap();
+        for cid in [missing.to_str().unwrap(), empty.to_str().unwrap(), ""] {
+            for command in ["chips", "info"] {
+                let args: Vec<String> = [command, "--sim", "--chip", "16F887", "--cid", cid].iter().map(|s| s.to_string()).collect();
+                assert_eq!(super::main(&args), 1, "{command} --cid '{cid}'");
+            }
+        }
+        let _ = std::fs::remove_file(empty);
     }
 }
