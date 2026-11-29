@@ -137,8 +137,10 @@ async function programHex(hex, chip) {
 async function programPyxPic(uri, options) {
   const active = vscode.window.activeTextEditor?.document;
   const source = uri?.fsPath || active?.uri.fsPath;
-  if (!source || !/\.(py|bas)$/i.test(source)) {
-    vscode.window.showErrorMessage('PicBrnCraft: abra el programa PyxPic (.py o .bas) que quiere grabar.');
+  // para C y ensamblador no se busca el .hex: hay que recibirlo
+  const given = typeof options?.hex === 'string';
+  if (!source || !(/\.(py|bas)$/i.test(source) || (given && /\.(c|s|asm)$/i.test(source)))) {
+    vscode.window.showErrorMessage('PicBrnCraft: abra el programa PyxPic (.py o .bas); para C o ensamblador, compile y grabe el .hex.');
     return;
   }
   const document = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === source);

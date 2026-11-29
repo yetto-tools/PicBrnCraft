@@ -17,6 +17,16 @@ cargo run -- cli program --sim --chip 16F887 archivo.hex
 
 `.github/workflows/ci.yml` prueba, compila y empaqueta en Windows en cada push a `main` que toque `app/`, `README.md`, `LICENSE` o los workflows, y en cada pull request. El instalador, el `.zip`, el `.vsix` y las sumas se descargan desde la ejecución (**Actions › CI › Artifacts**).
 
+El CI comprueba también el formato (`cargo fmt --check`) e instala y desinstala el instalador, para el usuario y para todos los usuarios.
+
+La extensión se prueba además dentro de un VS Code real, con el programador simulado (no corre en el CI):
+
+```powershell
+cargo build --release
+cd vscode-extension
+npm run test:vscode
+```
+
 ## Empaquetar en el equipo
 
 Con PowerShell 7, [Inno Setup 6](https://jrsoftware.org/isinfo.php) y Node.js instalados, en `app/`:

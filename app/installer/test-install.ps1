@@ -23,4 +23,20 @@ for ($i = 0; $i -lt 30 -and (Test-Path "$dir/PicBrnCraft.exe"); $i++) { Start-Sl
 if (Test-Path "$dir/PicBrnCraft.exe") { throw 'No se desinstaló' }
 Start-Sleep 2
 if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $dir) { throw 'Sigue en el PATH' }
-Write-Host 'Instalador correcto'
+# Para todos los usuarios (el runner es administrador): PATH del equipo. Se instala dos veces, como al actualizar.
+$todos = Join-Path $env:ProgramFiles 'PicBrnCraft-prueba'
+foreach ($vuelta in 1, 2) {
+    $p = Start-Process $setup.FullName -ArgumentList ($opciones + '/ALLUSERS' + "/DIR=`"$todos`"" + '/TASKS=path') -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "El instalador para todos los usuarios terminó con código $($p.ExitCode) (vuelta $vuelta)" }
+}
+$entradas = @([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | Where-Object { $_ -eq $todos })
+if ($entradas.Count -ne 1) { throw "El PATH del equipo tiene $($entradas.Count) entradas de la app (debe tener 1)" }
+if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $todos) { throw 'La instalación para todos tocó el PATH del usuario' }
+
+$p = Start-Process "$todos/unins000.exe" -ArgumentList $opciones -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "El desinstalador terminó con código $($p.ExitCode)" }
+for ($i = 0; $i -lt 30 -and (Test-Path "$todos/PicBrnCraft.exe"); $i++) { Start-Sleep 1 }
+if (Test-Path "$todos/PicBrnCraft.exe") { throw 'No se desinstaló (todos los usuarios)' }
+Start-Sleep 2
+if (([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') -contains $todos) { throw 'Sigue en el PATH del equipo' }
+Write-Host 'Instalador correcto (usuario y todos los usuarios)'

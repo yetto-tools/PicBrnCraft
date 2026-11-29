@@ -9,6 +9,7 @@
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages", "Other"],
   "main": "./extension.js",
+  "scripts": { "test:vscode": "node test/vscode/run.js" },
   "activationEvents": ["onStartupFinished"],
   "contributes": {
     "commands": [
