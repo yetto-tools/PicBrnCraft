@@ -40,7 +40,7 @@
         "k150.cidPath": { "type": "string", "default": "", "description": "Otra lista de chips .cid (opcional; por defecto la lista propia de PicBrnCraft)." },
         "k150.powerSequence": { "type": "string", "default": "", "enum": ["", "Vcc", "VccVpp1", "VccVpp2", "Vpp1Vcc", "Vpp2Vcc", "VccFastVpp1", "VccFastVpp2", "Vpp1FastVcc", "Vpp2FastVcc"], "description": "Cambia PowerSequence del chip (vacío: la de chipdata.cid)." },
         "k150.programDelay": { "type": "number", "default": 0, "description": "Cambia ProgramDelay (unidades de ~0,1 ms; 0 = la del chip)." },
-        "k150.usbDirect": { "type": "boolean", "default": false, "description": "Usar el PL2303 directo por USB con el driver propio (requiere WinUSB; ver `k150-studio cli driver-guide`)." },
+        "k150.usbDirect": { "type": "boolean", "default": false, "description": "Usar el PL2303 directo por USB con el driver propio (requiere WinUSB; ver `PicBrnCraft cli driver-guide`)." },
         "k150.simulate": { "type": "boolean", "default": false, "description": "Usar el programador simulado (sin placa)." },
         "k150.verifyAfterProgram": { "type": "boolean", "default": true, "description": "Verificar después de programar." },
         "k150.eraseBeforeProgram": { "type": "boolean", "default": true, "description": "Borrar antes de programar (chips Flash)." }

@@ -184,8 +184,8 @@ pub fn fix_hex(map: &ByteMap) -> (ByteMap, usize) {
     let mut filled = 0;
     for a in map.keys() {
         let partner = a ^ 1;
-        if !out.contains_key(&partner) {
-            out.insert(partner, 0xFF);
+        if let std::collections::btree_map::Entry::Vacant(e) = out.entry(partner) {
+            e.insert(0xFF);
             filled += 1;
         }
     }

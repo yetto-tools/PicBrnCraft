@@ -1,6 +1,7 @@
 //! Asistentes paso a paso para usuarios finales:
 //! * Configurar el K150 (primer uso): conectar › driver y conexión › probar › listo.
 //! * Grabar un PIC: chip › archivo HEX › colocar el chip › grabar y ver el resultado.
+//!
 //! Usan las mismas piezas que la ventana (detección, drivers, operaciones), sin lógica propia.
 
 use super::*;

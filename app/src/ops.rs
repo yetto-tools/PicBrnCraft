@@ -116,7 +116,7 @@ pub fn run(
 }
 
 fn pad16(words: &mut Vec<u16>, blank: u16) {
-    while words.len() % 16 != 0 {
+    while !words.len().is_multiple_of(16) {
         words.push(blank);
     }
 }
@@ -410,8 +410,8 @@ mod tests {
         let sim = Arc::new(Mutex::new(SimChip::default()));
         let conn = Connection { simulate: true, ..Default::default() };
         let mut img = Image::blank(chip);
-        for i in 0..100 {
-            img.rom[i] = (i as u16 * 37) & 0x3FFF;
+        for (i, word) in img.rom.iter_mut().enumerate().take(100) {
+            *word = (i as u16 * 37) & 0x3FFF;
         }
         img.eeprom[0] = 0xAB;
         img.eeprom[3] = 0x01;

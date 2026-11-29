@@ -1332,7 +1332,7 @@ impl App {
                 Err(_) => (2, 0, k.to_string()),
             }
         };
-        groups.sort_by(|a, b| order(&a.0).cmp(&order(&b.0)));
+        groups.sort_by_key(|a| order(&a.0));
         for (_, v) in groups.iter_mut() {
             let chips = &self.chips;
             v.sort_by(|a, b| chips[*a].name.cmp(&chips[*b].name));
@@ -2277,7 +2277,7 @@ fn setup_style(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
     style.spacing.item_spacing = Vec2::new(6.0, 5.0);
     style.spacing.button_padding = Vec2::new(8.0, 4.0);
-    for (_, f) in style.text_styles.iter_mut() {
+    for f in style.text_styles.values_mut() {
         f.size += 1.0;
     }
     ctx.set_style(style);

@@ -25,6 +25,7 @@ pub(super) struct CellOut {
 
 impl App {
     /// Pinta una celda del visor; si es la que se está editando, como cuadro de texto.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn mem_cell(&mut self, ui: &mut egui::Ui, tab: Tab, i: usize, value: u16, digits: usize, color: Color32, per: usize) -> CellOut {
         let editing = matches!(&self.edit_cell, Some((t, j, _)) if *t == tab && *j == i);
         if !editing {
@@ -104,11 +105,9 @@ impl App {
                     self.edit_focus = true;
                     return;
                 }
-                (_, Ok(v)) if v <= 0xFF => {
-                    if self.image.eeprom[i] != v as u8 {
-                        self.image.eeprom[i] = v as u8;
-                        self.edited_ee.insert(i);
-                    }
+                (_, Ok(v)) if v <= 0xFF && self.image.eeprom[i] != v as u8 => {
+                    self.image.eeprom[i] = v as u8;
+                    self.edited_ee.insert(i);
                 }
                 _ => {}
             }

@@ -29,6 +29,12 @@ function commonArgs() {
   return args;
 }
 
+/** Guarda en el área de trabajo; sin carpeta abierta, en los ajustes de usuario. */
+function saveSetting(key, value) {
+  const target = vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+  return cfg().update(key, value, target);
+}
+
 function updateStatus() {
   const c = cfg();
   status.text = `$(circuit-board) ${c.get('chip')} @ ${c.get('simulate') ? 'SIM' : (c.get('port') || 'puerto app')}`;
@@ -154,7 +160,7 @@ async function selectChip() {
   }));
   const pick = await vscode.window.showQuickPick(items, { placeHolder: `Chip (${res.chips.length} desde ${res.source})`, matchOnDescription: true });
   if (pick) {
-    await cfg().update('chip', pick.label, vscode.ConfigurationTarget.Workspace);
+    await saveSetting('chip', pick.label);
     updateStatus();
   }
 }
@@ -167,10 +173,10 @@ async function selectPort() {
   const pick = await vscode.window.showQuickPick(ports, { placeHolder: 'Puerto del K150' });
   if (!pick) return;
   if (pick.label === 'SIMULADOR') {
-    await cfg().update('simulate', true, vscode.ConfigurationTarget.Workspace);
+    await saveSetting('simulate', true);
   } else {
-    await cfg().update('simulate', false, vscode.ConfigurationTarget.Workspace);
-    await cfg().update('port', pick.label, vscode.ConfigurationTarget.Workspace);
+    await saveSetting('simulate', false);
+    await saveSetting('port', pick.label);
   }
   updateStatus();
 }

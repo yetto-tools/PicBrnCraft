@@ -35,6 +35,7 @@ const ROW_H: f32 = 22.0;
 
 /// Una celda editable con teclado: Enter/↓ siguiente, ↑ anterior y, si `auto`, salta sola al
 /// completar los dígitos. Devuelve cuántas filas moverse.
+#[allow(clippy::too_many_arguments)]
 fn edit_field(
     ui: &mut egui::Ui,
     text: &mut String,

@@ -402,8 +402,8 @@ impl<L: Link> K150<L> {
         let le = |i: usize| (b[i] as u16) | ((b[i + 1] as u16) << 8);
         let mut c = ChipConfig { chip_id: le(0), cal: le(24), ..Default::default() };
         c.id.copy_from_slice(&b[2..10]);
-        for k in 0..7 {
-            c.fuses[k] = le(10 + 2 * k);
+        for (k, fuse) in c.fuses.iter_mut().enumerate() {
+            *fuse = le(10 + 2 * k);
         }
         Ok(c)
     }
