@@ -25,6 +25,7 @@ mod pl2303;
 mod protocol;
 mod settings;
 mod sim;
+mod splash;
 mod status;
 
 use std::path::PathBuf;
@@ -40,6 +41,12 @@ fn main() {
         std::process::exit(cli::main(&args[1..]));
     }
     let screenshot = args.iter().position(|a| a == "--screenshot").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+
+    // en las capturas no se muestra, salvo que se pida para verlo (entonces se queda fijo)
+    let hold = std::env::var("PICBRNCRAFT_WIZARD").as_deref() == Ok("splash");
+    if screenshot.is_none() || hold {
+        splash::show(hold);
+    }
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("PicBrnCraft — programador PIC para K150")

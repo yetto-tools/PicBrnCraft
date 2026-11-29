@@ -17,7 +17,6 @@ use std::time::{Instant, SystemTime};
 mod code_editor;
 mod fuse_info;
 mod inline_edit;
-mod splash;
 mod wizard;
 
 const SILVER: Color32 = Color32::from_rgb(0xD4, 0xD0, 0xC8);
@@ -66,8 +65,8 @@ struct Shot {
 }
 
 pub struct App {
-    /// Pantalla de bienvenida mientras se muestra.
-    splash: Option<splash::Splash>,
+    /// Cuadros dibujados (hasta avisar al splash de que la ventana ya está).
+    frames: u8,
     s: Settings,
     chips: Vec<Chip>,
     chips_source: String,
@@ -234,8 +233,7 @@ impl App {
             id_text: String::new(),
             last_time: String::new(),
             icsp_mode: false,
-            // en las capturas no se muestra, salvo que se pida
-            splash: screenshot.is_none().then(splash::Splash::default),
+            frames: 0,
             shot: screenshot.map(|path| Shot { path, frames: 0, requested: false }),
             last_check: Instant::now(),
         };
@@ -250,7 +248,6 @@ impl App {
         }
         // Para capturas y pruebas: PICBRNCRAFT_WIZARD=setup|burn abre ese asistente al iniciar.
         match std::env::var("PICBRNCRAFT_WIZARD").as_deref() {
-            Ok("splash") => app.splash = Some(splash::Splash::held()),
             Ok("setup") => app.open_wizard(wizard::Kind::Setup),
             Ok("burn") => app.open_wizard(wizard::Kind::Burn),
             Ok("driver") => app.open_wizard(wizard::Kind::Driver),
@@ -2160,7 +2157,14 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.splash_input(ctx);
+        // con dos cuadros dibujados la ventana ya se ve: el splash puede cerrarse
+        if self.frames < 3 {
+            self.frames += 1;
+            if self.frames == 3 {
+                crate::splash::ready();
+            }
+            ctx.request_repaint();
+        }
         self.poll();
         self.auto_reload();
         if self.busy.is_some() {
@@ -2238,7 +2242,6 @@ impl eframe::App for App {
         self.wizard_window(ctx);
         self.code_editor_window(ctx);
         self.fuse_info_window(ctx);
-        self.splash_window(ctx);
         self.take_screenshot(ctx);
     }
 }
