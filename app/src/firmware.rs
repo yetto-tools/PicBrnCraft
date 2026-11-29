@@ -70,10 +70,7 @@ pub fn analyze(map: &ByteMap) -> FirmwareReport {
     // Tipo de placa: movlw 'B'; movwf TXREG; movlw X; movwf TXREG (rutina de arranque).
     let mut type_code = None;
     for i in 0..words.len().saturating_sub(4) {
-        if is_movlw(words[i]) == Some(b'B')
-            && words[i + 1] == MOVWF_TXREG
-            && words[i + 3] == MOVWF_TXREG
-        {
+        if is_movlw(words[i]) == Some(b'B') && words[i + 1] == MOVWF_TXREG && words[i + 3] == MOVWF_TXREG {
             if let Some(x) = is_movlw(words[i + 2]) {
                 type_code = Some(x);
                 break;
@@ -81,10 +78,8 @@ pub fn analyze(map: &ByteMap) -> FirmwareReport {
         }
     }
     // Caracteres enviados (movlw c seguido de movwf TXREG).
-    let sends: Vec<(usize, u8)> = (0..words.len() - 1)
-        .filter(|&i| words[i + 1] == MOVWF_TXREG)
-        .filter_map(|i| is_movlw(words[i]).map(|c| (i, c)))
-        .collect();
+    let sends: Vec<(usize, u8)> =
+        (0..words.len() - 1).filter(|&i| words[i + 1] == MOVWF_TXREG).filter_map(|i| is_movlw(words[i]).map(|c| (i, c))).collect();
     let mut protocol = None;
     for k in 0..sends.len().saturating_sub(3) {
         let group = &sends[k..k + 4];
@@ -96,9 +91,8 @@ pub fn analyze(map: &ByteMap) -> FirmwareReport {
         }
     }
     // Último comando: movf 0x37,w ; sublw N (el comando recibido se compara con N).
-    let max_command = (0..words.len() - 1)
-        .find(|&i| words[i] == 0x0837 && (0x3C00..=0x3DFF).contains(&words[i + 1]))
-        .map(|i| words[i + 1] as u8);
+    let max_command =
+        (0..words.len() - 1).find(|&i| words[i] == 0x0837 && (0x3C00..=0x3DFF).contains(&words[i + 1])).map(|i| words[i + 1] as u8);
     // Configuración en 0x2007 (bytes 0x400E/0x400F).
     let config = match (map.get(&0x400E), map.get(&0x400F)) {
         (Some(l), Some(h)) => Some(*l as u16 | ((*h as u16) << 8)),
@@ -120,10 +114,7 @@ pub fn analyze(map: &ByteMap) -> FirmwareReport {
     lines.push(format!("Huella SHA-256 del contenido: {digest}"));
     lines.push(format!("Memoria de programa usada: {used} de 2048 palabras (PIC16F628A)"));
     lines.push(match type_code {
-        Some(t) => format!(
-            "Al reiniciar envía 'B' y el tipo {t} → {}",
-            crate::protocol::firmware_name(t)
-        ),
+        Some(t) => format!("Al reiniciar envía 'B' y el tipo {t} → {}", crate::protocol::firmware_name(t)),
         None => "No se encontró la rutina de arranque ('B' + tipo)".into(),
     });
     lines.push(match &protocol {
@@ -212,10 +203,7 @@ pub fn fix_file(input: &std::path::Path, output: &std::path::Path) -> Result<Str
     let map = hexfile::parse_intel_hex(&text)?;
     let (fixed, filled) = fix_hex(&map);
     std::fs::write(output, hexfile::write_intel_hex(&fixed)).map_err(|e| format!("No se pudo guardar: {e}"))?;
-    Ok(format!(
-        "{odd} líneas impares o desalineadas; {filled} bytes rellenados con FF; guardado {}",
-        output.display()
-    ))
+    Ok(format!("{odd} líneas impares o desalineadas; {filled} bytes rellenados con FF; guardado {}", output.display()))
 }
 
 #[cfg(test)]

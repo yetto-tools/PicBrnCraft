@@ -76,11 +76,7 @@ fn sample(x: f32, y: f32) -> [f32; 4] {
     let top = rgb(0x2457A6);
     let bottom = rgb(0x0E1F3D);
     let t = y.clamp(0.0, 1.0);
-    let mut c = [
-        top[0] + (bottom[0] - top[0]) * t,
-        top[1] + (bottom[1] - top[1]) * t,
-        top[2] + (bottom[2] - top[2]) * t,
-    ];
+    let mut c = [top[0] + (bottom[0] - top[0]) * t, top[1] + (bottom[1] - top[1]) * t, top[2] + (bottom[2] - top[2]) * t];
 
     // Rayo: contorno amarillo claro y relleno naranja, encima de todo.
     let bolt_outline = in_polygon_grown(x, y, 0.025);
@@ -88,9 +84,7 @@ fn sample(x: f32, y: f32) -> [f32; 4] {
 
     // Patas doradas (4 por lado).
     let pin_ys = [0.30, 0.43, 0.56, 0.69];
-    let on_pin = pin_ys.iter().any(|&py| {
-        (y - py).abs() < 0.035 && ((x > 0.17 && x < 0.31) || (x > 0.69 && x < 0.83))
-    });
+    let on_pin = pin_ys.iter().any(|&py| (y - py).abs() < 0.035 && ((x > 0.17 && x < 0.31) || (x > 0.69 && x < 0.83)));
     if on_pin {
         c = rgb(0xE8B84A);
     }

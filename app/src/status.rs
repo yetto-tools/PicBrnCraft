@@ -73,12 +73,12 @@ impl Prober {
                     Presence {
                         present: true,
                         label: format!("USB {:04X}:{:04X} {}", d.vid, d.pid, d.product),
-                        driver: if winusb {
-                            "WinUSB + driver propio de PicBrnCraft".into()
+                        driver: if winusb { "WinUSB + driver propio de PicBrnCraft".into() } else { self.describe(&d.driver) },
+                        driver_note: if winusb {
+                            String::new()
                         } else {
-                            self.describe(&d.driver)
+                            "Windows usa el driver del fabricante: use \"Usar puerto COM\" o instale WinUSB".into()
                         },
-                        driver_note: if winusb { String::new() } else { "Windows usa el driver del fabricante: use \"Usar puerto COM\" o instale WinUSB".into() },
                         adapter: None,
                     }
                 }
@@ -214,9 +214,7 @@ fn driver_name(_d: &nusb::DeviceInfo) -> String {
 #[cfg(windows)]
 fn driver_file(service: &str) -> Option<PathBuf> {
     use winreg::enums::HKEY_LOCAL_MACHINE;
-    let key = winreg::RegKey::predef(HKEY_LOCAL_MACHINE)
-        .open_subkey(format!("SYSTEM\\CurrentControlSet\\Services\\{service}"))
-        .ok()?;
+    let key = winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(format!("SYSTEM\\CurrentControlSet\\Services\\{service}")).ok()?;
     let image: String = key.get_value("ImagePath").ok()?;
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
     let lower = image.to_ascii_lowercase();

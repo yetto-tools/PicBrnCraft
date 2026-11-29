@@ -49,12 +49,7 @@ fn edit_field(
 ) -> Option<isize> {
     let r = ui.add_enabled(
         editable,
-        egui::TextEdit::singleline(text)
-            .id(id)
-            .char_limit(digits)
-            .desired_width(width)
-            .font(egui::TextStyle::Monospace)
-            .text_color(color),
+        egui::TextEdit::singleline(text).id(id).char_limit(digits).desired_width(width).font(egui::TextStyle::Monospace).text_color(color),
     );
     if focus {
         r.request_focus();
@@ -188,7 +183,12 @@ impl App {
         let modal = egui::Modal::new(egui::Id::new("code_editor_modal")).show(ctx, |ui| {
             ui.set_width(720.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Editor de código — {}", chip.name)).size(19.0).strong().color(Color32::from_rgb(0x24, 0x57, 0xA6)));
+                ui.label(
+                    RichText::new(format!("Editor de código — {}", chip.name))
+                        .size(19.0)
+                        .strong()
+                        .color(Color32::from_rgb(0x24, 0x57, 0xA6)),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new(RichText::new("✖").size(15.0)).frame(false)).on_hover_text("Cancelar").clicked() {
                         close = true;
@@ -220,7 +220,12 @@ impl App {
                     ui.selectable_value(&mut ed.bulk_rom, true, "ROM");
                     ui.selectable_value(&mut ed.bulk_rom, false, "EEPROM");
                     ui.label("desde");
-                    ui.add(egui::TextEdit::singleline(&mut ed.bulk_addr).hint_text("0000").desired_width(48.0).font(egui::TextStyle::Monospace));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut ed.bulk_addr)
+                            .hint_text("0000")
+                            .desired_width(48.0)
+                            .font(egui::TextStyle::Monospace),
+                    );
                     let r = ui.add(
                         egui::TextEdit::singleline(&mut ed.bulk_vals)
                             .hint_text("valores: 2805 3FFF 0009 …")
@@ -228,7 +233,11 @@ impl App {
                             .font(egui::TextStyle::Monospace),
                     );
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if (ui.button("Escribir").on_hover_text("Pone los valores seguidos desde esa dirección (separados por espacio o coma)").clicked() || enter)
+                    if (ui
+                        .button("Escribir")
+                        .on_hover_text("Pone los valores seguidos desde esa dirección (separados por espacio o coma)")
+                        .clicked()
+                        || enter)
                         && !ed.bulk_vals.trim().is_empty()
                     {
                         ed.write_bulk(mask);
@@ -266,7 +275,10 @@ impl App {
                         ui.horizontal(|ui| {
                             let w = u16::from_str_radix(ed.rom[i].trim(), 16).ok();
                             let c = w.map(|w| ascii((w & 0xFF) as u8)).unwrap_or('?');
-                            ui.add_sized([120.0, ROW_H - 4.0], egui::Label::new(RichText::new(format!("{i:04X} [{c}]")).monospace().color(GRAY)));
+                            ui.add_sized(
+                                [120.0, ROW_H - 4.0],
+                                egui::Label::new(RichText::new(format!("{i:04X} [{c}]")).monospace().color(GRAY)),
+                            );
                             let valid = w.is_some_and(|w| w & !mask == 0);
                             let changed = w != Some(self.image.rom[i]);
                             let color = if !valid {
@@ -310,7 +322,10 @@ impl App {
                         ui.horizontal(|ui| {
                             let b = u8::from_str_radix(ed.ee[i].trim(), 16).ok();
                             let c = b.map(ascii).unwrap_or('?');
-                            ui.add_sized([120.0, ROW_H - 4.0], egui::Label::new(RichText::new(format!("{i:04X} [{c}]")).monospace().color(GRAY)));
+                            ui.add_sized(
+                                [120.0, ROW_H - 4.0],
+                                egui::Label::new(RichText::new(format!("{i:04X} [{c}]")).monospace().color(GRAY)),
+                            );
                             let changed = b != Some(self.image.eeprom[i]);
                             let color = if b.is_none() {
                                 BAD
@@ -341,8 +356,13 @@ impl App {
             }
             ui.separator();
             ui.horizontal(|ui| {
-                let changes = ed.rom.iter().enumerate().filter(|(i, s)| u16::from_str_radix(s.trim(), 16).ok() != Some(self.image.rom[*i])).count()
-                    + ed.ee.iter().enumerate().filter(|(i, s)| u8::from_str_radix(s.trim(), 16).ok() != Some(self.image.eeprom[*i])).count();
+                let changes =
+                    ed.rom.iter().enumerate().filter(|(i, s)| u16::from_str_radix(s.trim(), 16).ok() != Some(self.image.rom[*i])).count()
+                        + ed.ee
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, s)| u8::from_str_radix(s.trim(), 16).ok() != Some(self.image.eeprom[*i]))
+                            .count();
                 ui.label(RichText::new(format!("{changes} valor(es) cambiado(s)")).color(if changes > 0 { EDITED } else { GRAY }));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("✖ Cancelar").clicked() {

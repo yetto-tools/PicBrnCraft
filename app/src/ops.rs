@@ -37,15 +37,7 @@ pub struct ProgramOptions {
 
 impl Default for ProgramOptions {
     fn default() -> Self {
-        ProgramOptions {
-            rom: true,
-            eeprom: true,
-            fuses: true,
-            erase_first: true,
-            verify_after: true,
-            ignore_blank: false,
-            keep_cal: true,
-        }
+        ProgramOptions { rom: true, eeprom: true, fuses: true, erase_first: true, verify_after: true, ignore_blank: false, keep_cal: true }
     }
 }
 
@@ -93,13 +85,7 @@ pub trait Reporter {
     fn log(&mut self, text: &str);
 }
 
-pub fn run(
-    conn: &Connection,
-    sim: Option<Arc<Mutex<SimChip>>>,
-    chip: &Chip,
-    op: &Op,
-    rep: &mut dyn Reporter,
-) -> Res<Outcome> {
+pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op: &Op, rep: &mut dyn Reporter) -> Res<Outcome> {
     if conn.simulate {
         let sim = sim.unwrap_or_default();
         let link = SimLink::new(sim);
@@ -131,10 +117,7 @@ fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep:
         let ver = k.version()?;
         let proto = k.protocol()?;
         let _ = k.end();
-        let message = format!(
-            "Conexión correcta: placa {} (tipo {fw}), versión {ver}, protocolo {proto}",
-            fw_name
-        );
+        let message = format!("Conexión correcta: placa {} (tipo {fw}), versión {ver}, protocolo {proto}", fw_name);
         rep.progress(1.0, &message);
         return Ok(Outcome { message, image: None, firmware: Some(fw_name), chip_id: None });
     }
@@ -158,9 +141,7 @@ fn read_all<L: Link>(k: &mut K150<L>, chip: &Chip, rep: &mut dyn Reporter) -> Re
     let mask = fam.word_mask();
     let rom: Vec<u16> = rom.into_iter().map(|w| w & mask).collect();
     let eeprom = if chip.eeprom_size > 0 {
-        k.read_eeprom(chip.eeprom_size as usize, &mut |d, t| {
-            rep.progress(0.8 + 0.15 * d as f32 / t.max(1) as f32, "Leyendo EEPROM")
-        })?
+        k.read_eeprom(chip.eeprom_size as usize, &mut |d, t| rep.progress(0.8 + 0.15 * d as f32 / t.max(1) as f32, "Leyendo EEPROM"))?
     } else {
         vec![]
     };
@@ -330,9 +311,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             } else if !opts.ignore_blank {
                 rep.progress(0.03, "Comprobando que esté en blanco");
                 if let Err(c) = k.rom_blank(chip)? {
-                    return Err(format!(
-                        "El chip no está en blanco (respuesta {c}). Bórrelo o active 'Ignorar blank check'"
-                    ));
+                    return Err(format!("El chip no está en blanco (respuesta {c}). Bórrelo o active 'Ignorar blank check'"));
                 }
                 k.vpp_cycle()?;
             }
@@ -346,9 +325,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                     pad16(&mut words, blank);
                     words.truncate(chip.rom_size as usize);
                     rep.log(&format!("Programando {} palabras de ROM", words.len()));
-                    k.program_rom(&words, &mut |d, t| {
-                        rep.progress(0.05 + 0.6 * d as f32 / t.max(1) as f32, "Programando ROM")
-                    })?;
+                    k.program_rom(&words, &mut |d, t| rep.progress(0.05 + 0.6 * d as f32 / t.max(1) as f32, "Programando ROM"))?;
                     k.vpp_cycle()?;
                 }
             }
@@ -368,10 +345,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             if opts.fuses {
                 rep.progress(0.82, "Programando ID y fusibles");
                 k.program_id_fuses(chip, &img.id, &img.fuses)?;
-                rep.log(&format!(
-                    "Fusibles: {}",
-                    img.fuses.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" ")
-                ));
+                rep.log(&format!("Fusibles: {}", img.fuses.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" ")));
                 k.vpp_cycle()?;
             }
             if opts.verify_after {

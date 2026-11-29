@@ -73,7 +73,8 @@ impl ChipEditor {
             return Err("El tamaño de ROM no puede ser 0".into());
         }
         c.eeprom_size = hex_u32(&self.eeprom).ok_or("Tamaño de EEPROM: escriba un número hexadecimal (0 si no tiene)")?;
-        c.chip_id = hex_u32(&self.chip_id).filter(|v| *v <= 0xFFFF).ok_or("ID del chip: 4 dígitos hexadecimales (FFFF si no tiene)")? as u16;
+        c.chip_id =
+            hex_u32(&self.chip_id).filter(|v| *v <= 0xFFFF).ok_or("ID del chip: 4 dígitos hexadecimales (FFFF si no tiene)")? as u16;
         let blank: Result<Vec<u16>, _> = self.blank.split_whitespace().map(|w| u16::from_str_radix(w, 16)).collect();
         c.fuse_blank = blank.map_err(|_| "Fusibles en blanco: palabras hexadecimales separadas por espacios (ej. 3FFF 3FFF)")?;
         if c.fuse_blank.is_empty() {
@@ -81,7 +82,9 @@ impl ChipEditor {
         }
         let (lists, bad) = chipdb::lists_from_text(&self.lists);
         if bad > 0 {
-            return Err(format!("{bad} línea(s) de fusibles no se entienden. Formato: LIST1 FUSE1 \"WDT\" \"Activado\"=3FFF \"Desactivado\"=3FF7"));
+            return Err(format!(
+                "{bad} línea(s) de fusibles no se entienden. Formato: LIST1 FUSE1 \"WDT\" \"Activado\"=3FFF \"Desactivado\"=3FF7"
+            ));
         }
         c.lists = lists;
         c.user = true;

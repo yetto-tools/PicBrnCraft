@@ -37,6 +37,8 @@ jobs:
             ~/.cargo/git
             app/target
           key: cargo-${{ runner.os }}-${{ hashFiles('app/Cargo.lock', 'app/.cargo/config.toml') }}
+      - name: Formato
+        run: cargo fmt --check
       - name: Pruebas
         run: cargo test --locked
       - name: Pruebas de la extensión

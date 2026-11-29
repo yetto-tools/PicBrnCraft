@@ -1,0 +1,3 @@
+# El código usa líneas anchas a propósito.
+max_width = 140
+use_small_heuristics = "Max"

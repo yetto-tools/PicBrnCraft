@@ -75,16 +75,9 @@ pub fn options_for(vid: u16, pid: u16) -> Vec<DriverOption> {
             let ver = value_of(&text, "DriverVer").unwrap_or_default();
             let (date, version) = ver.split_once(',').map(|(d, v)| (d.trim().to_string(), v.trim().to_string())).unwrap_or_default();
             let year = date.rsplit('/').next().unwrap_or("").to_string();
-            let service = value_of(&text, "AddService")
-                .map(|s| s.split(',').next().unwrap_or("").trim().to_string())
-                .unwrap_or_default();
+            let service = value_of(&text, "AddService").map(|s| s.split(',').next().unwrap_or("").trim().to_string()).unwrap_or_default();
             let file = inf.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            out.push(DriverOption {
-                label: format!("{provider} {service} {version} ({year}) · {file}"),
-                inf,
-                service,
-                winusb: false,
-            });
+            out.push(DriverOption { label: format!("{provider} {service} {version} ({year}) · {file}"), inf, service, winusb: false });
         }
     }
     // Un WinUSB ya instalado (por ejemplo, con Zadig/libwdi, que trae firma) sirve para el modo
@@ -235,11 +228,7 @@ fn run_elevated(hwid: &str, inf: &Path) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| format!("No se encontró el programa: {e}"))?;
     let result = std::env::temp_dir().join(format!("picbrncraft-driver-{}.txt", std::process::id()));
     let _ = std::fs::remove_file(&result);
-    let params = format!(
-        "cli driver-install --hwid \"{hwid}\" --inf \"{}\" --result \"{}\"",
-        inf.display(),
-        result.display()
-    );
+    let params = format!("cli driver-install --hwid \"{hwid}\" --inf \"{}\" --result \"{}\"", inf.display(), result.display());
     let verb = wide("runas");
     let file = wide(&exe.display().to_string());
     let args = wide(&params);

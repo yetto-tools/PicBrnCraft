@@ -58,9 +58,8 @@ struct Args {
 
 fn parse(args: &[String]) -> Args {
     let mut a = Args { cmd: String::new(), positional: vec![], flags: Default::default() };
-    let with_value = [
-        "--port", "--baud", "--cid", "--chip", "--power", "--delay", "--seconds", "--hwid", "--inf", "--result", "--vid", "--pid",
-    ];
+    let with_value =
+        ["--port", "--baud", "--cid", "--chip", "--power", "--delay", "--seconds", "--hwid", "--inf", "--result", "--vid", "--pid"];
     let mut i = 0;
     while i < args.len() {
         let s = &args[i];
@@ -273,7 +272,16 @@ pub fn main(args: &[String]) -> i32 {
             println!("No hay PL2303 con WinUSB. Vea: PicBrnCraft cli driver-guide");
         } else {
             for d in found {
-                println!("{:04X}:{:04X}  {}  revisión {} ({:04X})  driver {}{}", d.vid, d.pid, d.product, d.revision(), d.bcd_device, d.driver, if d.ready() { "  → listo para el driver propio" } else { "  → falta cambiarlo a WinUSB (cli driver-guide)" });
+                println!(
+                    "{:04X}:{:04X}  {}  revisión {} ({:04X})  driver {}{}",
+                    d.vid,
+                    d.pid,
+                    d.product,
+                    d.revision(),
+                    d.bcd_device,
+                    d.driver,
+                    if d.ready() { "  → listo para el driver propio" } else { "  → falta cambiarlo a WinUSB (cli driver-guide)" }
+                );
             }
         }
         return 0;
@@ -286,10 +294,8 @@ pub fn main(args: &[String]) -> i32 {
         let info = protocol::list_ports_detailed();
         if json {
             let ports: Vec<_> = info.iter().map(|p| p.name.clone()).collect();
-            let details: Vec<_> = info
-                .iter()
-                .map(|p| json!({"port":p.name,"chip":p.chip,"description":p.description,"advice":p.advice}))
-                .collect();
+            let details: Vec<_> =
+                info.iter().map(|p| json!({"port":p.name,"chip":p.chip,"description":p.description,"advice":p.advice})).collect();
             println!("{}", json!({"type":"result","ok":true,"ports":ports,"details":details}));
         } else {
             if info.is_empty() {
@@ -425,7 +431,10 @@ pub fn main(args: &[String]) -> i32 {
                 }
             }
             if json {
-                println!("{}", json!({"type":"result","ok":true,"message":res.message,"firmware":res.firmware,"chip_id":res.chip_id.map(|i| format!("{i:04X}"))}));
+                println!(
+                    "{}",
+                    json!({"type":"result","ok":true,"message":res.message,"firmware":res.firmware,"chip_id":res.chip_id.map(|i| format!("{i:04X}"))})
+                );
             } else {
                 eprintln!("\r{}", res.message);
             }

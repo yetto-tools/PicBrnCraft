@@ -255,9 +255,7 @@ fn parse_list_tail(tail: &str) -> Option<(String, Vec<FuseOption>)> {
     }
     let mut it = tokens.into_iter();
     let (name, _) = it.next()?;
-    let options: Vec<FuseOption> = it
-        .filter_map(|(n, v)| v.map(|value| FuseOption { name: n, value }))
-        .collect();
+    let options: Vec<FuseOption> = it.filter_map(|(n, v)| v.map(|value| FuseOption { name: n, value })).collect();
     if options.is_empty() {
         None
     } else {
@@ -312,11 +310,7 @@ pub fn parse(text: &str) -> Vec<Chip> {
             let _list = parts.next();
             let fuse = parts.next().unwrap_or("FUSE1");
             let tail = parts.next().unwrap_or("");
-            let fidx = fuse
-                .trim_start_matches(|c: char| !c.is_ascii_digit())
-                .parse::<usize>()
-                .unwrap_or(1)
-                .saturating_sub(1);
+            let fidx = fuse.trim_start_matches(|c: char| !c.is_ascii_digit()).parse::<usize>().unwrap_or(1).saturating_sub(1);
             if let Some((name, options)) = parse_list_tail(tail) {
                 chip.lists.push(FuseList { fuse: fidx, name, options });
             }
@@ -336,12 +330,7 @@ pub fn parse(text: &str) -> Vec<Chip> {
             "coretype" => chip.core_type = v.to_string(),
             "romsize" => chip.rom_size = parse_hex(v),
             "eepromsize" => chip.eeprom_size = parse_hex(v),
-            "fuseblank" => {
-                chip.fuse_blank = v
-                    .split_whitespace()
-                    .filter_map(|w| u16::from_str_radix(w, 16).ok())
-                    .collect()
-            }
+            "fuseblank" => chip.fuse_blank = v.split_whitespace().filter_map(|w| u16::from_str_radix(w, 16).ok()).collect(),
             "cpwarn" => chip.cp_warn = parse_yn(v),
             "calword" => chip.cal_word = parse_yn(v),
             "bandgap" => chip.band_gap = parse_yn(v),
@@ -424,8 +413,8 @@ pub fn builtin() -> Vec<Chip> {
 
 /// Valores que acepta cada campo, para los menús del editor.
 pub const CORE_TYPES: [&str; 13] = [
-    "bit12_A", "bit12_B", "NewF12B", "bit14_A", "bit14_B", "bit14_C", "bit14_D", "bit14_E", "bit14_F", "bit14_G", "bit16_A",
-    "bit16_B", "bit16_C",
+    "bit12_A", "bit12_B", "NewF12B", "bit14_A", "bit14_B", "bit14_C", "bit14_D", "bit14_E", "bit14_F", "bit14_G", "bit16_A", "bit16_B",
+    "bit16_C",
 ];
 pub const POWER_SEQUENCES: [&str; 7] = ["Vcc", "VccVpp1", "VccVpp2", "Vpp1Vcc", "Vpp2Vcc", "VccFastVpp1", "VccFastVpp2"];
 pub const SOCKETS: [&str; 7] = ["8pin", "14pin", "18pin", "28Npin", "28Wpin", "40pin", "0pin"];

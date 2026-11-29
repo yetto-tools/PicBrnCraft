@@ -105,7 +105,11 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(title).size(20.0).strong().color(STEP_ON));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_enabled(!busy, egui::Button::new(RichText::new("✖").size(15.0)).frame(false)).on_hover_text("Cerrar").clicked() {
+                    if ui
+                        .add_enabled(!busy, egui::Button::new(RichText::new("✖").size(15.0)).frame(false))
+                        .on_hover_text("Cerrar")
+                        .clicked()
+                    {
                         close = true;
                     }
                 });
@@ -371,10 +375,19 @@ impl App {
                     ui.label(if self.presence.driver.is_empty() { "—".to_string() } else { self.presence.driver.clone() });
                     ui.end_row();
                     ui.label(RichText::new("Paquete instalado").color(GRAY));
-                    ui.label(self.driver_in_use().and_then(|i| self.driver_options.get(i)).map(|o| o.label.clone()).unwrap_or_else(|| "—".into()));
+                    ui.label(
+                        self.driver_in_use()
+                            .and_then(|i| self.driver_options.get(i))
+                            .map(|o| o.label.clone())
+                            .unwrap_or_else(|| "—".into()),
+                    );
                     ui.end_row();
                     ui.label(RichText::new("Conexión de la app").color(GRAY));
-                    ui.label(if current == COM { format!("{} en {}", mode_name(COM), self.s.port) } else { mode_name(current).to_string() });
+                    ui.label(if current == COM {
+                        format!("{} en {}", mode_name(COM), self.s.port)
+                    } else {
+                        mode_name(current).to_string()
+                    });
                     ui.end_row();
                     ui.label(RichText::new("Placa").color(GRAY));
                     ui.label(match &self.board {
@@ -401,7 +414,10 @@ impl App {
                 }
                 ui.add_space(4.0);
                 ui.radio_value(&mut c, USB, RichText::new(mode_name(USB)).strong());
-                hint(ui, "      No depende del driver de Prolific (sirve con chips antiguos o clones). El adaptador deja de ser puerto COM.");
+                hint(
+                    ui,
+                    "      No depende del driver de Prolific (sirve con chips antiguos o clones). El adaptador deja de ser puerto COM.",
+                );
                 ui.add_space(4.0);
                 ui.radio_value(&mut c, SIM, RichText::new(mode_name(SIM)).strong());
                 hint(ui, "      Para practicar sin la placa.");
@@ -421,7 +437,9 @@ impl App {
                             _ => winusb_opt.as_ref().map(|o| o.label.clone()).unwrap_or_else(|| "WinUSB".into()),
                         }
                     ),
-                    (_, false) => "Nada en Windows (el driver ya es el correcto); solo cambia la conexión de la app y se prueba la placa.".into(),
+                    (_, false) => {
+                        "Nada en Windows (el driver ya es el correcto); solo cambia la conexión de la app y se prueba la placa.".into()
+                    }
                 };
                 ui.label(plan);
                 !(c == COM && vendor.is_none() && has_winusb)
@@ -652,7 +670,10 @@ impl App {
                 ui.add_space(6.0);
                 let busy = self.busy.is_some();
                 if ui
-                    .add_enabled(!busy, egui::Button::new(RichText::new("▶ Grabar ahora").size(16.0).strong()).min_size(Vec2::new(180.0, 34.0)))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(RichText::new("▶ Grabar ahora").size(16.0).strong()).min_size(Vec2::new(180.0, 34.0)),
+                    )
                     .clicked()
                 {
                     wz.burn_started = Some(crate::status::now_secs());

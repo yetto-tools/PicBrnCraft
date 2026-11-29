@@ -13,9 +13,9 @@ mod chip_editor;
 mod chipdb;
 mod cli;
 mod drvinstall;
-mod gui;
 mod firmware;
 mod fusehelp;
+mod gui;
 mod hexfile;
 mod icon;
 mod notes;
@@ -34,11 +34,7 @@ fn main() {
         attach_console();
         std::process::exit(cli::main(&args[1..]));
     }
-    let screenshot = args
-        .iter()
-        .position(|a| a == "--screenshot")
-        .and_then(|i| args.get(i + 1))
-        .map(PathBuf::from);
+    let screenshot = args.iter().position(|a| a == "--screenshot").and_then(|i| args.get(i + 1)).map(PathBuf::from);
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("PicBrnCraft — programador PIC para K150")
@@ -66,11 +62,7 @@ fn main() {
         },
         ..Default::default()
     };
-    if let Err(e) = eframe::run_native(
-        "PicBrnCraft",
-        options,
-        Box::new(move |cc| Ok(Box::new(gui::App::new(cc, screenshot)))),
-    ) {
+    if let Err(e) = eframe::run_native("PicBrnCraft", options, Box::new(move |cc| Ok(Box::new(gui::App::new(cc, screenshot))))) {
         eprintln!("No se pudo abrir la ventana: {e}");
         std::process::exit(1);
     }

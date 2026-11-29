@@ -48,29 +48,21 @@ impl Link for SerialLink {
         match self.port.read(&mut b) {
             Ok(1) => Ok(b[0]),
             Ok(_) => Err("El programador no respondió (tiempo agotado)".into()),
-            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
-                Err("El programador no respondió (tiempo agotado)".into())
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err("El programador no respondió (tiempo agotado)".into()),
             Err(e) => Err(format!("Error al leer del puerto: {e}")),
         }
     }
     fn set_dtr(&mut self, on: bool) -> Res<()> {
-        self.port
-            .write_data_terminal_ready(on)
-            .map_err(|e| format!("No se pudo cambiar DTR: {e}"))
+        self.port.write_data_terminal_ready(on).map_err(|e| format!("No se pudo cambiar DTR: {e}"))
     }
     fn clear_input(&mut self) -> Res<()> {
-        self.port
-            .clear(serialport::ClearBuffer::Input)
-            .map_err(|e| format!("No se pudo limpiar el puerto: {e}"))
+        self.port.clear(serialport::ClearBuffer::Input).map_err(|e| format!("No se pudo limpiar el puerto: {e}"))
     }
 }
 
 #[allow(dead_code)]
 pub fn list_ports() -> Vec<String> {
-    serialport::available_ports()
-        .map(|v| v.into_iter().map(|p| p.port_name).collect())
-        .unwrap_or_default()
+    serialport::available_ports().map(|v| v.into_iter().map(|p| p.port_name).collect()).unwrap_or_default()
 }
 
 /// Un puerto serie con el chip USB-serie que lo maneja, si se reconoce.
@@ -108,20 +100,14 @@ pub fn list_ports_detailed() -> Vec<PortInfo> {
         let (description, chip, advice) = match &p.port_type {
             serialport::SerialPortType::UsbPort(u) => {
                 let (chip, advice) = usb_chip(u.vid, u.pid);
-                let desc = [u.manufacturer.clone(), u.product.clone()]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" ");
+                let desc = [u.manufacturer.clone(), u.product.clone()].into_iter().flatten().collect::<Vec<_>>().join(" ");
                 (desc, chip, advice)
             }
             serialport::SerialPortType::PciPort => ("Puerto serie de la placa base".into(), "RS-232".into(), String::new()),
             serialport::SerialPortType::BluetoothPort => ("Bluetooth".into(), "Bluetooth".into(), "No es el programador.".into()),
-            serialport::SerialPortType::Unknown => (
-                "sin datos USB".into(),
-                "no USB".into(),
-                "Probablemente Bluetooth o virtual: no es el programador.".into(),
-            ),
+            serialport::SerialPortType::Unknown => {
+                ("sin datos USB".into(), "no USB".into(), "Probablemente Bluetooth o virtual: no es el programador.".into())
+            }
         };
         out.push(PortInfo { name: p.port_name, description, chip, advice });
     }
@@ -199,11 +185,7 @@ impl<L: Link> K150<L> {
         if got == want {
             Ok(())
         } else {
-            Err(format!(
-                "{what}: se esperaba '{}' y llegó {}",
-                want as char,
-                show_byte(got)
-            ))
+            Err(format!("{what}: se esperaba '{}' y llegó {}", want as char, show_byte(got)))
         }
     }
 
@@ -313,9 +295,7 @@ impl<L: Link> K150<L> {
                 if r.len() == 4 {
                     let addr = ((r[0] as u16) << 8) | r[1] as u16;
                     let got = ((r[2] as u16) << 8) | r[3] as u16;
-                    Err(format!(
-                        "Programar ROM falló en la dirección {addr:04X} (se leyó {got:04X})"
-                    ))
+                    Err(format!("Programar ROM falló en la dirección {addr:04X} (se leyó {got:04X})"))
                 } else {
                     Err("Programar ROM falló".into())
                 }

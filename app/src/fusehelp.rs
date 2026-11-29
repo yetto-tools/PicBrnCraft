@@ -124,7 +124,12 @@ pub fn for_list(name: &str) -> Option<FuseHelp> {
             "Si no coincide con el circuito, el PIC no arranca o va a otra velocidad. Con cristal (HS/XT/LP) hace falta el cristal y sus condensadores; con interno, OSC1/OSC2 quedan libres.",
         )
     } else if has(&["VREGEN"]) {
-        h("Regulador USB", "Activa el regulador interno de 3,3 V para el USB.", "Chips con USB alimentados a 5 V.", "Desactivado: el USB no funciona salvo que tenga 3,3 V externos en VUSB.")
+        h(
+            "Regulador USB",
+            "Activa el regulador interno de 3,3 V para el USB.",
+            "Chips con USB alimentados a 5 V.",
+            "Desactivado: el USB no funciona salvo que tenga 3,3 V externos en VUSB.",
+        )
     } else if has(&["XINST"]) {
         h(
             "Juego de instrucciones extendido",
@@ -133,15 +138,40 @@ pub fn for_list(name: &str) -> Option<FuseHelp> {
             "Activado con un programa que no lo espera: el código falla de forma rara. Casi siempre: desactivado.",
         )
     } else if has(&["STACK", "STVR"]) {
-        h("Reinicio por desbordamiento de pila", "Reinicia el PIC si la pila se llena o se vacía de más.", "Detectar errores de llamadas anidadas.", "Desactivado: un desborde hace que el programa salte a cualquier lado.")
+        h(
+            "Reinicio por desbordamiento de pila",
+            "Reinicia el PIC si la pila se llena o se vacía de más.",
+            "Detectar errores de llamadas anidadas.",
+            "Desactivado: un desborde hace que el programa salte a cualquier lado.",
+        )
     } else if has(&["PBADEN"]) {
-        h("Puerto B analógico al inicio", "Si RB0–RB4 arrancan como entradas analógicas o digitales.", "Ahorrar configurar ADCON1 al arrancar.", "Analógico: leer esos pines como digitales devuelve 0 hasta configurarlos.")
+        h(
+            "Puerto B analógico al inicio",
+            "Si RB0–RB4 arrancan como entradas analógicas o digitales.",
+            "Ahorrar configurar ADCON1 al arrancar.",
+            "Analógico: leer esos pines como digitales devuelve 0 hasta configurarlos.",
+        )
     } else if has(&["MX", "MUX"]) {
-        h("Pin del módulo CCP", "En qué pin sale el CCP2/PWM.", "Elegir el pin según el diseño del circuito.", "Equivocado: el PWM o la captura salen por otro pin.")
+        h(
+            "Pin del módulo CCP",
+            "En qué pin sale el CCP2/PWM.",
+            "Elegir el pin según el diseño del circuito.",
+            "Equivocado: el PWM o la captura salen por otro pin.",
+        )
     } else if has(&["BOOT"]) {
-        h("Zona de arranque (boot)", "Protección de la zona de arranque del programa.", "Proteger un bootloader.", "Protegida: no se puede leer o reescribir esa zona sin borrar el chip.")
+        h(
+            "Zona de arranque (boot)",
+            "Protección de la zona de arranque del programa.",
+            "Proteger un bootloader.",
+            "Protegida: no se puede leer o reescribir esa zona sin borrar el chip.",
+        )
     } else if has(&["LPT1OSC"]) {
-        h("Oscilador del Timer1", "Consumo del oscilador del Timer1 (32 kHz).", "Bajo consumo en relojes de tiempo real.", "Bajo consumo: más sensible al ruido en el cristal de 32 kHz.")
+        h(
+            "Oscilador del Timer1",
+            "Consumo del oscilador del Timer1 (32 kHz).",
+            "Bajo consumo en relojes de tiempo real.",
+            "Bajo consumo: más sensible al ruido en el cristal de 32 kHz.",
+        )
     } else {
         return None;
     };
@@ -272,7 +302,9 @@ pub fn recommendation(list: &str) -> Option<&'static str> {
 /// Texto completo para un tooltip.
 pub fn tooltip(list: &str) -> String {
     match for_list(list) {
-        Some(h) => format!("{}\n\nQué afecta: {}\nPara qué se usa: {}\nCuidado: {}\n\nClic en ℹ para ver más.", h.title, h.what, h.usage, h.risks),
+        Some(h) => {
+            format!("{}\n\nQué afecta: {}\nPara qué se usa: {}\nCuidado: {}\n\nClic en ℹ para ver más.", h.title, h.what, h.usage, h.risks)
+        }
         None => format!("{list}\n\nSin explicación guardada para este fusible: consulte la hoja de datos del chip."),
     }
 }
@@ -283,7 +315,9 @@ mod tests {
 
     #[test]
     fn recognises_common_fuses() {
-        for n in ["WDT", "PWRTE", "MCLRE", "BODEN", "Code Protect", "CPD", "LVP", "DEBUG", "Oscillator", "Fail Clock Mon", "InEx Switch Over"] {
+        for n in
+            ["WDT", "PWRTE", "MCLRE", "BODEN", "Code Protect", "CPD", "LVP", "DEBUG", "Oscillator", "Fail Clock Mon", "InEx Switch Over"]
+        {
             assert!(for_list(n).is_some(), "{n}");
         }
         assert_eq!(for_list("CPD").unwrap().title, "Protección de la EEPROM de datos");

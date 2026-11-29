@@ -22,14 +22,8 @@ fn main() {
     for &s in &sizes {
         let mut buf = Vec::new();
         let rgba = icon::render(s);
-        image::ImageEncoder::write_image(
-            image::codecs::png::PngEncoder::new(&mut buf),
-            &rgba,
-            s,
-            s,
-            image::ExtendedColorType::Rgba8,
-        )
-        .expect("png del ícono");
+        image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut buf), &rgba, s, s, image::ExtendedColorType::Rgba8)
+            .expect("png del ícono");
         pngs.push((s, buf));
     }
     let mut ico = Vec::new();

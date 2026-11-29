@@ -140,9 +140,8 @@ impl Pl2303Link {
                  (Puerto serie › Guía del driver propio).",
             )?;
         let legacy = info.device_version() < 0x0300 && info.device_version() != 0;
-        let device = info.open().map_err(|e| {
-            format!("No se pudo abrir el PL2303 ({e}). ¿Sigue con el driver de Prolific? Debe usar WinUSB.")
-        })?;
+        let device =
+            info.open().map_err(|e| format!("No se pudo abrir el PL2303 ({e}). ¿Sigue con el driver de Prolific? Debe usar WinUSB."))?;
         let iface = device.claim_interface(0).map_err(|e| {
             let d = driver_of(&info);
             if !d.is_empty() && !d.eq_ignore_ascii_case("winusb") {
