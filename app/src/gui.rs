@@ -14,6 +14,9 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
+mod code_editor;
+mod fuse_info;
+mod inline_edit;
 mod wizard;
 
 const SILVER: Color32 = Color32::from_rgb(0xD4, 0xD0, 0xC8);
@@ -23,6 +26,8 @@ const DARK: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
 const GRAY: Color32 = Color32::from_rgb(0x80, 0x80, 0x80);
 const OKGREEN: Color32 = Color32::from_rgb(0x00, 0x70, 0x20);
 const BAD: Color32 = Color32::from_rgb(0xB0, 0x10, 0x10);
+/// Valores cambiados a mano en el visor o el editor de código (todavía no grabados).
+const EDITED: Color32 = Color32::from_rgb(0xD0, 0x60, 0x00);
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
@@ -66,6 +71,9 @@ pub struct App {
     chip_idx: usize,
     chip_filter: String,
     only_included: bool,
+    /// Panel del selector de chip abierto, y si hay que poner el cursor en la búsqueda.
+    chip_popup: bool,
+    chip_popup_focus: bool,
     image: Image,
     file: Option<PathBuf>,
     file_map: Option<ByteMap>,
@@ -94,7 +102,18 @@ pub struct App {
     chip_editor: Option<crate::chip_editor::ChipEditor>,
     wizard: Option<wizard::Wizard>,
     edit_hex: bool,
+    /// Editor de código (doble clic en el visor) y posiciones cambiadas a mano.
+    code_editor: Option<code_editor::CodeEditor>,
+    edited_rom: std::collections::HashSet<usize>,
+    edited_ee: std::collections::HashSet<usize>,
+    /// Celda del visor que se está editando en el lugar (pestaña, posición, texto escrito).
     edit_cell: Option<(Tab, usize, String)>,
+    /// Poner el cursor en esa celda en el próximo cuadro.
+    edit_focus: bool,
+    /// Modal de información de un fusible abierto (índice de la lista en el chip).
+    fuse_info: Option<usize>,
+    /// Filas del visor que se vieron en el último cuadro (para seguir a la celda al avanzar).
+    seen_rows: std::ops::Range<usize>,
     fuse_text: Vec<String>,
     id_text: String,
     last_time: String,
@@ -173,6 +192,8 @@ impl App {
             chip_idx,
             chip_filter: String::new(),
             only_included: false,
+            chip_popup: false,
+            chip_popup_focus: false,
             image,
             file: None,
             file_map: None,
@@ -201,7 +222,13 @@ impl App {
             chip_editor: None,
             wizard: None,
             edit_hex: false,
+            code_editor: None,
+            edited_rom: Default::default(),
+            edited_ee: Default::default(),
             edit_cell: None,
+            edit_focus: false,
+            fuse_info: None,
+            seen_rows: 0..0,
             fuse_text: vec![],
             id_text: String::new(),
             last_time: String::new(),
@@ -223,6 +250,22 @@ impl App {
             Ok("setup") => app.open_wizard(wizard::Kind::Setup),
             Ok("burn") => app.open_wizard(wizard::Kind::Burn),
             Ok("driver") => app.open_wizard(wizard::Kind::Driver),
+            Ok("chips") => app.chip_popup = true,
+            Ok("code") => app.open_code_editor(),
+            Ok("fuse") => {
+                // PICBRNCRAFT_CHIP=nombre elige el chip para la captura (no se guarda).
+                if let Ok(name) = std::env::var("PICBRNCRAFT_CHIP") {
+                    if let Some(i) = app.chips.iter().position(|c| c.name.eq_ignore_ascii_case(&name)) {
+                        app.chip_idx = i;
+                        app.image = crate::hexfile::Image::blank(app.chip());
+                        app.sync_fuse_text();
+                    }
+                }
+                // PICBRNCRAFT_FUSE=nombre elige la lista (por defecto MCLR).
+                let want = std::env::var("PICBRNCRAFT_FUSE").unwrap_or_else(|_| "MCLR".into()).to_uppercase();
+                let lists = &app.chip().lists;
+                app.fuse_info = lists.iter().position(|l| l.name.to_uppercase().contains(&want)).or((!lists.is_empty()).then_some(0));
+            }
             _ => {}
         }
         app
@@ -237,6 +280,13 @@ impl App {
         if self.log.len() > 500 {
             self.log.remove(0);
         }
+    }
+
+    /// La memoria se reemplazó (archivo, lectura, otro chip): ya no hay valores editados a mano.
+    fn clear_edits(&mut self) {
+        self.edited_rom.clear();
+        self.edited_ee.clear();
+        self.code_editor = None;
     }
 
     fn sync_fuse_text(&mut self) {
@@ -262,8 +312,10 @@ impl App {
         if let Some(map) = &self.file_map {
             let (img, _) = hexfile::image_from_map(&chip, map);
             self.image = img;
+                self.clear_edits();
         } else {
             self.image = Image::blank(&chip);
+            self.clear_edits();
         }
         self.sync_fuse_text();
         self.push_log(format!("Chip seleccionado: {}", chip.description()), DARK);
@@ -277,6 +329,7 @@ impl App {
         match hexfile::load_file(&chip, &path) {
             Ok((img, rep, map)) => {
                 self.image = img;
+                self.clear_edits();
                 self.file_map = Some(map);
                 self.file_time = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
                 self.push_log(
@@ -343,6 +396,7 @@ impl App {
                 let merged = hexfile::merge(&base, &extra);
                 let (img, _) = hexfile::image_from_map(&chip, &merged);
                 self.image = img;
+                self.clear_edits();
                 self.file_map = Some(merged);
                 self.sync_fuse_text();
                 self.push_log(format!("Fusionado {}", path.display()), OKGREEN);
@@ -905,6 +959,7 @@ impl App {
                             self.push_log(format!("{name}: {} ({secs:.1} s)", out.message), OKGREEN);
                             if let Some(img) = out.image {
                                 self.image = img;
+                self.clear_edits();
                                 self.file_map = None;
                                 self.sync_fuse_text();
                             }
@@ -986,6 +1041,7 @@ impl App {
                 if ui.button("Limpiar memoria").clicked() {
                     ui.close_menu();
                     self.image = Image::blank(self.chip());
+                    self.clear_edits();
                     self.file = None;
                     self.file_map = None;
                     self.sync_fuse_text();
@@ -1092,7 +1148,7 @@ impl App {
                 }
             });
             ui.menu_button("Opciones", |ui| {
-                ui.checkbox(&mut self.edit_hex, "Editar código HEX");
+                ui.checkbox(&mut self.edit_hex, "Edición del visor (RW)");
                 if ui.button("Editar fusibles...").clicked() {
                     ui.close_menu();
                     self.sync_fuse_text();
@@ -1241,78 +1297,172 @@ impl App {
         }
     }
 
+    /// Panel flotante del selector de chip: búsqueda, grupos por familia (como <optgroup>),
+    /// chips propios primero y ocultos (INCLUDE=N) atenuados. Se cierra al elegir, con Escape
+    /// o con un clic fuera; hacer clic en la búsqueda no lo cierra.
+    fn chip_select_popup(&mut self, ctx: &egui::Context, anchor: egui::Rect) {
+        let mut pick = None;
+        // Recién abierto: llevar la lista hasta el chip elegido.
+        let scroll_current = self.chip_popup_focus;
+        let f = self.chip_filter.trim().to_ascii_uppercase();
+        let show_hidden = !self.only_included;
+        // Grupos: propios primero; después las familias en orden (10F, 12C, 12CE, 12F, 16C, 16F, 18F...).
+        let mut groups: Vec<(String, Vec<usize>)> = vec![];
+        let add = |groups: &mut Vec<(String, Vec<usize>)>, key: String, i: usize| match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, v)) => v.push(i),
+            None => groups.push((key, vec![i])),
+        };
+        for (i, c) in self.chips.iter().enumerate() {
+            if !f.is_empty() && !c.name.to_ascii_uppercase().contains(&f) {
+                continue;
+            }
+            if !show_hidden && !c.include {
+                continue;
+            }
+            let key = if c.user { "★ Chips propios".to_string() } else { c.family_group() };
+            add(&mut groups, key, i);
+        }
+        let order = |k: &str| -> (u8, u32, String) {
+            if k.starts_with('★') {
+                return (0, 0, String::new());
+            }
+            let digits: String = k.chars().take_while(char::is_ascii_digit).collect();
+            match digits.parse::<u32>() {
+                Ok(n) => (1, n, k[digits.len()..].to_string()),
+                Err(_) => (2, 0, k.to_string()),
+            }
+        };
+        groups.sort_by(|a, b| order(&a.0).cmp(&order(&b.0)));
+        for (_, v) in groups.iter_mut() {
+            let chips = &self.chips;
+            v.sort_by(|a, b| chips[*a].name.cmp(&chips[*b].name));
+        }
+        let total: usize = groups.iter().map(|(_, v)| v.len()).sum();
+        let current_group = {
+            let c = self.chip();
+            if c.user { "★ Chips propios".to_string() } else { c.family_group() }
+        };
+
+        let width = 380.0_f32;
+        let area = egui::Area::new(egui::Id::new("chip_select_popup"))
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .fixed_pos(anchor.right_bottom() + Vec2::new(0.0, 2.0))
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_width(width);
+                    let search = ui.add(
+                        egui::TextEdit::singleline(&mut self.chip_filter)
+                            .hint_text("🔍 buscar (ej. 16F88, 12F6, 18F45)")
+                            .desired_width(f32::INFINITY),
+                    );
+                    if self.chip_popup_focus {
+                        search.request_focus();
+                        self.chip_popup_focus = false;
+                    }
+                    // Enter elige el primer resultado.
+                    if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        pick = groups.first().and_then(|(_, v)| v.first().copied());
+                    }
+                    ui.horizontal(|ui| {
+                        let mut show = show_hidden;
+                        if ui.checkbox(&mut show, "Mostrar ocultos (INCLUDE=N)").changed() {
+                            self.only_included = !show;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(RichText::new(format!("{total} chips")).size(11.5).color(GRAY));
+                        });
+                    });
+                    ui.separator();
+                    egui::ScrollArea::vertical().id_salt("chip_groups").max_height(420.0).auto_shrink([false, true]).show(ui, |ui| {
+                        if groups.is_empty() {
+                            ui.label(RichText::new("Ningún chip coincide. Puede añadirlo con ➕ Nuevo.").color(GRAY));
+                        }
+                        for (group, indices) in &groups {
+                            let title = if group.starts_with('★') || group == "Otros" { group.clone() } else { format!("PIC{group}") };
+                            let header = egui::CollapsingHeader::new(RichText::new(format!("{title}  ({})", indices.len())).strong().color(NAVY))
+                                .id_salt(("chip_group", group))
+                                .default_open(*group == current_group);
+                            // Al buscar, todos los grupos con resultados se abren.
+                            let header = if f.is_empty() { header } else { header.open(Some(true)) };
+                            header.show(ui, |ui| {
+                                for &i in indices {
+                                    let c = &self.chips[i];
+                                    ui.horizontal(|ui| {
+                                        let mut name = RichText::new(&c.name).monospace().size(14.0);
+                                        if !c.include {
+                                            name = name.color(GRAY).italics();
+                                        }
+                                        let r = ui.selectable_label(i == self.chip_idx, name);
+                                        if scroll_current && i == self.chip_idx {
+                                            r.scroll_to_me(Some(egui::Align::Center));
+                                        }
+                                        if r.clicked() {
+                                            pick = Some(i);
+                                        }
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            let pins = if c.socket == "0pin" { "ICSP".to_string() } else { c.socket.replace("pin", "p") };
+                                            let mut info = format!("{} pal · EE {} · {pins}", c.rom_size, c.eeprom_size);
+                                            if !c.include {
+                                                info = format!("oculto · {info}");
+                                            }
+                                            ui.label(RichText::new(info).size(11.0).color(GRAY));
+                                        });
+                                    });
+                                }
+                            });
+                        }
+                    });
+                });
+            });
+        let rect = area.response.rect;
+        let (escape, clicked_outside) = ctx.input(|i| {
+            let outside = i.pointer.any_pressed()
+                && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p) && !anchor.contains(p));
+            (i.key_pressed(egui::Key::Escape), outside)
+        });
+        if let Some(i) = pick {
+            self.select_chip(i);
+            self.chip_popup = false;
+        } else if escape || clicked_outside {
+            self.chip_popup = false;
+        }
+    }
+
     fn chip_panel(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         ui.label(RichText::new("Selector de chip").strong());
-        let current = if self.chip().user { format!("★ {}", self.chip().name) } else { self.chip().name.clone() };
-        let mut pick = None;
-        egui::ComboBox::from_id_salt("chip_select")
-            .width(ui.available_width() - 4.0)
-            .height(460.0)
-            // Si no, el clic en el cuadro de búsqueda cerraría la lista.
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .selected_text(RichText::new(&current).monospace().size(15.0))
-            .show_ui(ui, |ui| {
-                // Al abrir la lista, el cursor queda en la búsqueda.
-                let frame = ui.ctx().cumulative_pass_nr();
-                let seen = egui::Id::new("chip_select_seen");
-                let just_opened = ui.data(|d| d.get_temp::<u64>(seen)).map_or(true, |last| frame > last + 1);
-                ui.data_mut(|d| d.insert_temp(seen, frame));
-                let search = ui.add(
-                    egui::TextEdit::singleline(&mut self.chip_filter).hint_text("buscar (ej. 16F88)").desired_width(f32::INFINITY),
-                );
-                if just_opened {
-                    search.request_focus();
-                }
-                ui.checkbox(&mut self.only_included, "Solo marcados INCLUDE=Y");
-                ui.separator();
-
-                // Chips agrupados por familia, como un <optgroup>.
-                let f = self.chip_filter.trim().to_ascii_uppercase();
-                let mut groups: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
-                for (i, c) in self.chips.iter().enumerate() {
-                    if (!f.is_empty() && !c.name.to_ascii_uppercase().contains(&f)) || (self.only_included && !c.include) {
-                        continue;
-                    }
-                    groups.entry(c.family_group()).or_default().push(i);
-                }
-                egui::ScrollArea::vertical().id_salt("chip_groups").max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
-                    if groups.is_empty() {
-                        ui.label(RichText::new("Ningún chip coincide").color(GRAY));
-                    }
-                    for (group, indices) in &groups {
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(format!("{}  ({})", if group == "Otros" { group.clone() } else { format!("PIC{group}") }, indices.len())).strong().color(NAVY));
-                        ui.indent(group, |ui| {
-                            for &i in indices {
-                                let c = &self.chips[i];
-                                let text = if c.user { format!("★ {} (propio)", c.name) } else { c.name.clone() };
-                                if ui.selectable_label(i == self.chip_idx, RichText::new(text).monospace()).clicked() {
-                                    pick = Some(i);
-                                }
-                            }
-                        });
-                    }
-                });
-                if pick.is_some() {
-                    ui.memory_mut(|m| m.close_popup());
-                }
-            });
-        if let Some(i) = pick {
-            self.select_chip(i);
+        let c = self.chip();
+        let mut current = if c.user { format!("★ {}", c.name) } else { c.name.clone() };
+        if !c.include {
+            current.push_str("  (oculto)");
+        }
+        // Botón que abre el panel de chips (no se usa ComboBox: se cerraba al hacer clic en la búsqueda).
+        let w = ui.available_width() - 4.0;
+        let btn = ui.add_sized(
+            [w, 30.0],
+            egui::Button::new(RichText::new(format!("{current}   ▾")).monospace().size(15.0)).fill(Color32::WHITE),
+        );
+        if btn.clicked() {
+            self.chip_popup = !self.chip_popup;
+            self.chip_popup_focus = self.chip_popup;
+        }
+        if self.chip_popup {
+            self.chip_select_popup(ui.ctx(), btn.rect);
         }
         ui.horizontal(|ui| {
-            if ui.small_button("➕ Nuevo chip").on_hover_text("Añadir un PIC que la lista no tiene").clicked() {
+            if ui.small_button("➕ Nuevo").on_hover_text("Añadir un PIC que la lista no tiene (copia este como base)").clicked() {
                 self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
             }
-            let label = if self.chip().user { "✏ Editar" } else { "✏ Copiar y ajustar" };
             if ui
-                .small_button(label)
-                .on_hover_text("Cambiar los parámetros de grabado; se guarda como chip propio")
+                .small_button("✏ Editar")
+                .on_hover_text("Cambiar los parámetros de grabado de este chip (también los ocultos). Se guarda como versión propia")
                 .clicked()
             {
-                let user = self.chip().user;
-                self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), !user));
+                self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), false));
+            }
+            if ui.small_button("✚ Duplicar").on_hover_text("Crear otro chip a partir de este").clicked() {
+                self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
             }
         });
         let chip = self.chip().clone();
@@ -1362,6 +1512,16 @@ impl App {
             for (t, label) in [(Tab::Rom, "ROM (programa)"), (Tab::Eeprom, "EEPROM (datos)"), (Tab::Config, "Configuración")] {
                 ui.selectable_value(&mut self.tab, t, RichText::new(label).size(14.0));
             }
+            ui.add_space(12.0);
+            self.ro_rw_toggle(ui);
+            if ui.small_button("📝 Editor de código…").on_hover_text("Tablas de ROM y EEPROM (también con doble clic en el visor)").clicked() {
+                self.open_code_editor();
+            }
+            let edits = self.edited_rom.len() + self.edited_ee.len();
+            if edits > 0 {
+                ui.label(RichText::new(format!("{edits} cambio(s) sin grabar")).color(EDITED))
+                    .on_hover_text("Valores cambiados a mano (en naranja). Se graban con Programar o se guardan con Guardar.");
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let f = self.file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(sin archivo)".into());
                 ui.label(RichText::new(short(&f, 60)).monospace().color(NAVY));
@@ -1376,40 +1536,64 @@ impl App {
                         "{} de {} palabras con datos{}",
                         used,
                         chip.rom_size,
-                        if self.edit_hex { " — clic en una palabra para editarla" } else { "" }
+                        if self.edit_hex {
+                            " — clic en una palabra para editarla, doble clic para el editor de código"
+                        } else {
+                            " — doble clic para abrir el editor de código"
+                        }
                     ))
                     .color(GRAY),
                 );
                 let blank = chip.family().word_mask();
                 let per = 8;
-                let rows = self.image.rom.len().div_ceil(per);
+                let len = self.image.rom.len();
+                let rows = len.div_ceil(per);
                 let mut clicked = None;
-                egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("rom").show_rows(
+                let mut open_editor = false;
+                let mut nav = None;
+                let sa = self.follow_cell(ui, egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("rom"), Tab::Rom, per);
+                sa.show_rows(
                     ui,
-                    18.0,
+                    20.0,
                     rows,
                     |ui, range| {
+                        self.seen_rows = range.clone();
                         for r in range {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 10.0;
                                 ui.label(RichText::new(format!("{:04X}:", r * per)).monospace().color(GRAY));
-                                for i in r * per..((r + 1) * per).min(self.image.rom.len()) {
+                                for i in r * per..((r + 1) * per).min(len) {
                                     let w = self.image.rom[i];
-                                    let color = if w == blank { GRAY } else { NAVY };
-                                    let resp = ui.add(
-                                        egui::Label::new(RichText::new(format!("{w:04X}")).monospace().size(14.0).color(color))
-                                            .sense(egui::Sense::click()),
-                                    );
-                                    if resp.clicked() && self.edit_hex {
+                                    let color = if self.edited_rom.contains(&i) {
+                                        EDITED
+                                    } else if w == blank {
+                                        GRAY
+                                    } else {
+                                        NAVY
+                                    };
+                                    let out = self.mem_cell(ui, Tab::Rom, i, w, 4, color, per);
+                                    if out.double {
+                                        open_editor = true;
+                                    } else if out.clicked && self.edit_hex {
                                         clicked = Some(i);
+                                    }
+                                    if out.nav.is_some() {
+                                        nav = out.nav;
                                     }
                                 }
                             });
                         }
                     },
                 );
-                if let Some(i) = clicked {
-                    self.edit_cell = Some((Tab::Rom, i, format!("{:04X}", self.image.rom[i])));
+                if let Some(n) = nav {
+                    self.finish_cell(n, len);
+                }
+                if open_editor {
+                    // Doble clic: editor de código (como en el programa original).
+                    self.edit_cell = None;
+                    self.open_code_editor();
+                } else if let Some(i) = clicked {
+                    self.start_cell(Tab::Rom, i, len);
                 }
             }
             Tab::Eeprom => {
@@ -1418,33 +1602,52 @@ impl App {
                     return;
                 }
                 let per = 16;
-                let rows = self.image.eeprom.len().div_ceil(per);
+                let len = self.image.eeprom.len();
+                let rows = len.div_ceil(per);
                 let mut clicked = None;
-                egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("ee").show_rows(ui, 18.0, rows, |ui, range| {
+                let mut open_editor = false;
+                let mut nav = None;
+                let sa = self.follow_cell(ui, egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("ee"), Tab::Eeprom, per);
+                sa.show_rows(ui, 20.0, rows, |ui, range| {
+                    self.seen_rows = range.clone();
                     for r in range {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 7.0;
                             ui.label(RichText::new(format!("{:02X}:", r * per)).monospace().color(GRAY));
                             let mut ascii = String::new();
-                            for i in r * per..((r + 1) * per).min(self.image.eeprom.len()) {
+                            for i in r * per..((r + 1) * per).min(len) {
                                 let b = self.image.eeprom[i];
                                 ascii.push(if (0x20..0x7F).contains(&b) { b as char } else { '.' });
-                                let resp = ui.add(
-                                    egui::Label::new(
-                                        RichText::new(format!("{b:02X}")).monospace().size(14.0).color(if b == 0xFF { GRAY } else { NAVY }),
-                                    )
-                                    .sense(egui::Sense::click()),
-                                );
-                                if resp.clicked() && self.edit_hex {
+                                let color = if self.edited_ee.contains(&i) {
+                                    EDITED
+                                } else if b == 0xFF {
+                                    GRAY
+                                } else {
+                                    NAVY
+                                };
+                                let out = self.mem_cell(ui, Tab::Eeprom, i, b as u16, 2, color, per);
+                                if out.double {
+                                    open_editor = true;
+                                } else if out.clicked && self.edit_hex {
                                     clicked = Some(i);
+                                }
+                                if out.nav.is_some() {
+                                    nav = out.nav;
                                 }
                             }
                             ui.label(RichText::new(ascii).monospace().color(GRAY));
                         });
                     }
                 });
-                if let Some(i) = clicked {
-                    self.edit_cell = Some((Tab::Eeprom, i, format!("{:02X}", self.image.eeprom[i])));
+                if let Some(n) = nav {
+                    self.finish_cell(n, len);
+                }
+                if open_editor {
+                    // Doble clic: editor de código (como en el programa original).
+                    self.edit_cell = None;
+                    self.open_code_editor();
+                } else if let Some(i) = clicked {
+                    self.start_cell(Tab::Eeprom, i, len);
                 }
             }
             Tab::Config => {
@@ -1466,13 +1669,25 @@ impl App {
                     }
                     ui.add_space(8.0);
                     ui.label(RichText::new("Significado de los fusibles").strong());
-                    egui::Grid::new("fuse_meaning").striped(true).num_columns(3).show(ui, |ui| {
-                        for l in &chip.lists {
+                    ui.label(RichText::new("Pase el ratón por ℹ para un resumen o haga clic para ver toda la información; ⚠ marca opciones que suelen dar problemas.").size(12.0).color(GRAY));
+                    egui::Grid::new("fuse_meaning").striped(true).num_columns(4).show(ui, |ui| {
+                        for (li, l) in chip.lists.iter().enumerate() {
                             let word = *self.image.fuses.get(l.fuse).unwrap_or(&0xFFFF);
                             let sel = l.selected(word).map(|i| l.options[i].name.clone()).unwrap_or_else(|| "(valor no listado)".into());
                             ui.label(RichText::new(format!("F{}", l.fuse + 1)).color(GRAY));
-                            ui.label(&l.name);
-                            ui.label(RichText::new(sel).color(NAVY));
+                            ui.horizontal(|ui| {
+                                ui.label(&l.name).on_hover_text(crate::fusehelp::tooltip(&l.name));
+                                self.fuse_info_button(ui, li, &l.name);
+                            });
+                            ui.label(RichText::new(&sel).color(NAVY));
+                            match crate::fusehelp::option_warning(&l.name, &sel) {
+                                Some(w) => {
+                                    ui.label(RichText::new("⚠").color(EDITED)).on_hover_text(w);
+                                }
+                                None => {
+                                    ui.label("");
+                                }
+                            }
                             ui.end_row();
                         }
                     });
@@ -1494,6 +1709,7 @@ impl App {
                 .max_height(560.0)
                 .show(ctx, |ui| {
                     ui.label(RichText::new(format!("{} — elija cada opción", chip.name)).strong());
+                    ui.label(RichText::new("ℹ junto al nombre: qué afecta y para qué sirve (clic para ver más). ⚠ en naranja: opciones que suelen causar fallas.").size(12.0).color(GRAY));
                     egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
                         egui::Grid::new("fuse_edit").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                             for (li, l) in chip.lists.iter().enumerate() {
@@ -1502,14 +1718,31 @@ impl App {
                                 }
                                 let word = self.image.fuses[l.fuse];
                                 let sel = l.selected(word);
-                                ui.label(format!("{} (F{})", l.name, l.fuse + 1));
+                                ui.horizontal(|ui| {
+                                    ui.label(format!("{} (F{})", l.name, l.fuse + 1)).on_hover_text(crate::fusehelp::tooltip(&l.name));
+                                    self.fuse_info_button(ui, li, &l.name);
+                                });
                                 let text = sel.map(|i| l.options[i].name.clone()).unwrap_or_else(|| "(otro)".into());
-                                egui::ComboBox::from_id_salt(("fl", li)).width(220.0).selected_text(text).show_ui(ui, |ui| {
-                                    for (oi, o) in l.options.iter().enumerate() {
-                                        if ui.selectable_label(sel == Some(oi), &o.name).clicked() {
-                                            self.image.fuses[l.fuse] = l.apply(word, oi);
-                                            self.fuse_text[l.fuse] = format!("{:04X}", self.image.fuses[l.fuse]);
+                                ui.vertical(|ui| {
+                                    egui::ComboBox::from_id_salt(("fl", li)).width(220.0).selected_text(text.clone()).show_ui(ui, |ui| {
+                                        for (oi, o) in l.options.iter().enumerate() {
+                                            let r = ui.selectable_label(sel == Some(oi), &o.name);
+                                            let meaning = crate::fusehelp::option_meaning(&l.name, &o.name);
+                                            let warning = crate::fusehelp::option_warning(&l.name, &o.name);
+                                            let r = match (meaning, warning) {
+                                                (Some(m), Some(w)) => r.on_hover_text(format!("{m}\n⚠ {w}")),
+                                                (Some(m), None) => r.on_hover_text(m),
+                                                (None, Some(w)) => r.on_hover_text(format!("⚠ {w}")),
+                                                (None, None) => r,
+                                            };
+                                            if r.clicked() {
+                                                self.image.fuses[l.fuse] = l.apply(word, oi);
+                                                self.fuse_text[l.fuse] = format!("{:04X}", self.image.fuses[l.fuse]);
+                                            }
                                         }
+                                    });
+                                    if let Some(w) = crate::fusehelp::option_warning(&l.name, &text) {
+                                        ui.label(RichText::new(format!("⚠ {w}")).size(11.5).color(EDITED));
                                     }
                                 });
                                 ui.end_row();
@@ -1712,32 +1945,6 @@ impl App {
             }
             if !open {
                 self.show_cal = false;
-            }
-        }
-        if let Some((tab, i, mut text)) = self.edit_cell.take() {
-            let mut keep = true;
-            egui::Window::new("Editar valor").collapsible(false).resizable(false).show(ctx, |ui| {
-                ui.label(format!("{} dirección {:04X}", if tab == Tab::Rom { "ROM" } else { "EEPROM" }, i));
-                let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(70.0).font(egui::TextStyle::Monospace));
-                r.request_focus();
-                ui.horizontal(|ui| {
-                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if ui.button("Aceptar").clicked() || enter {
-                        if let Ok(v) = u16::from_str_radix(text.trim(), 16) {
-                            match tab {
-                                Tab::Rom => self.image.rom[i] = v & chip.family().word_mask(),
-                                _ => self.image.eeprom[i] = v as u8,
-                            }
-                        }
-                        keep = false;
-                    }
-                    if ui.button("Cancelar").clicked() {
-                        keep = false;
-                    }
-                });
-            });
-            if keep {
-                self.edit_cell = Some((tab, i, text));
             }
         }
         if self.show_chip_list {
@@ -2041,6 +2248,8 @@ impl eframe::App for App {
         self.driver_confirm_window(ctx);
         self.chip_editor_window(ctx);
         self.wizard_window(ctx);
+        self.code_editor_window(ctx);
+        self.fuse_info_window(ctx);
         self.take_screenshot(ctx);
     }
 }
@@ -2062,6 +2271,8 @@ fn setup_style(ctx: &egui::Context) {
     v.widgets.inactive.weak_bg_fill = SILVER;
     v.widgets.inactive.bg_fill = SILVER;
     v.selection.bg_fill = Color32::from_rgb(0x30, 0x50, 0xA0);
+    // Texto blanco sobre lo seleccionado (pestañas, chip elegido), para que se lea.
+    v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
     ctx.set_visuals(v);
     let mut style = (*ctx.style()).clone();
     style.spacing.item_spacing = Vec2::new(6.0, 5.0);

@@ -15,6 +15,7 @@ mod cli;
 mod drvinstall;
 mod gui;
 mod firmware;
+mod fusehelp;
 mod hexfile;
 mod icon;
 mod notes;

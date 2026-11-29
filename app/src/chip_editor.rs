@@ -24,6 +24,9 @@ pub struct ChipEditor {
     lists: String,
     raw: bool,
     message: String,
+    /// Se edita un chip de la lista base (también los ocultos): se guarda como versión propia
+    /// con el mismo nombre, que reemplaza al de la lista base.
+    editing_base: Option<String>,
 }
 
 fn hex_u32(s: &str) -> Option<u32> {
@@ -35,11 +38,13 @@ impl ChipEditor {
     pub fn new(from: &Chip, as_copy: bool) -> ChipEditor {
         let mut chip = from.clone();
         let original = if from.user && !as_copy { Some(from.name.clone()) } else { None };
+        let editing_base = if !from.user && !as_copy { Some(from.name.clone()) } else { None };
         if as_copy {
             chip.name = format!("{}_nuevo", from.name);
         }
         chip.user = true;
         ChipEditor {
+            editing_base,
             rom: format!("{:X}", chip.rom_size),
             eeprom: format!("{:X}", chip.eeprom_size),
             blank: chip.fuse_blank.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "),
@@ -86,9 +91,10 @@ impl ChipEditor {
     pub fn show(&mut self, ctx: &egui::Context) -> Action {
         let mut action = Action::None;
         let mut open = true;
-        let title = match &self.original {
-            Some(n) => format!("Chip propio: {n}"),
-            None => "Nuevo chip propio".to_string(),
+        let title = match (&self.original, &self.editing_base) {
+            (Some(n), _) => format!("Chip propio: {n}"),
+            (None, Some(n)) => format!("Editar {n} (se guarda como versión propia)"),
+            _ => "Nuevo chip propio".to_string(),
         };
         egui::Window::new(title)
             .id(egui::Id::new("chip_editor"))
@@ -100,6 +106,17 @@ impl ChipEditor {
                         .size(12.0)
                         .color(Color32::from_gray(90)),
                 );
+                if let Some(n) = &self.editing_base {
+                    ui.label(
+                        RichText::new(format!(
+                            "Está editando {n} de la lista base{}. Al guardar con el mismo nombre, su versión reemplaza a la original; \
+                             para volver a la original, abra el chip y use «Quitar cambios».",
+                            if self.chip.include { "" } else { " (oculto, INCLUDE=N)" }
+                        ))
+                        .size(12.0)
+                        .color(Color32::from_rgb(0x24, 0x57, 0xA6)),
+                    );
+                }
                 ui.checkbox(&mut self.raw, "Ver como texto (bloque chipdata.cid)");
                 ui.separator();
                 egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
@@ -160,7 +177,7 @@ impl ChipEditor {
                             ui.checkbox(&mut self.chip.band_gap, "Bandgap");
                             ui.checkbox(&mut self.chip.icsp_only, "Solo ICSP");
                             ui.checkbox(&mut self.chip.cp_warn, "Aviso de protección");
-                            ui.checkbox(&mut self.chip.include, "INCLUDE");
+                            ui.checkbox(&mut self.chip.include, "Visible en la lista (INCLUDE=Y)");
                         });
                         ui.end_row();
                     });
@@ -209,7 +226,11 @@ impl ChipEditor {
                         }
                     }
                     if let Some(n) = &self.original {
-                        if ui.button("Eliminar este chip propio").clicked() {
+                        if ui
+                            .button("Quitar cambios / eliminar")
+                            .on_hover_text("Borra este chip de su lista propia; si existe en la lista base, vuelve el original")
+                            .clicked()
+                        {
                             action = Action::Delete(n.clone());
                         }
                     }
