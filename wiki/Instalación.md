@@ -8,7 +8,7 @@ En [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest) elija:
 |---|---|
 | `PicBrnCraft-x.y.z-setup.exe` | Instalador. Crea el acceso en el menú Inicio y, si quiere, añade el programa al `PATH`. No pide administrador si instala solo para su usuario. |
 | `PicBrnCraft-x.y.z-windows.zip` | Versión portátil: descomprima y abra `PicBrnCraft.exe`. |
-| `picbrncraft-x.y.z.vsix` | Extensión de VS Code: `code --install-extension picbrncraft-x.y.z.vsix`. |
+| `picbrncraft-x.y.z.vsix` | Extensión de VS Code con el programa incluido: `code --install-extension picbrncraft-x.y.z.vsix`. No la abra con doble clic. |
 | `SHA256SUMS.txt` | Sumas para comprobar las descargas. |
 
 Ni el instalador ni el ejecutable llevan firma digital, así que Windows puede mostrar un aviso.

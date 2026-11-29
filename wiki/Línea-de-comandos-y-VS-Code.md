@@ -29,7 +29,7 @@ PicBrnCraft cli read --usb --chip 16F887 respaldo.hex
 
 ## Extensión de VS Code
 
-1. Instale el `.vsix` de Releases, o copie `app\vscode-extension` a `%USERPROFILE%\.vscode\extensions\picbrncraft`.
-2. Ajuste `k150.executablePath` a la ruta de `PicBrnCraft.exe`.
+1. Instale el `.vsix` de Releases con `code --install-extension picbrncraft-x.y.z.vsix` (no con doble clic). Incluye el programa. PyxPic 0.1.35 o posterior la usa para grabar desde su propio panel.
+2. Solo para usar otro ejecutable: ajuste `k150.executablePath`.
 
 Permite programar y verificar desde la barra de estado, la paleta de comandos o el clic derecho sobre un `.hex`. Ajustes principales: `k150.chip`, `k150.port`, `k150.usbDirect`, `k150.simulate`.

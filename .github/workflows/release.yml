@@ -28,6 +28,8 @@ jobs:
           }
       - name: Pruebas
         run: cargo test --locked
+      - name: Pruebas de la extensión
+        run: node --test vscode-extension/test/pyxpic.test.js
       - name: Compilar
         run: cargo build --release --locked
       - name: Inno Setup

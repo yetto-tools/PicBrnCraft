@@ -6,8 +6,17 @@ No necesita MicroBrn: PicBrnCraft usa su propia lista de chips.
 
 ## Instalar
 
-1. Instale PicBrnCraft con el instalador de [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest), dejando marcada la opción del `PATH`. Con la versión portátil o compilada a mano, ajuste `k150.executablePath` a la ruta de `PicBrnCraft.exe`.
-2. Descargue el `.vsix` de la misma página e instálelo: `code --install-extension picbrncraft-x.y.z.vsix`.
+Descargue el `.vsix` de [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest) e instálelo desde una terminal (no con doble clic, que abre el instalador de Visual Studio):
+
+```powershell
+code --install-extension picbrncraft-x.y.z.vsix
+```
+
+La extensión incluye `PicBrnCraft.exe` (Windows x64): no hace falta instalar el programa aparte. Para usar otro ejecutable, ajuste `k150.executablePath`.
+
+## Con PyxPic
+
+PyxPic (0.1.35 o posterior) usa esta extensión para su sección **Grabador K150** y su botón **Compilar y grabar**: le pasa el `.hex` y el PIC del programa. Grabar y borrar piden confirmación.
 
 ## Uso
 

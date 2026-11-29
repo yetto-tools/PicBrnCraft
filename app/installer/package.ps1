@@ -24,13 +24,16 @@ if (-not $iscc) { throw 'No se encontró Inno Setup 6 (ISCC.exe)' }
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 New-Item -ItemType Directory $dist | Out-Null
 
-# vsce solo incluye la licencia si está en la carpeta de la extensión.
+# La extensión lleva el programa dentro (bin/); vsce solo incluye la licencia si está en su carpeta.
 Copy-Item "$raiz/LICENSE" "$app/vscode-extension/LICENSE"
+New-Item -ItemType Directory -Force "$app/vscode-extension/bin" | Out-Null
+Copy-Item $exe "$app/vscode-extension/bin/"
 Push-Location "$app/vscode-extension"
-try { npx --yes '@vscode/vsce' package --allow-missing-repository -o "$dist/picbrncraft-$version.vsix" }
+try { npx --yes '@vscode/vsce' package --target win32-x64 --allow-missing-repository -o "$dist/picbrncraft-$version.vsix" }
 finally {
     Pop-Location
     Remove-Item "$app/vscode-extension/LICENSE"
+    Remove-Item "$app/vscode-extension/bin" -Recurse
 }
 
 Compress-Archive -Path $exe, "$raiz/README.md", "$raiz/LICENSE" -DestinationPath "$dist/PicBrnCraft-$version-windows.zip"

@@ -21,7 +21,7 @@ cargo run -- cli program --sim --chip 16F887 archivo.hex
 cargo run -- cli help
 ```
 
-La extensión (`vscode-extension/`) es JavaScript plano sin build ni dependencias; su README explica cómo instalarla.
+La extensión (`vscode-extension/`) es JavaScript plano sin build ni dependencias; su README explica cómo instalarla. El `.vsix` lleva `bin/PicBrnCraft.exe` (lo copia `installer/package.ps1`). `pyxpic.js` es la integración con PyxPic: la extensión de PyxPic (repo aparte, `vscode-pyxpic/k150.js`) llama a `k150.programPyxPic`, `verify`, `read`, `erase`, etc. con `(uri, { hex, chip })`, así que esas firmas son un contrato; se prueba con `node --test vscode-extension/test/pyxpic.test.js`.
 
 ## Restricciones
 

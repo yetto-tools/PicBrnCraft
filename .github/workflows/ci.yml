@@ -39,6 +39,8 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('app/Cargo.lock', 'app/.cargo/config.toml') }}
       - name: Pruebas
         run: cargo test --locked
+      - name: Pruebas de la extensión
+        run: node --test vscode-extension/test/pyxpic.test.js
       - name: Compilar (${{ env.PERFIL }})
         run: |
           $opciones = @('--locked')

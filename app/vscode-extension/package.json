@@ -2,7 +2,7 @@
   "name": "picbrncraft",
   "displayName": "PicBrnCraft — programador PIC (K150)",
   "description": "Programa microcontroladores PIC (16F887 y todas las familias del K150) desde VS Code usando PicBrnCraft.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "icon": "icon.png",
   "publisher": "local",
   "license": "MIT",
@@ -13,6 +13,7 @@
   "contributes": {
     "commands": [
       { "command": "k150.program", "title": "PicBrnCraft: Programar chip con el HEX" },
+      { "command": "k150.programPyxPic", "title": "PicBrnCraft: Grabar en el PIC (PyxPic)", "icon": "$(zap)" },
       { "command": "k150.verify", "title": "PicBrnCraft: Verificar chip contra el HEX" },
       { "command": "k150.read", "title": "PicBrnCraft: Leer chip a un HEX" },
       { "command": "k150.erase", "title": "PicBrnCraft: Borrar chip" },
@@ -25,6 +26,9 @@
       { "command": "k150.voltageTest", "title": "PicBrnCraft: Prueba de voltajes (sin chip)" }
     ],
     "menus": {
+      "commandPalette": [
+        { "command": "k150.programPyxPic", "when": "false" }
+      ],
       "explorer/context": [
         { "command": "k150.program", "when": "resourceExtname =~ /\\.hex$/i", "group": "k150" },
         { "command": "k150.verify", "when": "resourceExtname =~ /\\.hex$/i", "group": "k150" }
@@ -33,7 +37,7 @@
     "configuration": {
       "title": "PicBrnCraft (programador PIC K150)",
       "properties": {
-        "k150.executablePath": { "type": "string", "default": "", "description": "Ruta de PicBrnCraft.exe. Vacío: se busca en el PATH." },
+        "k150.executablePath": { "type": "string", "default": "", "description": "Ruta de PicBrnCraft.exe. Vacío: el incluido en la extensión." },
         "k150.chip": { "type": "string", "default": "16F887", "description": "Chip a programar (nombre como en chipdata.cid)." },
         "k150.port": { "type": "string", "default": "", "description": "Puerto serie (ej. COM3). Vacío: el guardado en la app." },
         "k150.baud": { "type": "number", "default": 19200, "description": "Velocidad del puerto." },

@@ -56,7 +56,7 @@ fn main() {
     writeln!(rc, "1 ICON \"{ico_str}\"").unwrap();
     writeln!(
         rc,
-        "1 VERSIONINFO\nFILEVERSION 0,3,0,0\nPRODUCTVERSION 0,3,0,0\nBEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"0C0A04B0\"\n  BEGIN\n   VALUE \"FileDescription\", \"PicBrnCraft - programador PIC para K150\"\n   VALUE \"ProductName\", \"PicBrnCraft\"\n   VALUE \"FileVersion\", \"{v}\"\n   VALUE \"ProductVersion\", \"{v}\"\n   VALUE \"OriginalFilename\", \"PicBrnCraft.exe\"\n  END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n  VALUE \"Translation\", 0x0C0A, 1200\n END\nEND",
+        "1 VERSIONINFO\nFILEVERSION 0,4,0,0\nPRODUCTVERSION 0,4,0,0\nBEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"0C0A04B0\"\n  BEGIN\n   VALUE \"FileDescription\", \"PicBrnCraft - programador PIC para K150\"\n   VALUE \"ProductName\", \"PicBrnCraft\"\n   VALUE \"FileVersion\", \"{v}\"\n   VALUE \"ProductVersion\", \"{v}\"\n   VALUE \"OriginalFilename\", \"PicBrnCraft.exe\"\n  END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n  VALUE \"Translation\", 0x0C0A, 1200\n END\nEND",
         v = std::env::var("CARGO_PKG_VERSION").unwrap()
     )
     .unwrap();

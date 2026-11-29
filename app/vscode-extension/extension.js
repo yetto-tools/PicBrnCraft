@@ -4,9 +4,11 @@ const vscode = require('vscode');
 const cp = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const pyxpic = require('./pyxpic');
 
 let output;
 let status;
+let bundled; // PicBrnCraft.exe incluido en la extensión
 
 function cfg() {
   return vscode.workspace.getConfiguration('k150');
@@ -14,12 +16,13 @@ function cfg() {
 
 function exePath() {
   const p = cfg().get('executablePath');
-  return p && p.trim() ? p.trim() : 'PicBrnCraft';
+  if (p && p.trim()) return p.trim();
+  return bundled && fs.existsSync(bundled) ? bundled : 'PicBrnCraft';
 }
 
-function commonArgs() {
+function commonArgs(chip) {
   const c = cfg();
-  const args = ['--json', '--chip', c.get('chip') || '16F887', '--baud', String(c.get('baud') || 19200)];
+  const args = ['--json', '--chip', chip || c.get('chip') || '16F887', '--baud', String(c.get('baud') || 19200)];
   if (c.get('port')) args.push('--port', c.get('port'));
   if (c.get('cidPath')) args.push('--cid', c.get('cidPath'));
   if (c.get('simulate')) args.push('--sim');
@@ -33,6 +36,11 @@ function commonArgs() {
 function saveSetting(key, value) {
   const target = vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
   return cfg().update(key, value, target);
+}
+
+/** El chip que pide otra extensión (PyxPic); sin él, el de los ajustes. Los menús pasan otras cosas como segundo argumento. */
+function chipFrom(options) {
+  return typeof options?.chip === 'string' && options.chip ? options.chip : undefined;
 }
 
 function updateStatus() {
@@ -113,31 +121,76 @@ async function findHex(uri) {
   return pick && pick[0] ? pick[0].fsPath : undefined;
 }
 
-async function program(uri) {
+async function program(uri, options) {
   const hex = await findHex(uri);
-  if (!hex) return;
-  const args = [...commonArgs()];
+  if (hex) await programHex(hex, chipFrom(options));
+}
+
+async function programHex(hex, chip) {
+  const args = commonArgs(chip);
   if (!cfg().get('verifyAfterProgram')) args.push('--no-verify');
   if (!cfg().get('eraseBeforeProgram')) args.push('--no-erase');
   report(await runCli(['program', ...args, hex], `PicBrnCraft: programando ${path.basename(hex)}`));
 }
 
-async function verify(uri) {
-  const hex = await findHex(uri);
-  if (!hex) return;
-  report(await runCli(['verify', ...commonArgs(), hex], `PicBrnCraft: verificando ${path.basename(hex)}`));
+/** Lo llama PyxPic: graba el .hex compilado del programa (`options.hex` o el que se encuentre) en su PIC, con confirmación. */
+async function programPyxPic(uri, options) {
+  const active = vscode.window.activeTextEditor?.document;
+  const source = uri?.fsPath || active?.uri.fsPath;
+  if (!source || !/\.(py|bas)$/i.test(source)) {
+    vscode.window.showErrorMessage('PicBrnCraft: abra el programa PyxPic (.py o .bas) que quiere grabar.');
+    return;
+  }
+  const document = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === source);
+  if (document?.isDirty && !(await document.save())) return;
+  const asked = typeof options?.hex === 'string' && fs.existsSync(options.hex);
+  const found = asked ? [{ hex: options.hex, chip: chipFrom(options) }] : pyxpic.candidates(source);
+  if (!found.length) {
+    vscode.window.showErrorMessage('PicBrnCraft: no hay un .hex compilado de este programa. Use antes «PyxPic: Compilar».');
+    return;
+  }
+  let pick = found[0];
+  if (found.length > 1) {
+    const items = found.map((c) => ({ label: c.target, description: c.chip, detail: c.hex, candidate: c }));
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: '¿Qué perfil se graba?' });
+    if (!chosen) return;
+    pick = chosen.candidate;
+  }
+  const chip = chipFrom(options) || pick.chip || cfg().get('chip') || '16F887';
+  const where = cfg().get('simulate') ? 'el programador simulado' : `la placa (${cfg().get('port') || 'conexión guardada en la app'})`;
+  const stale = pyxpic.isStale(source, pick.hex)
+    ? '\n\nATENCIÓN: el código cambió después de generar este .hex. Compile de nuevo si quiere grabar los cambios.'
+    : '';
+  const ok = await vscode.window.showWarningMessage(
+    `¿Grabar ${path.basename(pick.hex)} en un PIC${chip}?`,
+    { modal: true, detail: `${pick.hex}\nDestino: ${where}.${stale}` },
+    'Grabar'
+  );
+  if (ok === 'Grabar') await programHex(pick.hex, chip);
 }
 
-async function read() {
+async function verify(uri, options) {
+  const hex = await findHex(uri);
+  if (!hex) return;
+  report(await runCli(['verify', ...commonArgs(chipFrom(options)), hex], `PicBrnCraft: verificando ${path.basename(hex)}`));
+}
+
+async function read(_uri, options) {
   const target = await vscode.window.showSaveDialog({ filters: { 'Archivo HEX': ['hex'] }, saveLabel: 'Guardar lectura' });
   if (!target) return;
-  const res = await runCli(['read', ...commonArgs(), target.fsPath], 'PicBrnCraft: leyendo chip');
+  const res = await runCli(['read', ...commonArgs(chipFrom(options)), target.fsPath], 'PicBrnCraft: leyendo chip');
   report(res);
   if (res.ok) vscode.window.showTextDocument(target);
 }
 
 function simple(order, title) {
-  return async () => report(await runCli([order, ...commonArgs()], title));
+  return async (_uri, options) => report(await runCli([order, ...commonArgs(chipFrom(options))], title));
+}
+
+async function erase(_uri, options) {
+  const chip = chipFrom(options) || cfg().get('chip') || '16F887';
+  const ok = await vscode.window.showWarningMessage(`¿Borrar el PIC${chip}? Se pierde lo que tenga grabado.`, { modal: true }, 'Borrar');
+  if (ok === 'Borrar') await simple('erase', 'PicBrnCraft: borrando chip')(undefined, { chip });
 }
 
 function runJson(args) {
@@ -181,9 +234,9 @@ async function selectPort() {
   updateStatus();
 }
 
-async function showFuses() {
+async function showFuses(_uri, options) {
   const extra = cfg().get('cidPath') ? ['--cid', cfg().get('cidPath')] : [];
-  const res = await runJson(['chip', cfg().get('chip'), ...extra]);
+  const res = await runJson(['chip', chipFrom(options) || cfg().get('chip'), ...extra]);
   if (!res.ok) return report(res);
   output.clear();
   output.appendLine(`${res.name}: ROM ${res.rom} palabras, EEPROM ${res.eeprom} bytes, núcleo ${res.core}, ID ${res.chip_id}`);
@@ -199,19 +252,21 @@ function openApp() {
 }
 
 function activate(context) {
+  bundled = path.join(context.extensionPath, 'bin', 'PicBrnCraft.exe');
   output = vscode.window.createOutputChannel('PicBrnCraft');
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   updateStatus();
   const reg = (id, fn) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
   reg('k150.program', program);
+  reg('k150.programPyxPic', programPyxPic);
   reg('k150.verify', verify);
   reg('k150.read', read);
-  reg('k150.erase', simple('erase', 'PicBrnCraft: borrando chip'));
+  reg('k150.erase', erase);
   reg('k150.blank', simple('blank', 'PicBrnCraft: comprobando blanco'));
   reg('k150.info', simple('info', 'PicBrnCraft: leyendo ID'));
-  reg('k150.voltageTest', async () => {
+  reg('k150.voltageTest', async (_uri, options) => {
     const ok = await vscode.window.showWarningMessage('Saque el chip del zócalo: se encenderán VCC y VPP 10 s para medirlos.', { modal: true }, 'Encender');
-    if (ok) report(await runCli(['vtest', ...commonArgs(), '--seconds', '10'], 'PicBrnCraft: voltajes encendidos (mida ahora)'));
+    if (ok) report(await runCli(['vtest', ...commonArgs(chipFrom(options)), '--seconds', '10'], 'PicBrnCraft: voltajes encendidos (mida ahora)'));
   });
   reg('k150.selectChip', selectChip);
   reg('k150.selectPort', selectPort);
