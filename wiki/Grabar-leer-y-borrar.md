@@ -8,9 +8,15 @@
 | 18 pines | 2 |
 | 8 y 14 pines | 13 (puede variar según la placa) |
 
+![Zócalo con un 16F628A](img/zocalo-16F628A.png) ![Zócalo con un 16F887](img/zocalo-16F887.png)
+
 ## Con el asistente
 
 Botón **Asistente**: elegir chip, elegir `.hex`, colocar el chip y **Grabar ahora**.
+
+![Asistente Grabar un PIC, paso de colocar el chip](img/grabar-3-zocalo.png)
+
+![Resultado: chip programado y verificado](img/grabar-4-resultado.png)
 
 ## A mano
 

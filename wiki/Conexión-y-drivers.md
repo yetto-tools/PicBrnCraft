@@ -4,6 +4,8 @@
 
 La primera vez se abre el asistente **Configurar el K150** (también en **Ayuda › Asistentes**): conectar la placa, elegir la conexión y probarla. La prueba no enciende voltajes. Sin placa puede usar el **simulador**.
 
+![Asistente de driver y conexión](img/asistente-driver.png)
+
 ## Dos formas de conectarse
 
 | Conexión de la app | Driver en Windows | Detalle |

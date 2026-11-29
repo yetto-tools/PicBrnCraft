@@ -2,9 +2,12 @@
 
 Programador de microcontroladores PIC para placas **K150** y compatibles (protocolo serie P18A), con ventana, línea de comandos y extensión de VS Code.
 
+![Ventana de PicBrnCraft después de grabar un 16F887 en el simulador](img/grabado.png)
+
 | Sección | Para quién |
 |---|---|
 | [Manual de usuario](Manual-de-usuario.md) | Quien graba chips |
+| [Guía visual](Guía-visual.md) | Ver el programa, el zócalo y los pasos con capturas |
 | [Manual técnico](Manual-técnico.md) | Quien mantiene el programa |
 
 ## Qué está comprobado
