@@ -1,0 +1,3 @@
+# El runtime de Visual C++ va dentro del .exe: no hace falta VCRUNTIME140.dll en el equipo.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

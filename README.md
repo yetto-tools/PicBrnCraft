@@ -32,6 +32,11 @@ que algo pase en el simulador no garantiza que funcione igual con otras placas o
 - Análisis del firmware de la placa (`epk*.hex`) y corrección de líneas HEX impares.
 - Salida en líneas JSON para integrarlo con otras herramientas.
 
+## Descargar
+
+En [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest) están el instalador para Windows, la versión
+portátil (`.zip`) y la extensión de VS Code (`.vsix`).
+
 ## Compilar
 
 Requisitos: Windows, [Rust](https://rustup.rs/) y el Windows SDK (`rc.exe`, para incrustar el ícono).

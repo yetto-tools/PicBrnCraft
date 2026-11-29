@@ -11,43 +11,40 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+        shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Rust estable
         run: rustup update stable && rustup default stable
-      - name: Versión
-        id: ver
-        shell: pwsh
+      - name: La etiqueta coincide con la versión
+        if: github.ref_type == 'tag'
         run: |
-          $v = (Select-String -Path app/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {
+          $v = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($env:GITHUB_REF_NAME -ne "v$v") {
             throw "La etiqueta $env:GITHUB_REF_NAME no coincide con la versión $v de Cargo.toml"
           }
-          "version=$v" >> $env:GITHUB_OUTPUT
-      - name: Pruebas y compilación
-        working-directory: app
-        run: |
-          cargo test --locked
-          cargo build --release --locked
-      - name: Empaquetar la extensión de VS Code
-        working-directory: app/vscode-extension
-        shell: pwsh
-        run: |
-          Copy-Item ../../LICENSE LICENSE
-          New-Item -ItemType Directory -Force ../../dist | Out-Null
-          npx --yes @vscode/vsce package --allow-missing-repository -o ../../dist/picbrncraft-${{ steps.ver.outputs.version }}.vsix
-      - name: Empaquetar el programa
-        shell: pwsh
-        run: |
-          Compress-Archive -Path app/target/release/PicBrnCraft.exe, README.md, LICENSE -DestinationPath dist/PicBrnCraft-${{ steps.ver.outputs.version }}-windows.zip
-          Get-ChildItem dist | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist/SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - name: Pruebas
+        run: cargo test --locked
+      - name: Compilar
+        run: cargo build --release --locked
+      - name: Inno Setup
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Empaquetar (instalador, zip y vsix)
+        id: paquete
+        run: ./installer/package.ps1
+      - name: Probar el instalador
+        run: ./installer/test-install.ps1
+      - uses: actions/upload-artifact@v7
         with:
-          name: PicBrnCraft-${{ steps.ver.outputs.version }}
+          name: PicBrnCraft-${{ steps.paquete.outputs.version }}-windows
           path: dist/*
+          if-no-files-found: error
       - name: Publicar release
         if: github.ref_type == 'tag'
-        shell: pwsh
+        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName --title "PicBrnCraft ${{ steps.ver.outputs.version }}" --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName --title "PicBrnCraft ${{ steps.paquete.outputs.version }}" --generate-notes

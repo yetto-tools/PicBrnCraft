@@ -6,9 +6,8 @@ No necesita MicroBrn: PicBrnCraft usa su propia lista de chips.
 
 ## Instalar
 
-1. Compile la app: `cargo build --release` en la carpeta de la app. El programa queda en `target/release/PicBrnCraft.exe`.
-2. En VS Code, ajuste `k150.executablePath` a esa ruta (o ponga `PicBrnCraft.exe` en el PATH).
-3. Copie esta carpeta a `%USERPROFILE%\.vscode\extensions\picbrncraft`, o empaquétela con `npx @vscode/vsce package` e instale el `.vsix`.
+1. Instale PicBrnCraft con el instalador de [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest), dejando marcada la opción del `PATH`. Con la versión portátil o compilada a mano, ajuste `k150.executablePath` a la ruta de `PicBrnCraft.exe`.
+2. Descargue el `.vsix` de la misma página e instálelo: `code --install-extension picbrncraft-x.y.z.vsix`.
 
 ## Uso
 

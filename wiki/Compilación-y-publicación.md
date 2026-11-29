@@ -15,7 +15,16 @@ cargo run -- cli program --sim --chip 16F887 archivo.hex
 
 ## Integración continua
 
-`.github/workflows/ci.yml` prueba y compila en Windows en cada push a `main` que toque `app/` y en cada pull request.
+`.github/workflows/ci.yml` prueba, compila y empaqueta en Windows en cada push a `main` que toque `app/`, `README.md`, `LICENSE` o los workflows, y en cada pull request. El instalador, el `.zip`, el `.vsix` y las sumas se descargan desde la ejecución (**Actions › CI › Artifacts**).
+
+## Empaquetar en el equipo
+
+Con PowerShell 7, [Inno Setup 6](https://jrsoftware.org/isinfo.php) y Node.js instalados, en `app/`:
+
+```powershell
+cargo build --release
+./installer/package.ps1    # deja los archivos en ..\dist
+```
 
 ## Publicar una versión
 
@@ -27,7 +36,7 @@ cargo run -- cli program --sim --chip 16F887 archivo.hex
    git push origin v0.3.0
    ```
 
-`release.yml` publica el `.zip`, el `.vsix` y las sumas SHA-256. Para probar sin publicar: **Actions › Release › Run workflow**.
+`release.yml` publica el instalador, el `.zip`, el `.vsix` y las sumas SHA-256. Para probar sin publicar: **Actions › Release › Run workflow**.
 
 ## Antes de cambiar el protocolo
 
