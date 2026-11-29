@@ -25,7 +25,10 @@ que algo pase en el simulador no garantiza que funcione igual con otras placas o
 - Conexión por puerto serie, o directa por USB con un PL2303 usando WinUSB.
 - Cambio del driver de Windows del adaptador desde la app (pide permisos de administrador).
 - Asistentes para configurar el K150 y grabar un PIC, e indicadores de estado de la placa.
-- Editor para añadir o corregir chips que la lista base no tiene.
+- Editor para añadir chips o corregir los de la lista base.
+- Selector de chip con búsqueda y grupos por familia.
+- Edición de ROM y EEPROM en el visor o en un editor de código con escritura en bloque.
+- Explicación de cada fusible, con avisos sobre las opciones que suelen dar problemas.
 - Análisis del firmware de la placa (`epk*.hex`) y corrección de líneas HEX impares.
 - Salida en líneas JSON para integrarlo con otras herramientas.
 

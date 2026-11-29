@@ -1,6 +1,14 @@
 # Chips propios
 
-Para añadir un PIC que no está en la lista o corregirlo: **Nuevo chip** o **Copiar y ajustar**, bajo el selector, o **Opciones › Chips propios**. Es más seguro partir de un chip parecido.
+Para añadir un PIC que no está en la lista o corregirlo, use los botones bajo el selector o **Opciones › Chips propios**:
+
+| Botón | Qué hace |
+|---|---|
+| **➕ Nuevo** | Añade un chip, tomando el elegido como base |
+| **✏ Editar** | Cambia el chip elegido (también los ocultos). Se guarda como versión propia |
+| **✚ Duplicar** | Crea otro chip a partir del elegido |
+
+Es más seguro partir de un chip parecido.
 
 | Campo | Qué escribir |
 |---|---|
@@ -13,6 +21,6 @@ Para añadir un PIC que no está en la lista o corregirlo: **Nuevo chip** o **Co
 | Fusibles en blanco | Palabras hex separadas por espacios |
 | Fusibles | `LISTn FUSEm "Nombre" "Opción"=HEX ...` |
 
-El chip aparece con ★. Si repite el nombre de uno de la lista base, lo reemplaza; al eliminarlo vuelve el original.
+El chip aparece con ★. Si repite el nombre de uno de la lista base, lo reemplaza; con **Quitar cambios / eliminar** vuelve el original.
 
 > Un parámetro equivocado puede dañar el chip.

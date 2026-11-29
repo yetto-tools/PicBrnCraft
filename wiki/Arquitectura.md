@@ -18,6 +18,8 @@ vscode-extension (ejecuta PicBrnCraft cli … --json)
 | `chipdb.rs`, `builtin_chips.rs`, `chip_editor.rs` | Chips |
 | `hexfile.rs`, `firmware.rs` | Intel HEX y firmware de la placa |
 | `gui.rs`, `gui/wizard.rs`, `cli.rs` | Ventana, asistentes y CLI |
+| `gui/inline_edit.rs`, `gui/code_editor.rs` | Edición en el visor y editor de código |
+| `fusehelp.rs`, `gui/fuse_info.rs` | Textos de ayuda de los fusibles y su ventana |
 | `main.rs`, `settings.rs`, `notes.rs`, `icon.rs` | Entrada, ajustes, textos e ícono |
 
 ## Reglas

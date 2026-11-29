@@ -28,6 +28,6 @@ Elija el chip, **Cargar** el `.hex`, revise **Fusibles** y pulse **Programar**. 
 
 ## Fusibles y calibración
 
-Revise oscilador, WDT, MCLRE, LVP y protección de código. En los **16F88x** el firmware de la placa no escribe la segunda palabra de configuración (`0x2008`).
+Revise oscilador, WDT, MCLRE, LVP y protección de código; el botón **ℹ** de cada fusible explica qué hace (vea [La ventana](La-ventana.md)). En los **16F88x** el firmware de la placa no escribe la segunda palabra de configuración (`0x2008`).
 
 Mantenga activa **Conservar calibración original (OSCCAL)**. Use **CALIB** solo si sabe qué valor escribir.
