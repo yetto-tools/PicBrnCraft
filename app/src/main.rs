@@ -6,7 +6,8 @@
 //!   guarda una captura y sale.
 //! * `cli ...`: línea de comandos (la usa la extensión de VS Code).
 
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+// Nunca abre una ventana de comandos, tampoco compilado en debug.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod builtin_chips;
 mod chip_editor;
@@ -30,6 +31,10 @@ use std::path::PathBuf;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // en debug, lanzado desde una terminal, los errores y pánicos se siguen viendo en ella
+    if cfg!(debug_assertions) {
+        attach_console();
+    }
     if args.first().map(|a| a == "cli").unwrap_or(false) {
         attach_console();
         std::process::exit(cli::main(&args[1..]));
@@ -68,7 +73,7 @@ fn main() {
     }
 }
 
-/// En Windows (versión release sin consola) la CLI se engancha a la consola que la llamó.
+/// En Windows (programa sin consola propia) se engancha a la consola que lo llamó, si la hay.
 fn attach_console() {
     #[cfg(windows)]
     unsafe {

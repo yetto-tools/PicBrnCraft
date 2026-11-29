@@ -463,7 +463,7 @@ impl App {
                             ok_line(ui, false, e);
                             if ui.small_button("Hacerlo a mano (Administrador de dispositivos y guía)").clicked() {
                                 self.show_driver_guide = true;
-                                let _ = std::process::Command::new("cmd").args(["/C", "start", "", "devmgmt.msc"]).spawn();
+                                open_device_manager();
                             }
                         }
                         if let Some(Ok(msg)) = &self.last_driver_result {
@@ -698,4 +698,17 @@ impl App {
             }
         }
     }
+}
+
+/// Abre el Administrador de dispositivos sin que parpadee una ventana de comandos.
+fn open_device_manager() {
+    let mut command = std::process::Command::new("cmd");
+    command.args(["/C", "start", "", "devmgmt.msc"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let _ = command.spawn();
 }
