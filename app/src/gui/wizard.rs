@@ -352,7 +352,11 @@ impl App {
                     ok_line(
                         ui,
                         true,
-                        &tf!("La placa respondió: firmware {fw}, protocolo P18A", "The board answered: firmware {fw}, P18A protocol", fw = fw),
+                        &tf!(
+                            "La placa respondió: firmware {fw}, protocolo P18A",
+                            "The board answered: firmware {fw}, P18A protocol",
+                            fw = fw
+                        ),
                     );
                 } else {
                     ok_line(ui, false, t!("La placa no respondió", "The board did not answer"));
@@ -661,7 +665,11 @@ impl App {
                 let (ok, status) = self.driver_status();
                 ok_line(ui, ok, &status);
                 if let Some((fw, at)) = &self.board {
-                    ok_line(ui, true, &tf!("Placa {fw} respondió el {}", "Board {fw} answered on {}", crate::status::fmt_time(*at), fw = fw));
+                    ok_line(
+                        ui,
+                        true,
+                        &tf!("Placa {fw} respondió el {}", "Board {fw} answered on {}", crate::status::fmt_time(*at), fw = fw),
+                    );
                 }
                 ui.add_space(6.0);
                 hint(
@@ -751,7 +759,8 @@ impl App {
                         "   {used} of {} program words · {} EEPROM bytes · fuses {}",
                         chip.rom_size,
                         self.image.used_eeprom_bytes(),
-                        self.image.fuses.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "), used = used
+                        self.image.fuses.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "),
+                        used = used
                     ));
                     if used == 0 {
                         ok_line(

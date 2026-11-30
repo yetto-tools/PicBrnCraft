@@ -118,10 +118,17 @@ pub fn analyze(map: &ByteMap) -> FirmwareReport {
     lines.push(tf!("Huella SHA-256 del contenido: {digest}", "SHA-256 of the content: {digest}", digest = digest));
     lines.push(tf!(
         "Memoria de programa usada: {used} de 2048 palabras (PIC16F628A)",
-        "Program memory used: {used} of 2048 words (PIC16F628A)", used = used));
+        "Program memory used: {used} of 2048 words (PIC16F628A)",
+        used = used
+    ));
     lines.push(match type_code {
         Some(t) => {
-            tf!("Al reiniciar envía 'B' y el tipo {t} → {}", "On reset it sends 'B' and type {t} → {}", crate::protocol::firmware_name(t), t = t)
+            tf!(
+                "Al reiniciar envía 'B' y el tipo {t} → {}",
+                "On reset it sends 'B' and type {t} → {}",
+                crate::protocol::firmware_name(t),
+                t = t
+            )
         }
         None => t!("No se encontró la rutina de arranque ('B' + tipo)", "Start-up routine not found ('B' + type)").into(),
     });
@@ -225,7 +232,9 @@ pub fn fix_file(input: &std::path::Path, output: &std::path::Path) -> Result<Str
     Ok(tf!(
         "{odd} líneas impares o desalineadas; {filled} bytes rellenados con FF; guardado {}",
         "{odd} odd or misaligned lines; {filled} bytes padded with FF; saved {}",
-        output.display(), odd = odd, filled = filled
+        output.display(),
+        odd = odd,
+        filled = filled
     ))
 }
 

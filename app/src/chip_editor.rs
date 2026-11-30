@@ -99,7 +99,9 @@ impl ChipEditor {
         if bad > 0 {
             return Err(tf!(
                 "{bad} línea(s) de fusibles no se entienden. Formato: LIST1 FUSE1 \"WDT\" \"Activado\"=3FFF \"Desactivado\"=3FF7",
-                "{bad} fuse line(s) not understood. Format: LIST1 FUSE1 \"WDT\" \"Enabled\"=3FFF \"Disabled\"=3FF7", bad = bad));
+                "{bad} fuse line(s) not understood. Format: LIST1 FUSE1 \"WDT\" \"Enabled\"=3FFF \"Disabled\"=3FF7",
+                bad = bad
+            ));
         }
         c.lists = lists;
         c.user = true;

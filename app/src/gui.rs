@@ -262,7 +262,8 @@ impl App {
                 "PicBrnCraft {}: {} chips de la {source}",
                 "PicBrnCraft {}: {} chips from the {source}",
                 env!("CARGO_PKG_VERSION"),
-                app.chips.len(), source = source
+                app.chips.len(),
+                source = source
             ),
             DARK,
         );
@@ -422,7 +423,9 @@ impl App {
                     self.push_log(
                         tf!(
                             "El HEX trae CONFIG2 (0x2008) = {c2:04X}: el firmware P18A no la graba; queda en 3FFF",
-                            "The HEX has CONFIG2 (0x2008) = {c2:04X}: P18A firmware does not write it; it stays 3FFF", c2 = c2),
+                            "The HEX has CONFIG2 (0x2008) = {c2:04X}: P18A firmware does not write it; it stays 3FFF",
+                            c2 = c2
+                        ),
                         color,
                     );
                 }
@@ -614,7 +617,8 @@ impl App {
                                     t!(" (reemplaza al de la lista base)", " (replaces the one in the base list)")
                                 } else {
                                     ""
-                                }, name = name
+                                },
+                                name = name
                             ),
                             OKGREEN,
                         );
@@ -671,7 +675,10 @@ impl App {
         let found = port.is_some();
         match port {
             Some(name) => {
-                self.push_log(tf!("Conexión: Windows (puerto COM) en {name}", "Connection: Windows (COM port) on {name}", name = name), OKGREEN);
+                self.push_log(
+                    tf!("Conexión: Windows (puerto COM) en {name}", "Connection: Windows (COM port) on {name}", name = name),
+                    OKGREEN,
+                );
                 self.s.port = name;
             }
             None => self.push_log(
@@ -780,7 +787,8 @@ impl App {
                     RichText::new(tf!(
                         "Adaptador {hwid} · driver actual: {}",
                         "Adapter {hwid} · current driver: {}",
-                        if current.is_empty() { t!("ninguno", "none") } else { &current }, hwid = hwid
+                        if current.is_empty() { t!("ninguno", "none") } else { &current },
+                        hwid = hwid
                     ))
                     .strong(),
                 );
@@ -877,7 +885,8 @@ impl App {
             tf!(
                 "Instalando driver {} para {hwid}... (acepte el aviso de Windows)",
                 "Installing driver {} for {hwid}... (accept the Windows prompt)",
-                opt.label, hwid = hwid
+                opt.label,
+                hwid = hwid
             ),
             NAVY,
         );
@@ -909,7 +918,9 @@ impl App {
                 false,
                 tf!(
                     "La app usa USB directo, pero Windows tiene {svc} (hace falta WinUSB)",
-                    "The app uses direct USB, but Windows has {svc} (WinUSB is required)", svc = svc),
+                    "The app uses direct USB, but Windows has {svc} (WinUSB is required)",
+                    svc = svc
+                ),
             ),
             (false, true) => (
                 false,
@@ -986,8 +997,12 @@ impl App {
                         line(ui, self.presence.label.clone(), 11.5, GRAY);
                         if let Some((fw, at)) = &self.board {
                             let at = crate::status::fmt_time(*at);
-                            line(ui, format!("Firmware {fw} · {at}"), 11.5, GRAY)
-                                .on_hover_text(tf!("Firmware {fw}, respondió {at}", "Firmware {fw}, answered {at}", fw = fw, at = at));
+                            line(ui, format!("Firmware {fw} · {at}"), 11.5, GRAY).on_hover_text(tf!(
+                                "Firmware {fw}, respondió {at}",
+                                "Firmware {fw}, answered {at}",
+                                fw = fw,
+                                at = at
+                            ));
                         }
                     });
                     if ui
@@ -1082,7 +1097,9 @@ impl App {
                                 "Grabado: {mark} {name} en {} · {}",
                                 "Written: {mark} {name} to {} · {}",
                                 p.chip,
-                                crate::status::fmt_time(p.at), mark = mark, name = name
+                                crate::status::fmt_time(p.at),
+                                mark = mark,
+                                name = name
                             );
                             let hint = format!("{text}\n{}", p.message);
                             line(ui, text, 11.5, color).on_hover_text(hint);
@@ -1904,12 +1921,11 @@ impl App {
         ui.horizontal(|ui| {
             let edits = self.edited_rom.len() + self.edited_ee.len();
             if edits > 0 {
-                ui.label(RichText::new(tf!("{edits} cambio(s) sin grabar", "{edits} unwritten change(s)", edits = edits)).color(EDITED)).on_hover_text(
-                    t!(
+                ui.label(RichText::new(tf!("{edits} cambio(s) sin grabar", "{edits} unwritten change(s)", edits = edits)).color(EDITED))
+                    .on_hover_text(t!(
                         "Valores cambiados a mano (en naranja). Se graban con Programar o se guardan con Guardar.",
                         "Values changed by hand (orange). Write them with Program or keep them with Save."
-                    ),
-                );
+                    ));
             }
             let f = self.file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| t!("(sin archivo)", "(no file)").into());
             // Se corta por delante: lo que importa es el nombre, al final de la ruta.

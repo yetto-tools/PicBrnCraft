@@ -446,7 +446,12 @@ pub fn main(args: &[String]) -> i32 {
     }
     let chip_name = a.flags.get("--chip").cloned().unwrap_or(settings.chip.clone());
     let Some(mut chip) = find(&chip_name).cloned() else {
-        return fail(&tf!("Chip '{chip_name}' no está en {source}", "Chip '{chip_name}' is not in {source}", chip_name = chip_name, source = source));
+        return fail(&tf!(
+            "Chip '{chip_name}' no está en {source}",
+            "Chip '{chip_name}' is not in {source}",
+            chip_name = chip_name,
+            source = source
+        ));
     };
     if let Some(p) = a.flags.get("--power") {
         chip.power_sequence = p.clone();

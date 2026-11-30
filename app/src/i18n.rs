@@ -163,11 +163,8 @@ pub fn packs() -> &'static [&'static Pack] {
         let mut found: Vec<&'static Pack> = Vec::new();
         for dir in pack_dirs() {
             let Ok(entries) = std::fs::read_dir(dir) else { continue };
-            let mut files: Vec<PathBuf> = entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
-                .collect();
+            let mut files: Vec<PathBuf> =
+                entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json"))).collect();
             files.sort();
             for file in files {
                 match read_pack(&file) {

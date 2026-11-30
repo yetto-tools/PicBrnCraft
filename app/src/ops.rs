@@ -115,7 +115,12 @@ fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep:
     rep.progress(0.0, t!("Reiniciando programador", "Resetting the programmer"));
     let fw = k.reset(conn.dtr_positive)?;
     let fw_name = firmware_name(fw).to_string();
-    rep.log(&tf!("Programador listo: firmware {fw_name} (código {fw})", "Programmer ready: firmware {fw_name} (code {fw})", fw_name = fw_name, fw = fw));
+    rep.log(&tf!(
+        "Programador listo: firmware {fw_name} (código {fw})",
+        "Programmer ready: firmware {fw_name} (code {fw})",
+        fw_name = fw_name,
+        fw = fw
+    ));
     k.start(crate::protocol::cmd::NOP)?;
     if let Op::Ping = op {
         let ver = k.version()?;
@@ -124,7 +129,10 @@ fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep:
         let message = tf!(
             "Conexión correcta: placa {} (tipo {fw}), versión {ver}, protocolo {proto}",
             "Connection OK: board {} (type {fw}), version {ver}, protocol {proto}",
-            fw_name, fw = fw, ver = ver, proto = proto
+            fw_name,
+            fw = fw,
+            ver = ver,
+            proto = proto
         );
         rep.progress(1.0, &message);
         return Ok(Outcome { message, image: None, firmware: Some(fw_name), chip_id: None });
@@ -193,7 +201,8 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
                     "ROM {i:04X}: esperado {:04X}, leído {:04X}",
                     "ROM {i:04X}: expected {:04X}, read {:04X}",
                     want.rom[i],
-                    got.rom[i], i = i
+                    got.rom[i],
+                    i = i
                 ));
                 if errs.len() >= 8 {
                     return errs;
@@ -208,7 +217,8 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
                     "EEPROM {i:02X}: esperado {:02X}, leído {:02X}",
                     "EEPROM {i:02X}: expected {:02X}, read {:02X}",
                     want.eeprom[i],
-                    got.eeprom[i], i = i
+                    got.eeprom[i],
+                    i = i
                 ));
                 if errs.len() >= 8 {
                     return errs;
@@ -225,7 +235,10 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
                 errs.push(tf!(
                     "Fusible {}: esperado {a:04X}, leído {b:04X}{detail}",
                     "Fuse {}: expected {a:04X}, read {b:04X}{detail}",
-                    k + 1, a = a, b = b, detail = detail
+                    k + 1,
+                    a = a,
+                    b = b,
+                    detail = detail
                 ));
             }
         }
@@ -258,7 +271,8 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 cfg.fuses[..chip.fuse_count().min(7)].iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "),
                 cfg.cal,
                 ver,
-                proto, id_txt = id_txt
+                proto,
+                id_txt = id_txt
             ));
             out.message = tf!("ID del chip {:04X}: {id_txt}", "Chip ID {:04X}: {id_txt}", cfg.chip_id, id_txt = id_txt);
         }
@@ -310,7 +324,8 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 "Voltajes encendidos con {} (secuencia {seq}{}): mida ahora en el zócalo",
                 "Voltages on with {} (sequence {seq}{}): measure at the socket now",
                 chip.power_sequence,
-                if fast { t!(", rápida", ", fast") } else { "" }, seq = seq
+                if fast { t!(", rápida", ", fast") } else { "" },
+                seq = seq
             ));
             let total = (*secs).clamp(1, 120) * 10;
             for i in 0..total {
@@ -349,7 +364,9 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 if let Err(c) = k.rom_blank(chip)? {
                     return Err(tf!(
                         "El chip no está en blanco (respuesta {c}). Bórrelo o active 'Ignorar blank check'",
-                        "The chip is not blank (reply {c}). Erase it or enable 'Skip blank check'", c = c));
+                        "The chip is not blank (reply {c}). Erase it or enable 'Skip blank check'",
+                        c = c
+                    ));
                 }
                 k.vpp_cycle()?;
             }

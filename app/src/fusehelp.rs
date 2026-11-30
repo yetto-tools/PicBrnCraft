@@ -431,7 +431,9 @@ pub fn tooltip(list: &str) -> String {
         }
         None => tf!(
             "{list}\n\nSin explicación guardada para este fusible: consulte la hoja de datos del chip.",
-            "{list}\n\nNo stored explanation for this fuse: see the chip datasheet.", list = list),
+            "{list}\n\nNo stored explanation for this fuse: see the chip datasheet.",
+            list = list
+        ),
     }
 }
 

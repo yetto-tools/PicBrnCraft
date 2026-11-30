@@ -157,7 +157,12 @@ impl CodeEditor {
                 return;
             };
             if x > max {
-                self.message = tf!("Escritura en bloque: {v} no cabe (máximo {max:X})", "Block write: {v} does not fit (maximum {max:X})", v = v, max = max);
+                self.message = tf!(
+                    "Escritura en bloque: {v} no cabe (máximo {max:X})",
+                    "Block write: {v} does not fit (maximum {max:X})",
+                    v = v,
+                    max = max
+                );
                 return;
             }
             let Some(cell) = cells.get_mut(start + k) else { break };
@@ -379,11 +384,10 @@ impl App {
                             .enumerate()
                             .filter(|(i, s)| u8::from_str_radix(s.trim(), 16).ok() != Some(self.image.eeprom[*i]))
                             .count();
-                ui.label(RichText::new(tf!("{changes} valor(es) cambiado(s)", "{changes} value(s) changed", changes = changes)).color(if changes > 0 {
-                    EDITED
-                } else {
-                    GRAY
-                }));
+                ui.label(
+                    RichText::new(tf!("{changes} valor(es) cambiado(s)", "{changes} value(s) changed", changes = changes))
+                        .color(if changes > 0 { EDITED } else { GRAY }),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(t!("✖ Cancelar", "✖ Cancel")).clicked() {
                         close = true;
@@ -407,7 +411,11 @@ impl App {
                     _ => {
                         ed.message = tf!(
                             "ROM {i:04X}: «{s}» no es válido (hex de hasta {mask:04X})",
-                            "ROM {i:04X}: “{s}” is not valid (hex up to {mask:04X})", i = i, s = s, mask = mask);
+                            "ROM {i:04X}: “{s}” is not valid (hex up to {mask:04X})",
+                            i = i,
+                            s = s,
+                            mask = mask
+                        );
                         ed.scroll_rom = Some(i);
                         self.code_editor = Some(ed);
                         return;
@@ -419,8 +427,12 @@ impl App {
                 match u8::from_str_radix(s.trim(), 16) {
                     Ok(b) => ee.push(b),
                     Err(_) => {
-                        ed.message =
-                            tf!("EEPROM {i:04X}: «{s}» no es válido (hex 00–FF)", "EEPROM {i:04X}: “{s}” is not valid (hex 00–FF)", i = i, s = s);
+                        ed.message = tf!(
+                            "EEPROM {i:04X}: «{s}» no es válido (hex 00–FF)",
+                            "EEPROM {i:04X}: “{s}” is not valid (hex 00–FF)",
+                            i = i,
+                            s = s
+                        );
                         ed.scroll_ee = Some(i);
                         self.code_editor = Some(ed);
                         return;
@@ -445,7 +457,9 @@ impl App {
             self.push_log(
                 tf!(
                     "Editor de código: {n} valor(es) cambiado(s) en memoria (aún no grabados en el chip)",
-                    "Code editor: {n} value(s) changed in memory (not yet written to the chip)", n = n),
+                    "Code editor: {n} value(s) changed in memory (not yet written to the chip)",
+                    n = n
+                ),
                 EDITED,
             );
             return;

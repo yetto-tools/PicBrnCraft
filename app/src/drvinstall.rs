@@ -190,7 +190,11 @@ pub fn install_now(hwid: &str, inf: &Path) -> Result<bool, String> {
         };
         Err(tf!(
             "Windows no pudo instalar el driver: {code} [0x{raw:08X}]{hint}",
-            "Windows could not install the driver: {code} [0x{raw:08X}]{hint}", code = code, raw = raw, hint = hint))
+            "Windows could not install the driver: {code} [0x{raw:08X}]{hint}",
+            code = code,
+            raw = raw,
+            hint = hint
+        ))
     }
 }
 

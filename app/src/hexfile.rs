@@ -294,7 +294,8 @@ pub fn map_from_image(chip: &Chip, img: &Image, full: bool) -> ByteMap {
 }
 
 pub fn load_file(chip: &Chip, path: &std::path::Path) -> Result<(Image, LoadReport, ByteMap), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| tf!("No se pudo leer {}: {e}", "Could not read {}: {e}", path.display(), e = e))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|e| tf!("No se pudo leer {}: {e}", "Could not read {}: {e}", path.display(), e = e))?;
     let map = parse_intel_hex(&text)?;
     let (img, rep) = image_from_map(chip, &map);
     Ok((img, rep, map))

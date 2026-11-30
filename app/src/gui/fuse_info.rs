@@ -154,7 +154,10 @@ impl App {
                 *w = list.apply(*w, oi);
             }
             self.sync_fuse_text();
-            self.push_log(tf!("Fusible {}: {}", "Fuse {}: {}", crate::i18n::label(&list.name), crate::i18n::label(&list.options[oi].name)), EDITED);
+            self.push_log(
+                tf!("Fusible {}: {}", "Fuse {}: {}", crate::i18n::label(&list.name), crate::i18n::label(&list.options[oi].name)),
+                EDITED,
+            );
         }
         if close || modal.should_close() {
             self.fuse_info = None;

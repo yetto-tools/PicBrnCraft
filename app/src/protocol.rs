@@ -223,7 +223,9 @@ impl<L: Link> K150<L> {
             let b = self.link.read_byte(Duration::from_millis(1500)).map_err(|e| {
                 tf!(
                     "Reinicio: {e}. ¿Está conectada la placa y es el puerto correcto?",
-                    "Reset: {e}. Is the board plugged in and is this the right port?", e = e)
+                    "Reset: {e}. Is the board plugged in and is this the right port?",
+                    e = e
+                )
             })?;
             if b == b'B' {
                 self.firmware = self.rd()?;
@@ -320,7 +322,10 @@ impl<L: Link> K150<L> {
                     let got = ((r[2] as u16) << 8) | r[3] as u16;
                     Err(tf!(
                         "Programar ROM falló en la dirección {addr:04X} (se leyó {got:04X})",
-                        "Writing ROM failed at address {addr:04X} (read {got:04X})", addr = addr, got = got))
+                        "Writing ROM failed at address {addr:04X} (read {got:04X})",
+                        addr = addr,
+                        got = got
+                    ))
                 } else {
                     Err(t!("Programar ROM falló", "Writing ROM failed").into())
                 }

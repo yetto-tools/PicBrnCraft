@@ -115,7 +115,9 @@ fn vendor_read(iface: &nusb::Interface, value: u16) -> Res<u8> {
             &mut b,
             TIMEOUT,
         )
-        .map_err(|e| tf!("PL2303: lectura de fabricante {value:04X} falló: {e}", "PL2303: vendor read {value:04X} failed: {e}", value = value, e = e))?;
+        .map_err(|e| {
+            tf!("PL2303: lectura de fabricante {value:04X} falló: {e}", "PL2303: vendor read {value:04X} failed: {e}", value = value, e = e)
+        })?;
     Ok(b[0])
 }
 
@@ -127,7 +129,14 @@ fn vendor_write(iface: &nusb::Interface, value: u16, index: u16) -> Res<()> {
             TIMEOUT,
         )
         .map(|_| ())
-        .map_err(|e| tf!("PL2303: escritura de fabricante {value:04X} falló: {e}", "PL2303: vendor write {value:04X} failed: {e}", value = value, e = e))
+        .map_err(|e| {
+            tf!(
+                "PL2303: escritura de fabricante {value:04X} falló: {e}",
+                "PL2303: vendor write {value:04X} failed: {e}",
+                value = value,
+                e = e
+            )
+        })
 }
 
 impl Pl2303Link {
@@ -145,7 +154,9 @@ impl Pl2303Link {
         let device = info.open().map_err(|e| {
             tf!(
                 "No se pudo abrir el PL2303 ({e}). ¿Sigue con el driver de Prolific? Debe usar WinUSB.",
-                "Could not open the PL2303 ({e}). Is it still on the Prolific driver? It must use WinUSB.", e = e)
+                "Could not open the PL2303 ({e}). Is it still on the Prolific driver? It must use WinUSB.",
+                e = e
+            )
         })?;
         let iface = device.claim_interface(0).map_err(|e| {
             let d = driver_of(&info);
@@ -154,7 +165,9 @@ impl Pl2303Link {
                     "El PL2303 está conectado pero usa el driver \"{d}\" (Prolific). Cámbielo a WinUSB \
                      siguiendo la Guía del driver propio y vuelva a probar.",
                     "The PL2303 is connected but uses the \"{d}\" driver (Prolific). Switch it to WinUSB \
-                     following the built-in driver guide and try again.", d = d)
+                     following the built-in driver guide and try again.",
+                    d = d
+                )
             } else {
                 tf!("No se pudo usar la interfaz del PL2303: {e}", "Could not use the PL2303 interface: {e}", e = e)
             }
