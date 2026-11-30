@@ -5,7 +5,9 @@ const cp = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const pyxpic = require('./pyxpic');
+const { fusesHtml } = require('./fuses');
 
+let fusesPanel;
 let output;
 let status;
 let bundled; // PicBrnCraft.exe incluido en la extensión
@@ -240,13 +242,14 @@ async function showFuses(_uri, options) {
   const extra = cfg().get('cidPath') ? ['--cid', cfg().get('cidPath')] : [];
   const res = await runJson(['chip', chipFrom(options) || cfg().get('chip'), ...extra]);
   if (!res.ok) return report(res);
-  output.clear();
-  output.appendLine(`${res.name}: ROM ${res.rom} palabras, EEPROM ${res.eeprom} bytes, núcleo ${res.core}, ID ${res.chip_id}`);
-  output.appendLine(`Fusibles en blanco: ${res.fuse_blank.join(' ')}`);
-  for (const l of res.lists) {
-    output.appendLine(`  FUSE${l.fuse} ${l.name}: ${l.options.map((o) => `${o.name}=${o.value}`).join(', ')}`);
+  // una sola pestaña: pedir otro chip la actualiza
+  if (!fusesPanel) {
+    fusesPanel = vscode.window.createWebviewPanel('k150.fuses', 'Fusibles', vscode.ViewColumn.Beside, {});
+    fusesPanel.onDidDispose(() => { fusesPanel = undefined; });
   }
-  output.show(true);
+  fusesPanel.title = `Fusibles PIC${res.name}`;
+  fusesPanel.webview.html = fusesHtml(res);
+  fusesPanel.reveal(undefined, true);
 }
 
 function openApp() {

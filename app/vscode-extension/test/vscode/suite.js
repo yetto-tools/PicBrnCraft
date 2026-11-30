@@ -95,6 +95,28 @@ const tests = [
     }
   }],
 
+  ['«Ver fusibles» abre una sola pestaña con la tabla del chip pedido', async () => {
+    const panels = [];
+    const create = vscode.window.createWebviewPanel;
+    vscode.window.createWebviewPanel = (...args) => {
+      const panel = create.apply(vscode.window, args);
+      panels.push(panel);
+      return panel;
+    };
+    try {
+      await run('k150.showFuses', undefined, { chip: '16F628A' });
+      assert.strictEqual(panels.length, 1, seen.error.join());
+      assert.match(panels[0].title, /16F628A/);
+      assert.match(panels[0].webview.html, /<table[\s\S]*Oscillator/);
+      await run('k150.showFuses', undefined, { chip: '16F887' });
+      assert.strictEqual(panels.length, 1, 'se reutiliza la pestaña');
+      assert.match(panels[0].title, /16F887/);
+    } finally {
+      vscode.window.createWebviewPanel = create;
+      panels.forEach((panel) => panel.dispose());
+    }
+  }],
+
   ['un ejecutable que no existe se explica', async () => {
     await settings().update('executablePath', path.join(folder, 'no-existe.exe'), vscode.ConfigurationTarget.Global);
     try {

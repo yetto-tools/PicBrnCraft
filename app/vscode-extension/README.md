@@ -21,6 +21,6 @@ PyxPic (0.1.35 o posterior) usa esta extensión para su sección **Grabador K150
 ## Uso
 
 - Barra de estado: chip y puerto; clic para programar.
-- Paleta de comandos: `PicBrnCraft: Programar`, `Verificar`, `Leer`, `Borrar`, `Comprobar si está en blanco`, `Leer ID`, `Elegir chip`, `Elegir puerto serie`, `Ver fusibles`, `Prueba de voltajes`.
+- Paleta de comandos: `PicBrnCraft: Programar`, `Verificar`, `Leer`, `Borrar`, `Comprobar si está en blanco`, `Leer ID`, `Elegir chip`, `Elegir puerto serie`, `Ver fusibles` (abre una pestaña con la tabla de fusibles y opciones), `Prueba de voltajes`.
 - Clic derecho sobre un `.hex` en el explorador: Programar / Verificar.
 - Si el archivo abierto es un `.asm` o `.c`, se usa el `.hex` del mismo nombre.

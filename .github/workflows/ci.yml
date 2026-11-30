@@ -42,7 +42,7 @@ jobs:
       - name: Pruebas
         run: cargo test --locked
       - name: Pruebas de la extensión
-        run: node --test vscode-extension/test/pyxpic.test.js
+        run: node --test vscode-extension/test/pyxpic.test.js vscode-extension/test/fuses.test.js
       - name: Compilar (${{ env.PERFIL }})
         run: |
           $opciones = @('--locked')
