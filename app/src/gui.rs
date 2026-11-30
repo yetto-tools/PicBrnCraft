@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
 mod code_editor;
+mod config2;
 mod fuse_info;
 mod icsp_board;
 mod icsp_view;
@@ -122,6 +123,10 @@ pub struct App {
     edit_focus: bool,
     /// Modal de información de un fusible abierto (índice de la lista en el chip).
     fuse_info: Option<usize>,
+    /// Programación en espera de que se acepte que CONFIG2 no se graba (y el valor que pide).
+    config2_confirm: Option<(Op, u16)>,
+    /// Ya se aceptó el aviso de CONFIG2 para el siguiente arranque.
+    config2_accepted: bool,
     /// Filas del visor que se vieron en el último cuadro (para seguir a la celda al avanzar).
     seen_rows: std::ops::Range<usize>,
     fuse_text: Vec<String>,
@@ -242,6 +247,8 @@ impl App {
             edit_cell: None,
             edit_focus: false,
             fuse_info: None,
+            config2_confirm: None,
+            config2_accepted: false,
             seen_rows: 0..0,
             fuse_text: vec![],
             id_text: String::new(),
@@ -287,7 +294,17 @@ impl App {
                 app.sync_fuse_text();
             }
         }
+        // PICBRNCRAFT_CONFIG2=3EFF pone ese CONFIG2 en la memoria (solo para capturas; se ve en la pestaña Configuración).
+        if let Some(c2) = std::env::var("PICBRNCRAFT_CONFIG2").ok().and_then(|v| u16::from_str_radix(v.trim(), 16).ok()) {
+            app.image.config2 = Some(c2);
+        }
         match std::env::var("PICBRNCRAFT_WIZARD").as_deref() {
+            // Abre el aviso de CONFIG2 de «Programar» (PICBRNCRAFT_CONFIG2 elige el valor; por defecto 3EFF).
+            Ok("config2") => {
+                let c2 = app.image.config2.unwrap_or(0x3EFF);
+                app.image.config2 = Some(c2);
+                app.config2_confirm = Some((Op::Program(app.image.clone(), app.program_options()), c2));
+            }
             Ok("icsp") => {
                 app.show_icsp = true;
                 app.icsp_mode = true;
@@ -508,6 +525,11 @@ impl App {
             self.push_log(t!("Este chip no tiene tamaño de ROM en la lista", "This chip has no ROM size in the list").into(), BAD);
             return;
         }
+        // CONFIG2 de un 16F88x: la placa no la graba; hay que aceptarlo antes de programar (una sola vez por arranque).
+        if self.config2_needs_confirm(&chip, &op) {
+            return;
+        }
+        self.config2_accepted = false;
         // Verificar compara el chip con un archivo; sin archivo compararía contra memoria en blanco.
         let nothing_loaded =
             self.file.is_none() && self.file_map.is_none() && self.image.used_rom_words(&chip) == 0 && self.image.used_eeprom_bytes() == 0;
@@ -2074,6 +2096,8 @@ impl App {
                         ui.label(RichText::new(tf!("Calibración leída: {c:04X}", "Calibration read: {c:04X}", c = c)).monospace());
                     }
                     ui.add_space(8.0);
+                    self.config2_row(ui, &chip);
+                    ui.add_space(8.0);
                     ui.label(RichText::new(t!("Significado de los fusibles", "What the fuses mean")).strong());
                     ui.label(RichText::new(t!("Pase el ratón por ℹ para un resumen o haga clic para ver toda la información; ⚠ marca opciones que suelen dar problemas.", "Hover ℹ for a summary or click it for full information; ⚠ marks options that often cause trouble.")).size(12.0).color(GRAY));
                     egui::Grid::new("fuse_meaning").striped(true).num_columns(4).show(ui, |ui| {
@@ -2795,6 +2819,7 @@ impl eframe::App for App {
         self.wizard_window(ctx);
         self.code_editor_window(ctx);
         self.fuse_info_window(ctx);
+        self.config2_window(ctx);
         self.icsp_window(ctx);
         self.take_screenshot(ctx);
     }

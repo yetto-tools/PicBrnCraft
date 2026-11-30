@@ -105,7 +105,9 @@ Programa, verifica, lee y borra desde el editor, muestra los fusibles del chip e
   PIC se escribieron a mano desde las hojas de datos. No está confirmado qué línea de VPP llega al conector: mídala
   antes de la primera grabación, como indica la propia ventana.
 - En los 16F88x (`bit14_B`) el firmware de la placa nunca escribe la segunda palabra de
-  configuración (`0x2008`). La aplicación solo avisa.
+  configuración (`0x2008`: BOR4V y protección de escritura de la Flash). La pestaña Configuración la muestra como solo
+  lectura y, si lo cargado pide un valor distinto del del borrado (`3FFF`), la ventana pregunta antes de programar.
+  La línea de comandos solo avisa.
 - Algunos detalles del protocolo son estimaciones. Están marcados en
   [app/MECHANICS.md](app/MECHANICS.md).
 

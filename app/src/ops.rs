@@ -173,6 +173,7 @@ fn read_all<L: Link>(k: &mut K150<L>, chip: &Chip, rep: &mut dyn Reporter) -> Re
         id: cfg.id[..idn].to_vec(),
         fuses: cfg.fuses[..n.min(7)].iter().map(|f| f & mask).collect(),
         cal: if chip.cal_word { Some(cfg.cal) } else { None },
+        config2: if chip.is_16f88x() { Some(cfg.fuses[1] & mask) } else { None },
     };
     Ok((img, cfg.chip_id))
 }

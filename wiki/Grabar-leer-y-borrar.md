@@ -34,6 +34,6 @@ Elija el chip, **Cargar** el `.hex`, revise **Fusibles** y pulse **Programar**. 
 
 ## Fusibles y calibración
 
-Revise oscilador, WDT, MCLRE, LVP y protección de código; el botón **ℹ** de cada fusible explica qué hace (vea [La ventana](La-ventana.md)). En los **16F88x** el firmware de la placa no escribe la segunda palabra de configuración (`0x2008`).
+Revise oscilador, WDT, MCLRE, LVP y protección de código; el botón **ℹ** de cada fusible explica qué hace (vea [La ventana](La-ventana.md)). En los **16F88x** el firmware de la placa no escribe la segunda palabra de configuración (`0x2008`: BOR4V y protección de escritura de la Flash). La pestaña **Configuración** la muestra como solo lectura (la del HEX o la leída del chip). Si lo cargado pide un valor distinto de `3FFF`, **Programar** avisa y pide confirmación: con «Programar de todos modos» el chip queda con `3FFF` (BOR a 4,0 V y sin protección de escritura). Si su programa usa `BOR4V = BOR40V` y `WRT = OFF`, no le afecta.
 
 Mantenga activa **Conservar calibración original (OSCCAL)**. Use **CALIB** solo si sabe qué valor escribir.

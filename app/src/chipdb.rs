@@ -153,6 +153,32 @@ impl Chip {
         n.len() == 6 && n.starts_with("16F88") && matches!(n.as_bytes()[5], b'2'..=b'7')
     }
 
+    /// CONFIG2 de un 16F88x sin cambios respecto al borrado: BOR4V (bit 8) y WRT (bits 10 y 9) en 1. Los demás bits no cuentan.
+    pub fn config2_is_default(&self, c2: u16) -> bool {
+        c2 & 0x0700 == 0x0700
+    }
+
+    /// CONFIG2 en palabras: BOR4V (bit 8) y WRT (bits 10 y 9). El rango protegido solo se da donde está comprobado
+    /// (16F886 y 16F887); en los demás se remite a la hoja de datos.
+    pub fn config2_text(&self, c2: u16) -> String {
+        let bor = if c2 & 0x0100 != 0 { t!("4,0 V", "4.0 V") } else { t!("2,1 V", "2.1 V") };
+        let wrt = (c2 >> 9) & 3;
+        let range = match (self.name.to_ascii_uppercase().as_str(), wrt) {
+            (_, 3) => t!("sin protección", "no protection"),
+            ("16F886" | "16F887", 2) => t!("protege 0000–00FF", "protects 0000–00FF"),
+            ("16F886" | "16F887", 1) => t!("protege 0000–07FF", "protects 0000–07FF"),
+            ("16F886" | "16F887", _) => t!("protege 0000–0FFF", "protects 0000–0FFF"),
+            _ => t!("con protección (ver la hoja de datos)", "protected (see the datasheet)"),
+        };
+        tf!(
+            "Brown-out a {bor} (BOR4V) · protección de escritura de la Flash: {range} (WRT = {wrt:02b})",
+            "Brown-out at {bor} (BOR4V) · Flash write protection: {range} (WRT = {wrt:02b})",
+            bor = bor,
+            range = range,
+            wrt = wrt
+        )
+    }
+
     pub fn fuse_count(&self) -> usize {
         let from_lists = self.lists.iter().map(|l| l.fuse + 1).max().unwrap_or(0);
         from_lists.max(self.fuse_blank.len()).max(1)
@@ -580,5 +606,23 @@ mod tests {
         assert_eq!(a.lists[0].options[1].value, c.lists[0].options[1].value);
         let (lists, bad) = lists_from_text(&lists_to_text(&c.lists));
         assert_eq!((lists.len(), bad), (c.lists.len(), 0));
+    }
+
+    #[test]
+    fn config2_is_described_from_bor4v_and_wrt() {
+        let chips = builtin();
+        let c887 = chips.iter().find(|c| c.name == "16F887").unwrap();
+        assert!(c887.config2_is_default(0x3FFF) && c887.config2_is_default(0x07FF), "los bits no usados no cuentan");
+        assert!(!c887.config2_is_default(0x3EFF), "BOR4V = 0");
+        assert!(!c887.config2_is_default(0x3DFF), "WRT = 10");
+        // Las pruebas corren en español.
+        assert!(c887.config2_text(0x3FFF).contains("4,0 V") && c887.config2_text(0x3FFF).contains("sin protección"));
+        assert!(c887.config2_text(0x3EFF).contains("2,1 V"));
+        assert!(c887.config2_text(0x3DFF).contains("0000–00FF"));
+        assert!(c887.config2_text(0x3BFF).contains("0000–07FF"));
+        assert!(c887.config2_text(0x39FF).contains("0000–0FFF"));
+        // Donde el rango no está comprobado se remite a la hoja de datos en vez de inventarlo.
+        let c882 = chips.iter().find(|c| c.name == "16F882").unwrap();
+        assert!(c882.config2_text(0x3DFF).contains("hoja de datos"));
     }
 }

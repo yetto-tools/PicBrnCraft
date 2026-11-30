@@ -18,6 +18,8 @@ pub struct Image {
     pub id: Vec<u8>,
     pub fuses: Vec<u16>,
     pub cal: Option<u16>,
+    /// CONFIG2 (0x2008) de un 16F88x, del HEX o leída del chip. Solo informativa: la placa no la graba ni se compara.
+    pub config2: Option<u16>,
 }
 
 impl Image {
@@ -29,6 +31,7 @@ impl Image {
             id: vec![if fam == CoreFamily::Bit16 { 0xFF } else { 0x0F }; id_len(fam)],
             fuses: chip.blank_fuses(),
             cal: None,
+            config2: None,
         }
     }
 
@@ -230,6 +233,7 @@ pub fn image_from_map(chip: &Chip, map: &ByteMap) -> (Image, LoadReport) {
                     rep.fuses_found = true;
                 } else if fam == CoreFamily::Bit14 && w == 0x2008 {
                     rep.config2 = Some(v & mask);
+                    img.config2 = rep.config2;
                 } else if fam == CoreFamily::Bit14 && w >= 0x2100 && w < 0x2100 + chip.eeprom_size {
                     img.eeprom[(w - 0x2100) as usize] = (v & 0xFF) as u8;
                     rep.eeprom_bytes += 1;
@@ -330,5 +334,22 @@ mod tests {
         assert_eq!(back.fuses[0], 0x20F4);
         assert_eq!(back.eeprom[0], 0x12);
         assert!(rep.fuses_found);
+    }
+
+    #[test]
+    fn config2_of_a_16f88x_is_kept_for_display_but_not_as_a_fuse() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let mut map = ByteMap::new();
+        // CONFIG1 en 0x2007 y CONFIG2 en 0x2008 (direcciones de byte = 2 × palabra, byte bajo primero).
+        for (word, v) in [(0x2007u32, 0x20F4u16), (0x2008, 0x3EFF)] {
+            map.insert(word * 2, (v & 0xFF) as u8);
+            map.insert(word * 2 + 1, (v >> 8) as u8);
+        }
+        let (img, rep) = image_from_map(chip, &map);
+        assert_eq!(img.fuses, vec![0x20F4], "CONFIG2 no es un fusible: la placa no la graba ni se compara");
+        assert_eq!(img.config2, Some(0x3EFF));
+        assert_eq!(rep.config2, Some(0x3EFF));
+        assert_eq!(Image::blank(chip).config2, None);
     }
 }
