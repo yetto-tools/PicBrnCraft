@@ -1,6 +1,6 @@
 # Guía visual
 
-Recorrido con capturas. Salvo las de **Con la placa conectada** y la del asistente de driver, están hechas con el **programador simulado** (sin placa), con un programa de parpadeo para el 16F887.
+Recorrido con capturas. Las de la ventana principal se tomaron con una placa K150 conectada en COM2, con un programa de parpadeo para el 16F887 cargado; solo se comprobó la conexión (`ping`), sin leer ni grabar el chip. Los pasos para grabar y la imagen posterior a la grabación son del **programador simulado**.
 
 ## Al arrancar
 
@@ -66,6 +66,6 @@ Lea los avisos de [La ventana](La-ventana.md#conexión-icsp): todavía no está 
 
 Después de grabar: la memoria del programa, el registro de la operación, la tarjeta de estado y el zócalo.
 
-![Ventana principal tras grabar](img/grabado.png)
+![Ventana principal tras grabar en el programador simulado](img/grabado.png)
 
 Para cada parte, vea [La ventana](La-ventana.md).

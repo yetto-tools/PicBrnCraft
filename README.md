@@ -15,7 +15,7 @@ enciende voltajes ni lee el chip:
 
 ![K150 conectado y listo en COM2](wiki/img/conectado.png)
 
-Las demás están hechas con el programador simulado, sin placa.
+Las de la ventana principal se tomaron con una placa K150 conectada en COM2; solo se comprobó la conexión (`ping`), sin leer ni grabar el chip.
 
 | Conexión ICSP | Selector de chip con favoritos |
 |---|---|
