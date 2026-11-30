@@ -10,6 +10,48 @@ use serde_json::json;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+const HELP_EN: &str = "PicBrnCraft cli - PIC programmer for K150 boards (P18A protocol)
+
+Commands:
+  ports                          List serial ports and their USB-serial chip
+  ping                           Test the connection with the board (no voltages)
+  usb-list                       PL2303 adapters the built-in driver can open (WinUSB)
+  drivers [--vid 067B --pid 2303]  Windows drivers available for the adapter
+  driver-install --hwid ID --inf FILE  Install that driver (as administrator)
+  driver-guide                   How to switch the PL2303 to WinUSB and back
+  chips                          List the chips in chipdata.cid
+  chip <NAME>                    Show the data and fuses of a chip
+  info     --chip X              Read the chip ID and fuses
+  program  --chip X file.hex     Program (erase, program and verify)
+  read     --chip X output.hex   Read the chip and save it to a HEX
+  verify   --chip X file.hex     Compare the chip with the file
+  erase    --chip X              Erase the chip (Flash)
+  blank    --chip X              Check whether it is blank
+  vtest    --chip X [--seconds 10]  Turn VCC/VPP on (NO chip) to measure them
+  fw-info  file.hex              Identify a programmer firmware (epk*.hex)
+  fixhex   input.hex output.hex  Fix odd lines (like fixhex2)
+  notes                          Answers about the 16F887, chipdata.cid and speed
+
+Options:
+  --port COM3        Serial port (defaults to the one saved by the app)
+  --baud 19200       Speed
+  --cid PATH         chipdata.cid file
+  --sim              Use the simulated programmer
+  --usb              Use the PL2303 over direct USB (built-in driver, WinUSB)
+  --dtr-negative     Negative reset polarity
+  --no-erase         Do not erase before programming
+  --no-verify        Do not verify after programming
+  --ignore-blank     Do not blank check non-Flash chips
+  --no-eeprom / --no-fuses / --no-rom
+  --power Vpp1Vcc    Override PowerSequence (Vcc, VccVpp1, VccVpp2, Vpp1Vcc,
+                     Vpp2Vcc, VccFastVpp1, VccFastVpp2, Vpp1FastVcc, Vpp2FastVcc)
+  --delay 60         Override ProgramDelay (units of ~0.1 ms)
+  --save-full        When reading, also save blank areas
+  --json             Output as JSON lines
+
+Language: follows Windows; set PICBRNCRAFT_LANG=es or en to force it.
+";
+
 const HELP: &str = "PicBrnCraft cli - programador PIC para placas K150 (protocolo P18A)
 
 Órdenes:
@@ -48,6 +90,8 @@ Opciones:
   --delay 60         Cambia ProgramDelay (unidades de ~0,1 ms)
   --save-full        Al leer, guarda también las zonas en blanco
   --json             Salida en líneas JSON
+
+Idioma: el de Windows; con PICBRNCRAFT_LANG=es o en se fuerza.
 ";
 
 struct Args {
@@ -115,7 +159,7 @@ pub fn load_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String)
         return (base, source);
     }
     let n = user.len();
-    (chipdb::merge(base, user), format!("{source} + {n} chips propios"))
+    (chipdb::merge(base, user), tf!("{source} + {n} chips propios", "{source} + {n} custom chips"))
 }
 
 /// Lista de chips: la indicada con --cid; si no, la propia de PicBrnCraft. Si aún no existe,
@@ -138,7 +182,7 @@ fn load_base_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String
     }
     if own.is_file() {
         if let Ok(chips) = chipdb::load(&own) {
-            return (chips, format!("lista propia de PicBrnCraft ({})", own.display()));
+            return (chips, tf!("lista propia de PicBrnCraft ({})", "PicBrnCraft list ({})", own.display()));
         }
     }
     let mut tries: Vec<PathBuf> = vec![];
@@ -149,11 +193,11 @@ fn load_base_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String
     for p in tries {
         if p.is_file() {
             if let Ok(chips) = chipdb::import(&p) {
-                return (chips, format!("lista propia de PicBrnCraft (importada de {})", p.display()));
+                return (chips, tf!("lista propia de PicBrnCraft (importada de {})", "PicBrnCraft list (imported from {})", p.display()));
             }
         }
     }
-    (chipdb::builtin(), "lista incluida (familia 16F88x)".into())
+    (chipdb::builtin(), t!("lista incluida (familia 16F88x)", "built-in list (16F88x family)").into())
 }
 
 pub fn main(args: &[String]) -> i32 {
@@ -169,13 +213,13 @@ pub fn main(args: &[String]) -> i32 {
         1
     };
     if a.cmd.is_empty() || a.cmd == "help" || a.flags.contains_key("--help") {
-        println!("{HELP}");
+        println!("{}", if crate::i18n::lang() == crate::i18n::Lang::En { HELP_EN } else { HELP });
         return 0;
     }
     if a.cmd == "fw-info" || a.cmd == "fixhex" {
-        let Some(input) = a.positional.first() else { return fail("Falta el archivo .hex") };
+        let Some(input) = a.positional.first() else { return fail(t!("Falta el archivo .hex", "The .hex file is missing")) };
         if a.cmd == "fixhex" {
-            let Some(output) = a.positional.get(1) else { return fail("Falta el archivo de salida") };
+            let Some(output) = a.positional.get(1) else { return fail(t!("Falta el archivo de salida", "The output file is missing")) };
             return match crate::firmware::fix_file(std::path::Path::new(input), std::path::Path::new(output)) {
                 Ok(msg) => {
                     if json {
@@ -226,12 +270,26 @@ pub fn main(args: &[String]) -> i32 {
     if a.cmd == "driver-install" {
         // Lo lanza la ventana con permisos de administrador (runas); también sirve a mano.
         let (Some(hwid), Some(inf)) = (a.flags.get("--hwid"), a.flags.get("--inf")) else {
-            return fail("Faltan --hwid y --inf");
+            return fail(t!("Faltan --hwid y --inf", "--hwid and --inf are missing"));
         };
         let res = crate::drvinstall::install_now(hwid, std::path::Path::new(inf));
         let (code, text) = match &res {
-            Ok(true) => (0, "Driver instalado. Windows pide reiniciar el equipo para terminar.".to_string()),
-            Ok(false) => (0, "Driver instalado. Desconecte y vuelva a conectar la placa si no se actualiza solo.".to_string()),
+            Ok(true) => (
+                0,
+                t!(
+                    "Driver instalado. Windows pide reiniciar el equipo para terminar.",
+                    "Driver installed. Windows asks for a restart to finish."
+                )
+                .to_string(),
+            ),
+            Ok(false) => (
+                0,
+                t!(
+                    "Driver instalado. Desconecte y vuelva a conectar la placa si no se actualiza solo.",
+                    "Driver installed. Unplug and replug the board if it does not update by itself."
+                )
+                .to_string(),
+            ),
             Err(e) => (1, e.clone()),
         };
         if let Some(r) = a.flags.get("--result") {
@@ -250,14 +308,14 @@ pub fn main(args: &[String]) -> i32 {
         let size = 256;
         return match image::save_buffer(&out, &crate::icon::render(size), size, size, image::ExtendedColorType::Rgba8) {
             Ok(()) => {
-                println!("Ícono guardado en {out}");
+                println!("{}", tf!("Ícono guardado en {out}", "Icon saved to {out}"));
                 0
             }
-            Err(e) => fail(&format!("No se pudo guardar el ícono: {e}")),
+            Err(e) => fail(&tf!("No se pudo guardar el ícono: {e}", "Could not save the icon: {e}")),
         };
     }
     if a.cmd == "driver-guide" {
-        println!("{}", crate::pl2303::GUIDE);
+        println!("{}", crate::pl2303::guide());
         return 0;
     }
     if a.cmd == "usb-list" {
@@ -269,25 +327,39 @@ pub fn main(args: &[String]) -> i32 {
                 .collect();
             println!("{}", json!({"type":"result","ok":true,"adapters":list}));
         } else if found.is_empty() {
-            println!("No hay PL2303 con WinUSB. Vea: PicBrnCraft cli driver-guide");
+            println!(
+                "{}",
+                t!(
+                    "No hay PL2303 con WinUSB. Vea: PicBrnCraft cli driver-guide",
+                    "No PL2303 with WinUSB. See: PicBrnCraft cli driver-guide"
+                )
+            );
         } else {
             for d in found {
                 println!(
-                    "{:04X}:{:04X}  {}  revisión {} ({:04X})  driver {}{}",
-                    d.vid,
-                    d.pid,
-                    d.product,
-                    d.revision(),
-                    d.bcd_device,
-                    d.driver,
-                    if d.ready() { "  → listo para el driver propio" } else { "  → falta cambiarlo a WinUSB (cli driver-guide)" }
+                    "{}",
+                    tf!(
+                        "{:04X}:{:04X}  {}  revisión {} ({:04X})  driver {}{}",
+                        "{:04X}:{:04X}  {}  revision {} ({:04X})  driver {}{}",
+                        d.vid,
+                        d.pid,
+                        d.product,
+                        d.revision(),
+                        d.bcd_device,
+                        d.driver,
+                        if d.ready() {
+                            t!("  → listo para el driver propio", "  → ready for the built-in driver")
+                        } else {
+                            t!("  → falta cambiarlo a WinUSB (cli driver-guide)", "  → still needs WinUSB (cli driver-guide)")
+                        }
+                    )
                 );
             }
         }
         return 0;
     }
     if a.cmd == "notes" {
-        println!("{}", crate::notes::TEXT);
+        println!("{}", crate::notes::text());
         return 0;
     }
     if a.cmd == "ports" {
@@ -299,7 +371,13 @@ pub fn main(args: &[String]) -> i32 {
             println!("{}", json!({"type":"result","ok":true,"ports":ports,"details":details}));
         } else {
             if info.is_empty() {
-                println!("No hay puertos serie. ¿Está conectada la placa y tiene driver?");
+                println!(
+                    "{}",
+                    t!(
+                        "No hay puertos serie. ¿Está conectada la placa y tiene driver?",
+                        "No serial ports. Is the board plugged in and does it have a driver?"
+                    )
+                );
             }
             for p in info {
                 println!("{}  {}  {}", p.name, p.chip, p.description);
@@ -326,7 +404,7 @@ pub fn main(args: &[String]) -> i32 {
                 .collect();
             println!("{}", json!({"type":"result","ok":true,"source":source,"chips":list}));
         } else {
-            println!("# {} chips desde {source}", chips.len());
+            println!("{}", tf!("# {} chips desde {source}", "# {} chips from {source}", chips.len()));
             for c in &chips {
                 println!("{}", c.description());
             }
@@ -335,7 +413,7 @@ pub fn main(args: &[String]) -> i32 {
     }
     let find = |name: &str| chips.iter().find(|c| c.name.eq_ignore_ascii_case(name.trim_start_matches("PIC").trim_start_matches("pic")));
     if a.cmd == "chip" {
-        let Some(c) = a.positional.first().and_then(|n| find(n)) else { return fail("Chip no encontrado") };
+        let Some(c) = a.positional.first().and_then(|n| find(n)) else { return fail(t!("Chip no encontrado", "Chip not found")) };
         if json {
             let lists: Vec<_> = c
                 .lists
@@ -357,7 +435,7 @@ pub fn main(args: &[String]) -> i32 {
     }
     let chip_name = a.flags.get("--chip").cloned().unwrap_or(settings.chip.clone());
     let Some(mut chip) = find(&chip_name).cloned() else {
-        return fail(&format!("Chip '{chip_name}' no está en {source}"));
+        return fail(&tf!("Chip '{chip_name}' no está en {source}", "Chip '{chip_name}' is not in {source}"));
     };
     if let Some(p) = a.flags.get("--power") {
         chip.power_sequence = p.clone();
@@ -381,7 +459,7 @@ pub fn main(args: &[String]) -> i32 {
         "ping" => Op::Ping,
         "vtest" => Op::VoltageTest(a.flags.get("--seconds").and_then(|s| s.parse().ok()).unwrap_or(10)),
         "program" | "verify" => {
-            let Some(f) = &file else { return fail("Falta el archivo .hex") };
+            let Some(f) = &file else { return fail(t!("Falta el archivo .hex", "The .hex file is missing")) };
             let img = match hexfile::load_file(&chip, std::path::Path::new(f)) {
                 Ok((img, _, _)) => img,
                 Err(e) => return fail(&e),
@@ -401,7 +479,7 @@ pub fn main(args: &[String]) -> i32 {
                 Op::Program(img, opts)
             }
         }
-        other => return fail(&format!("Orden desconocida '{other}'. Use 'help'.")),
+        other => return fail(&tf!("Orden desconocida '{other}'. Use 'help'.", "Unknown command '{other}'. Use 'help'.")),
     };
     let mut out = Out { json, last_pct: -1 };
     let sim = if conn.simulate {
@@ -427,7 +505,7 @@ pub fn main(args: &[String]) -> i32 {
             if let (Some(img), Some(f)) = (&res.image, &file) {
                 let text = hexfile::write_intel_hex(&hexfile::map_from_image(&chip, img, a.flags.contains_key("--save-full")));
                 if let Err(e) = std::fs::write(f, text) {
-                    return fail(&format!("No se pudo guardar {f}: {e}"));
+                    return fail(&tf!("No se pudo guardar {f}: {e}", "Could not save {f}: {e}"));
                 }
             }
             if json {

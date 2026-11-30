@@ -30,7 +30,7 @@ impl SerialLink {
             .flow_control(serialport::FlowControl::None)
             .timeout(Duration::from_millis(500))
             .open()
-            .map_err(|e| format!("No se pudo abrir {name}: {e}"))?;
+            .map_err(|e| tf!("No se pudo abrir {name}: {e}", "Could not open {name}: {e}"))?;
         Ok(SerialLink { port })
     }
 }
@@ -38,8 +38,8 @@ impl SerialLink {
 impl Link for SerialLink {
     fn write_all(&mut self, data: &[u8]) -> Res<()> {
         use std::io::Write;
-        self.port.write_all(data).map_err(|e| format!("Error al escribir en el puerto: {e}"))?;
-        self.port.flush().map_err(|e| format!("Error al vaciar el puerto: {e}"))
+        self.port.write_all(data).map_err(|e| tf!("Error al escribir en el puerto: {e}", "Error writing to the port: {e}"))?;
+        self.port.flush().map_err(|e| tf!("Error al vaciar el puerto: {e}", "Error flushing the port: {e}"))
     }
     fn read_byte(&mut self, timeout: Duration) -> Res<u8> {
         use std::io::Read;
@@ -47,16 +47,20 @@ impl Link for SerialLink {
         let mut b = [0u8; 1];
         match self.port.read(&mut b) {
             Ok(1) => Ok(b[0]),
-            Ok(_) => Err("El programador no respondió (tiempo agotado)".into()),
-            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err("El programador no respondió (tiempo agotado)".into()),
-            Err(e) => Err(format!("Error al leer del puerto: {e}")),
+            Ok(_) => Err(t!("El programador no respondió (tiempo agotado)", "The programmer did not answer (timed out)").into()),
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                Err(t!("El programador no respondió (tiempo agotado)", "The programmer did not answer (timed out)").into())
+            }
+            Err(e) => Err(tf!("Error al leer del puerto: {e}", "Error reading from the port: {e}")),
         }
     }
     fn set_dtr(&mut self, on: bool) -> Res<()> {
-        self.port.write_data_terminal_ready(on).map_err(|e| format!("No se pudo cambiar DTR: {e}"))
+        self.port.write_data_terminal_ready(on).map_err(|e| tf!("No se pudo cambiar DTR: {e}", "Could not change DTR: {e}"))
     }
     fn clear_input(&mut self) -> Res<()> {
-        self.port.clear(serialport::ClearBuffer::Input).map_err(|e| format!("No se pudo limpiar el puerto: {e}"))
+        self.port
+            .clear(serialport::ClearBuffer::Input)
+            .map_err(|e| tf!("No se pudo limpiar el puerto: {e}", "Could not clear the port: {e}"))
     }
 }
 
@@ -79,18 +83,30 @@ pub fn usb_chip(vid: u16, pid: u16) -> (String, String) {
     match (vid, pid) {
         (0x067B, 0x2303) => (
             "Prolific PL2303".into(),
-            "En esta PC funcionó el instalador v1.2.1.0 (driver 3.3.11.152 de 2010), que acepta los chips HXA/XA \
+            t!(
+                "En esta PC funcionó el instalador v1.2.1.0 (driver 3.3.11.152 de 2010), que acepta los chips HXA/XA \
              y los clones. Los drivers nuevos (v1.7.0 de la carpeta y posteriores) los rechazan con el error 10 en \
-             Windows 8 o más nuevo: evite que Windows Update cambie el driver."
-                .into(),
+             Windows 8 o más nuevo: evite que Windows Update cambie el driver.",
+                "The v1.2.1.0 installer (driver 3.3.11.152 from 2010) worked on this PC; it accepts HXA/XA chips \
+                 on Windows 8 or newer: keep Windows Update from replacing the driver."
+            )
+            .into(),
         ),
-        (0x067B, 0x2304) => ("Prolific PL2303TB".into(), "Compatible con el driver v1.7.0 y Windows 8 o más nuevo.".into()),
-        (0x067B, _) => ("Prolific".into(), "Chip Prolific de otro modelo.".into()),
-        (0x1A86, 0x7523) | (0x1A86, 0x5523) => ("WCH CH340/CH341".into(), "Driver de WCH (CH341SER); funciona en Windows 10/11.".into()),
-        (0x1A86, 0x55D3) | (0x1A86, 0x55D4) => ("WCH CH343/CH9102".into(), "Driver de WCH (CH343SER).".into()),
-        (0x0403, _) => ("FTDI".into(), "Driver incluido en Windows.".into()),
-        (0x10C4, 0xEA60) => ("Silicon Labs CP210x".into(), "Driver de Silicon Labs.".into()),
-        _ => (format!("USB {vid:04X}:{pid:04X}"), "Chip USB-serie no reconocido.".into()),
+        (0x067B, 0x2304) => (
+            "Prolific PL2303TB".into(),
+            t!("Compatible con el driver v1.7.0 y Windows 8 o más nuevo.", "Works with driver v1.7.0 on Windows 8 or newer.").into(),
+        ),
+        (0x067B, _) => ("Prolific".into(), t!("Chip Prolific de otro modelo.", "Prolific chip of another model.").into()),
+        (0x1A86, 0x7523) | (0x1A86, 0x5523) => (
+            "WCH CH340/CH341".into(),
+            t!("Driver de WCH (CH341SER); funciona en Windows 10/11.", "WCH driver (CH341SER); works on Windows 10/11.").into(),
+        ),
+        (0x1A86, 0x55D3) | (0x1A86, 0x55D4) => {
+            ("WCH CH343/CH9102".into(), t!("Driver de WCH (CH343SER).", "WCH driver (CH343SER).").into())
+        }
+        (0x0403, _) => ("FTDI".into(), t!("Driver incluido en Windows.", "Driver included in Windows.").into()),
+        (0x10C4, 0xEA60) => ("Silicon Labs CP210x".into(), t!("Driver de Silicon Labs.", "Silicon Labs driver.").into()),
+        _ => (format!("USB {vid:04X}:{pid:04X}"), t!("Chip USB-serie no reconocido.", "Unrecognized USB-serial chip.").into()),
     }
 }
 
@@ -103,11 +119,17 @@ pub fn list_ports_detailed() -> Vec<PortInfo> {
                 let desc = [u.manufacturer.clone(), u.product.clone()].into_iter().flatten().collect::<Vec<_>>().join(" ");
                 (desc, chip, advice)
             }
-            serialport::SerialPortType::PciPort => ("Puerto serie de la placa base".into(), "RS-232".into(), String::new()),
-            serialport::SerialPortType::BluetoothPort => ("Bluetooth".into(), "Bluetooth".into(), "No es el programador.".into()),
-            serialport::SerialPortType::Unknown => {
-                ("sin datos USB".into(), "no USB".into(), "Probablemente Bluetooth o virtual: no es el programador.".into())
+            serialport::SerialPortType::PciPort => {
+                (t!("Puerto serie de la placa base", "Motherboard serial port").into(), "RS-232".into(), String::new())
             }
+            serialport::SerialPortType::BluetoothPort => {
+                ("Bluetooth".into(), "Bluetooth".into(), t!("No es el programador.", "Not the programmer.").into())
+            }
+            serialport::SerialPortType::Unknown => (
+                t!("sin datos USB", "no USB data").into(),
+                t!("no USB", "not USB").into(),
+                t!("Probablemente Bluetooth o virtual: no es el programador.", "Probably Bluetooth or virtual: not the programmer.").into(),
+            ),
         };
         out.push(PortInfo { name: p.port_name, description, chip, advice });
     }
@@ -148,7 +170,7 @@ pub fn firmware_name(code: u8) -> &'static str {
         2 => "K149-B",
         3 => "K150",
         5 => "K182",
-        _ => "desconocido",
+        _ => t!("desconocido", "unknown"),
     }
 }
 
@@ -185,7 +207,7 @@ impl<L: Link> K150<L> {
         if got == want {
             Ok(())
         } else {
-            Err(format!("{what}: se esperaba '{}' y llegó {}", want as char, show_byte(got)))
+            Err(tf!("{what}: se esperaba '{}' y llegó {}", "{what}: expected '{}' and got {}", want as char, show_byte(got)))
         }
     }
 
@@ -198,22 +220,24 @@ impl<L: Link> K150<L> {
         std::thread::sleep(Duration::from_millis(100));
         // Puede haber basura antes de la 'B'.
         for _ in 0..8 {
-            let b = self
-                .link
-                .read_byte(Duration::from_millis(1500))
-                .map_err(|e| format!("Reinicio: {e}. ¿Está conectada la placa y es el puerto correcto?"))?;
+            let b = self.link.read_byte(Duration::from_millis(1500)).map_err(|e| {
+                tf!(
+                    "Reinicio: {e}. ¿Está conectada la placa y es el puerto correcto?",
+                    "Reset: {e}. Is the board plugged in and is this the right port?"
+                )
+            })?;
             if b == b'B' {
                 self.firmware = self.rd()?;
                 return Ok(self.firmware);
             }
         }
-        Err("Reinicio: no llegó la 'B' de la placa".into())
+        Err(t!("Reinicio: no llegó la 'B' de la placa", "Reset: the board's 'B' never arrived").into())
     }
 
     /// Entra al modo de comandos ('P' → 'P') y envía el número de comando.
     pub fn start(&mut self, command: u8) -> Res<()> {
         self.link.write_all(b"P")?;
-        self.expect(b'P', "Inicio de comando")?;
+        self.expect(b'P', t!("Inicio de comando", "Command start"))?;
         self.link.write_all(&[command])
     }
 
@@ -225,7 +249,7 @@ impl<L: Link> K150<L> {
     /// Sale del modo de comandos (comando 1 → 'Q').
     pub fn end(&mut self) -> Res<()> {
         self.link.write_all(&[cmd::EXIT])?;
-        self.expect(b'Q', "Fin de comandos")
+        self.expect(b'Q', t!("Fin de comandos", "End of commands"))
     }
 
     #[allow(dead_code)]
@@ -240,22 +264,22 @@ impl<L: Link> K150<L> {
         let bytes = init_bytes(chip);
         self.send(cmd::INIT_VARS)?;
         self.link.write_all(&bytes)?;
-        self.expect(b'I', "Configurar chip")
+        self.expect(b'I', t!("Configurar chip", "Configure chip"))
     }
 
     pub fn vpp_on(&mut self) -> Res<()> {
         self.send(cmd::VPP_ON)?;
-        self.expect(b'V', "Encender voltajes")
+        self.expect(b'V', t!("Encender voltajes", "Voltages on"))
     }
 
     pub fn vpp_off(&mut self) -> Res<()> {
         self.send(cmd::VPP_OFF)?;
-        self.expect(b'v', "Apagar voltajes")
+        self.expect(b'v', t!("Apagar voltajes", "Voltages off"))
     }
 
     pub fn vpp_cycle(&mut self) -> Res<()> {
         self.send(cmd::VPP_CYCLE)?;
-        self.expect(b'V', "Reiniciar voltajes")
+        self.expect(b'V', t!("Reiniciar voltajes", "Cycle voltages"))
     }
 
     pub fn erase(&mut self) -> Res<()> {
@@ -266,7 +290,7 @@ impl<L: Link> K150<L> {
         self.timeout = old;
         match r? {
             b'Y' => Ok(()),
-            other => Err(format!("Borrar: respuesta inesperada {}", show_byte(other))),
+            other => Err(tf!("Borrar: respuesta inesperada {}", "Erase: unexpected reply {}", show_byte(other))),
         }
     }
 
@@ -275,7 +299,7 @@ impl<L: Link> K150<L> {
         let count = words.len();
         self.send(cmd::PROGRAM_ROM)?;
         self.link.write_all(&[(count >> 8) as u8, count as u8])?;
-        self.expect(b'Y', "Programar ROM")?;
+        self.expect(b'Y', t!("Programar ROM", "Write ROM"))?;
         let mut data = Vec::with_capacity(count * 2);
         for w in words {
             data.push((w >> 8) as u8);
@@ -285,7 +309,7 @@ impl<L: Link> K150<L> {
         for chunk in data.chunks(32) {
             self.link.write_all(chunk)?;
             sent += chunk.len() / 2;
-            self.expect(b'Y', "Programar ROM (bloque)")?;
+            self.expect(b'Y', t!("Programar ROM (bloque)", "Write ROM (block)"))?;
             progress(sent, count);
         }
         match self.rd()? {
@@ -295,12 +319,15 @@ impl<L: Link> K150<L> {
                 if r.len() == 4 {
                     let addr = ((r[0] as u16) << 8) | r[1] as u16;
                     let got = ((r[2] as u16) << 8) | r[3] as u16;
-                    Err(format!("Programar ROM falló en la dirección {addr:04X} (se leyó {got:04X})"))
+                    Err(tf!(
+                        "Programar ROM falló en la dirección {addr:04X} (se leyó {got:04X})",
+                        "Writing ROM failed at address {addr:04X} (read {got:04X})"
+                    ))
                 } else {
-                    Err("Programar ROM falló".into())
+                    Err(t!("Programar ROM falló", "Writing ROM failed").into())
                 }
             }
-            other => Err(format!("Programar ROM: respuesta inesperada {}", show_byte(other))),
+            other => Err(tf!("Programar ROM: respuesta inesperada {}", "Write ROM: unexpected reply {}", show_byte(other))),
         }
     }
 
@@ -313,14 +340,14 @@ impl<L: Link> K150<L> {
         let count = data.len();
         self.send(cmd::PROGRAM_EEPROM)?;
         self.link.write_all(&[(count >> 8) as u8, count as u8])?;
-        self.expect(b'Y', "Programar EEPROM")?;
+        self.expect(b'Y', t!("Programar EEPROM", "Write EEPROM"))?;
         for (i, pair) in data.chunks(2).enumerate() {
             self.link.write_all(pair)?;
-            self.expect(b'Y', "Programar EEPROM (byte)")?;
+            self.expect(b'Y', t!("Programar EEPROM (byte)", "Write EEPROM (byte)"))?;
             progress((i + 1) * 2, count);
         }
         self.link.write_all(&[0, 0])?;
-        self.expect(b'P', "Programar EEPROM (final)")
+        self.expect(b'P', t!("Programar EEPROM (final)", "Write EEPROM (end)"))
     }
 
     /// Comando 9 (o 17 en 18F): 24 bytes = "00" + 8 de ID + 7 palabras de fusibles.
@@ -331,7 +358,7 @@ impl<L: Link> K150<L> {
         self.link.write_all(&body)?;
         match self.rd()? {
             b'Y' => Ok(()),
-            other => Err(format!("Programar fusibles falló (respuesta {})", show_byte(other))),
+            other => Err(tf!("Programar fusibles falló (respuesta {})", "Writing fuses failed (reply {})", show_byte(other))),
         }
     }
 
@@ -341,9 +368,9 @@ impl<L: Link> K150<L> {
         self.link.write_all(&[(cal >> 8) as u8, cal as u8, (fuse >> 8) as u8, fuse as u8])?;
         match self.rd()? {
             b'Y' => Ok(()),
-            b'C' => Err("No se pudo programar la calibración".into()),
-            b'F' => Err("No se pudo programar el fusible".into()),
-            other => Err(format!("Calibración: respuesta inesperada {}", show_byte(other))),
+            b'C' => Err(t!("No se pudo programar la calibración", "Could not write the calibration").into()),
+            b'F' => Err(t!("No se pudo programar el fusible", "Could not write the fuse").into()),
+            other => Err(tf!("Calibración: respuesta inesperada {}", "Calibration: unexpected reply {}", show_byte(other))),
         }
     }
 
@@ -352,8 +379,8 @@ impl<L: Link> K150<L> {
         self.send(cmd::READ_ROM)?;
         let mut out = Vec::with_capacity(words);
         for i in 0..words {
-            let hi = self.rd().map_err(|e| format!("Leer ROM: {e}"))?;
-            let lo = self.rd().map_err(|e| format!("Leer ROM: {e}"))?;
+            let hi = self.rd().map_err(|e| tf!("Leer ROM: {e}", "Read ROM: {e}"))?;
+            let lo = self.rd().map_err(|e| tf!("Leer ROM: {e}", "Read ROM: {e}"))?;
             out.push(((hi as u16) << 8) | lo as u16);
             if i % 64 == 63 || i + 1 == words {
                 progress(i + 1, words);
@@ -366,7 +393,7 @@ impl<L: Link> K150<L> {
         self.send(cmd::READ_EEPROM)?;
         let mut out = Vec::with_capacity(size);
         for i in 0..size {
-            out.push(self.rd().map_err(|e| format!("Leer EEPROM: {e}"))?);
+            out.push(self.rd().map_err(|e| tf!("Leer EEPROM: {e}", "Read EEPROM: {e}"))?);
             if i % 32 == 31 || i + 1 == size {
                 progress(i + 1, size);
             }
@@ -377,7 +404,7 @@ impl<L: Link> K150<L> {
     /// Comando 13: 'C' + ID del chip (LE) + 8 bytes de ID + 7 fusibles (LE) + calibración (LE).
     pub fn read_config(&mut self) -> Res<ChipConfig> {
         self.send(cmd::READ_CONFIG)?;
-        self.expect(b'C', "Leer configuración")?;
+        self.expect(b'C', t!("Leer configuración", "Read configuration"))?;
         let b = self.rd_n(26)?;
         let le = |i: usize| (b[i] as u16) | ((b[i + 1] as u16) << 8);
         let mut c = ChipConfig { chip_id: le(0), cal: le(24), ..Default::default() };
@@ -399,7 +426,7 @@ impl<L: Link> K150<L> {
                 b'Y' => return Ok(Ok(())),
                 b'N' => return Ok(Err('N')),
                 b'C' => return Ok(Err('C')),
-                other => return Err(format!("Blank ROM: respuesta inesperada {}", show_byte(other))),
+                other => return Err(tf!("Blank ROM: respuesta inesperada {}", "Blank ROM: unexpected reply {}", show_byte(other))),
             }
         }
     }
@@ -409,7 +436,7 @@ impl<L: Link> K150<L> {
         match self.rd()? {
             b'Y' => Ok(true),
             b'N' => Ok(false),
-            other => Err(format!("Blank EEPROM: respuesta inesperada {}", show_byte(other))),
+            other => Err(tf!("Blank EEPROM: respuesta inesperada {}", "Blank EEPROM: unexpected reply {}", show_byte(other))),
         }
     }
 

@@ -44,7 +44,7 @@ impl App {
         let modal = egui::Modal::new(egui::Id::new("fuse_info_modal")).show(ctx, |ui| {
             ui.set_width(width);
             ui.horizontal(|ui| {
-                let title = help.as_ref().map(|h| h.title).unwrap_or("Fusible");
+                let title = help.as_ref().map(|h| h.title).unwrap_or(t!("Fusible", "Fuse"));
                 ui.label(RichText::new(format!("ℹ  {} — {}", list.name, title)).size(19.0).strong().color(blue));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new(RichText::new("✖").size(15.0)).frame(false)).clicked() {
@@ -53,8 +53,9 @@ impl App {
                 });
             });
             ui.label(
-                RichText::new(format!(
+                RichText::new(tf!(
                     "{} · palabra de configuración {} (FUSE{}) en {address} · bit{} {} · {} opciones",
+                    "{} · configuration word {} (FUSE{}) at {address} · bit{} {} · {} options",
                     chip.name,
                     list.fuse + 1,
                     list.fuse + 1,
@@ -78,12 +79,12 @@ impl App {
                                     ui.label(RichText::new(text).size(13.5));
                                     ui.add_space(6.0);
                                 };
-                                section(ui, "Qué afecta", h.what, DARK);
-                                section(ui, "Para qué se usa", h.usage, DARK);
-                                section(ui, "⚠ Cuidado: comportamientos y fallas posibles", h.risks, EDITED);
+                                section(ui, t!("Qué afecta", "What it affects"), h.what, DARK);
+                                section(ui, t!("Para qué se usa", "What it is used for"), h.usage, DARK);
+                                section(ui, t!("⚠ Cuidado: comportamientos y fallas posibles", "⚠ Careful: possible behaviors and failures"), h.risks, EDITED);
                             }
                             None => {
-                                ui.label("No hay una explicación guardada para este fusible. Consulte la hoja de datos del chip (sección «Configuration Word»).");
+                                ui.label(t!("No hay una explicación guardada para este fusible. Consulte la hoja de datos del chip (sección «Configuration Word»).", "There is no stored explanation for this fuse. See the chip datasheet (“Configuration Word” section)."));
                                 ui.add_space(6.0);
                             }
                         }
@@ -93,12 +94,12 @@ impl App {
                                 .corner_radius(4.0)
                                 .inner_margin(egui::Margin::symmetric(8, 6))
                                 .show(ui, |ui| {
-                                    ui.label(RichText::new(format!("✔ Recomendado: {r}")).color(OKGREEN));
+                                    ui.label(RichText::new(tf!("✔ Recomendado: {r}", "✔ Recommended: {r}")).color(OKGREEN));
                                 });
                             ui.add_space(6.0);
                         }
                         if let Some(w) = word {
-                            ui.label(RichText::new(format!("Valor actual de la palabra FUSE{}: {w:04X}", list.fuse + 1)).monospace().color(GRAY));
+                            ui.label(RichText::new(tf!("Valor actual de la palabra FUSE{}: {w:04X}", "Current value of word FUSE{}: {w:04X}", list.fuse + 1)).monospace().color(GRAY));
                         }
                     });
                 });
@@ -107,7 +108,7 @@ impl App {
                 // ---- Derecha: todas las opciones ----
                 ui.vertical(|ui| {
                     ui.set_width(right_w);
-                    ui.label(RichText::new(format!("Opciones ({})", list.options.len())).strong());
+                    ui.label(RichText::new(tf!("Opciones ({})", "Options ({})", list.options.len())).strong());
                     egui::ScrollArea::vertical().id_salt("fuse_info_opts").max_height(body_h - 20.0).show(ui, |ui| {
                         for (oi, o) in list.options.iter().enumerate() {
                             let is_current = current == Some(oi);
@@ -120,8 +121,8 @@ impl App {
                                     ui.label(RichText::new(format!("{:04X} · bits {:04X}", o.value, o.value & mask)).monospace().size(11.5).color(GRAY));
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                         if is_current {
-                                            ui.label(RichText::new("✔ en uso").color(blue));
-                                        } else if word.is_some() && ui.small_button("Usar esta opción").clicked() {
+                                            ui.label(RichText::new(t!("✔ en uso", "✔ in use")).color(blue));
+                                        } else if word.is_some() && ui.small_button(t!("Usar esta opción", "Use this option")).clicked() {
                                             choose = Some(oi);
                                         }
                                     });
@@ -140,9 +141,9 @@ impl App {
             });
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label(RichText::new("«Usar esta opción» cambia la memoria de la app; se graba con Programar.").size(12.0).color(GRAY));
+                ui.label(RichText::new(t!("«Usar esta opción» cambia la memoria de la app; se graba con Programar.", "“Use this option” changes the app's memory; write it with Program.")).size(12.0).color(GRAY));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Cerrar").clicked() {
+                    if ui.button(t!("Cerrar", "Close")).clicked() {
                         close = true;
                     }
                 });
@@ -153,7 +154,7 @@ impl App {
                 *w = list.apply(*w, oi);
             }
             self.sync_fuse_text();
-            self.push_log(format!("Fusible {}: {}", list.name, list.options[oi].name), EDITED);
+            self.push_log(tf!("Fusible {}: {}", "Fuse {}: {}", list.name, list.options[oi].name), EDITED);
         }
         if close || modal.should_close() {
             self.fuse_info = None;

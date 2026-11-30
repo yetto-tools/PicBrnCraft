@@ -20,157 +20,208 @@ pub fn for_list(name: &str) -> Option<FuseHelp> {
     // El orden importa: los nombres más específicos primero.
     let help = if has(&["CPD", "PROTECT EEP", "EEPROM PROTECT", "PROTECCIÓN EEPROM", "EEPROM TABLE"]) {
         h(
-            "Protección de la EEPROM de datos",
-            "Impide leer la EEPROM de datos desde un programador.",
-            "Proteger datos guardados (claves, calibraciones, contadores).",
-            "Con la protección activa, «Leer» devuelve la EEPROM vacía o en ceros. Para quitarla hay que borrar el chip completo.",
+            t!("Protección de la EEPROM de datos", "Data EEPROM protection"),
+            t!("Impide leer la EEPROM de datos desde un programador.", "Prevents a programmer from reading the data EEPROM."),
+            t!("Proteger datos guardados (claves, calibraciones, contadores).", "Protect stored data (keys, calibrations, counters)."),
+            t!(
+                "Con la protección activa, «Leer» devuelve la EEPROM vacía o en ceros. Para quitarla hay que borrar el chip completo.",
+                "With protection on, “Read” returns an empty or all-zero EEPROM. Removing it requires erasing the whole chip."
+            ),
         )
     } else if has(&["CODE PROTECT", "PROTECCIÓN CÓDIGO", "ROM PROTECT", "CP"]) && !has(&["CPUDIV", "CCP"]) {
         h(
-            "Protección de código",
-            "Impide leer la memoria de programa desde un programador.",
-            "Evitar que otros copien su programa una vez terminado el producto.",
-            "Activa: «Leer» y «Verificar» ya no ven el programa real (salen ceros) y la verificación fallará. Solo se quita borrando el chip; en chips OTP (no Flash) es permanente. Actívela solo al final.",
+            t!("Protección de código", "Code protection"),
+            t!("Impide leer la memoria de programa desde un programador.", "Prevents a programmer from reading program memory."),
+            t!("Evitar que otros copien su programa una vez terminado el producto.", "Keep others from copying your program once the product is finished."),
+            t!("Activa: «Leer» y «Verificar» ya no ven el programa real (salen ceros) y la verificación fallará. Solo se quita borrando el chip; en chips OTP (no Flash) es permanente. Actívela solo al final.", "On: “Read” and “Verify” no longer see the real program (zeros come out) and verification fails. Only erasing the chip removes it; on OTP (non-Flash) chips it is permanent. Turn it on only at the very end."),
         )
     } else if has(&["WDT", "WATCHDOG"]) && !has(&["POSTSCALE", "PS"]) {
         h(
-            "Watchdog (perro guardián)",
-            "Temporizador que reinicia el PIC si el programa no lo «alimenta» a tiempo.",
-            "Recuperarse solo de bloqueos o ruido eléctrico en equipos que no deben quedarse colgados.",
-            "Activo: el programa debe ejecutar CLRWDT periódicamente; si no, el PIC se reinicia solo cada pocos ms o segundos (parece que «se resetea sin razón»).",
+            t!("Watchdog (perro guardián)", "Watchdog timer"),
+            t!("Temporizador que reinicia el PIC si el programa no lo «alimenta» a tiempo.", "A timer that resets the PIC if the program does not “feed” it in time."),
+            t!("Recuperarse solo de bloqueos o ruido eléctrico en equipos que no deben quedarse colgados.", "Self-recovery from lockups or electrical noise in devices that must not hang."),
+            t!("Activo: el programa debe ejecutar CLRWDT periódicamente; si no, el PIC se reinicia solo cada pocos ms o segundos (parece que «se resetea sin razón»).", "On: the program must execute CLRWDT periodically; otherwise the PIC resets every few ms or seconds (it seems to “reset for no reason”)."),
         )
     } else if has(&["POSTSCALE"]) {
         h(
-            "Divisor del watchdog",
-            "Cuánto tarda el watchdog en reiniciar el PIC.",
-            "Ajustar el tiempo máximo entre CLRWDT.",
-            "Un valor muy corto reinicia el PIC si alguna rutina tarda más de lo previsto.",
+            t!("Divisor del watchdog", "Watchdog postscaler"),
+            t!("Cuánto tarda el watchdog en reiniciar el PIC.", "How long the watchdog takes to reset the PIC."),
+            t!("Ajustar el tiempo máximo entre CLRWDT.", "Set the maximum time between CLRWDT instructions."),
+            t!(
+                "Un valor muy corto reinicia el PIC si alguna rutina tarda más de lo previsto.",
+                "A very short value resets the PIC if a routine takes longer than expected."
+            ),
         )
     } else if has(&["PWRT", "POWERUP", "POWER-UP", "POWER UP"]) {
         h(
-            "Temporizador de encendido (PWRT)",
-            "Espera unos 64–72 ms al encender antes de arrancar el programa.",
-            "Dar tiempo a que la alimentación y el oscilador se estabilicen.",
-            "Desactivado con fuentes lentas: arranques erráticos o el PIC no inicia bien. Activarlo casi nunca causa problemas.",
+            t!("Temporizador de encendido (PWRT)", "Power-up timer (PWRT)"),
+            t!(
+                "Espera unos 64–72 ms al encender antes de arrancar el programa.",
+                "Waits about 64–72 ms after power-up before starting the program."
+            ),
+            t!("Dar tiempo a que la alimentación y el oscilador se estabilicen.", "Give the supply and the oscillator time to settle."),
+            t!(
+                "Desactivado con fuentes lentas: arranques erráticos o el PIC no inicia bien. Activarlo casi nunca causa problemas.",
+                "Off with slow supplies: erratic start-up or the PIC does not start properly. Turning it on almost never causes trouble."
+            ),
         )
     } else if has(&["MCLR"]) {
         h(
-            "Pin MCLR (reset externo)",
-            "Decide si el pin MCLR/VPP funciona como reset o como entrada normal.",
-            "Desactivarlo libera ese pin como entrada (RE3, RA5, GP3...) cuando faltan pines.",
-            "Desactivado y con oscilador interno, el programa arranca apenas recibe VDD; algunos programadores ya no logran entrar a modo programación (en el K150 hace falta VPP antes que VCC: secuencia Vpp1Vcc). Ese pin queda solo como entrada, nunca como salida.",
+            t!("Pin MCLR (reset externo)", "MCLR pin (external reset)"),
+            t!("Decide si el pin MCLR/VPP funciona como reset o como entrada normal.", "Decides whether the MCLR/VPP pin works as reset or as a normal input."),
+            t!("Desactivarlo libera ese pin como entrada (RE3, RA5, GP3...) cuando faltan pines.", "Turning it off frees that pin as an input (RE3, RA5, GP3...) when you run out of pins."),
+            t!("Desactivado y con oscilador interno, el programa arranca apenas recibe VDD; algunos programadores ya no logran entrar a modo programación (en el K150 hace falta VPP antes que VCC: secuencia Vpp1Vcc). Ese pin queda solo como entrada, nunca como salida.", "Off with the internal oscillator, the program starts as soon as VDD arrives; some programmers can no longer enter programming mode (on the K150 VPP must come before VCC: Vpp1Vcc sequence). That pin is input only, never output."),
         )
     } else if has(&["BOD", "BOR", "BROWN"]) {
         h(
-            "Brown-out (caída de tensión)",
-            "Reinicia el PIC si la alimentación baja de cierto voltaje.",
-            "Evitar que el PIC funcione mal con baterías bajas o fuentes inestables.",
-            "Desactivado: con alimentación baja el PIC puede ejecutar instrucciones mal o corromper la EEPROM. Activado con un umbral alto: puede quedarse reiniciando si la fuente es justa.",
+            t!("Brown-out (caída de tensión)", "Brown-out (supply drop)"),
+            t!("Reinicia el PIC si la alimentación baja de cierto voltaje.", "Resets the PIC if the supply drops below a certain voltage."),
+            t!("Evitar que el PIC funcione mal con baterías bajas o fuentes inestables.", "Keep the PIC from misbehaving with low batteries or unstable supplies."),
+            t!("Desactivado: con alimentación baja el PIC puede ejecutar instrucciones mal o corromper la EEPROM. Activado con un umbral alto: puede quedarse reiniciando si la fuente es justa.", "Off: with a low supply the PIC may execute instructions wrongly or corrupt the EEPROM. On with a high threshold: it may keep resetting if the supply is marginal."),
         )
     } else if has(&["LVP", "LOW VOLTAGE"]) {
         h(
-            "Programación a bajo voltaje (LVP)",
-            "Permite programar el PIC sin 13 V, usando el pin PGM.",
-            "Programadores de bajo voltaje. El K150 usa alto voltaje (VPP), así que no lo necesita.",
-            "Activado: el pin PGM (RB3 o RB4) queda reservado; si el circuito lo pone en alto, el PIC entra en modo programación y «deja de funcionar». Recomendado: desactivado.",
+            t!("Programación a bajo voltaje (LVP)", "Low-voltage programming (LVP)"),
+            t!("Permite programar el PIC sin 13 V, usando el pin PGM.", "Allows programming the PIC without 13 V, using the PGM pin."),
+            t!("Programadores de bajo voltaje. El K150 usa alto voltaje (VPP), así que no lo necesita.", "Low-voltage programmers. The K150 uses high voltage (VPP), so it does not need it."),
+            t!("Activado: el pin PGM (RB3 o RB4) queda reservado; si el circuito lo pone en alto, el PIC entra en modo programación y «deja de funcionar». Recomendado: desactivado.", "On: the PGM pin (RB3 or RB4) is reserved; if the circuit drives it high, the PIC enters programming mode and “stops working”. Recommended: off."),
         )
     } else if has(&["DEBUG"]) {
         h(
-            "Modo depuración (ICD)",
-            "Reserva los pines RB6/RB7 para un depurador en circuito.",
-            "Solo cuando se depura con ICD/PICkit.",
-            "Activado sin depurador: el programa puede no correr o comportarse raro, y RB6/RB7 no se pueden usar. Para el producto final: desactivado.",
+            t!("Modo depuración (ICD)", "Debug mode (ICD)"),
+            t!("Reserva los pines RB6/RB7 para un depurador en circuito.", "Reserves pins RB6/RB7 for an in-circuit debugger."),
+            t!("Solo cuando se depura con ICD/PICkit.", "Only when debugging with ICD/PICkit."),
+            t!("Activado sin depurador: el programa puede no correr o comportarse raro, y RB6/RB7 no se pueden usar. Para el producto final: desactivado.", "On without a debugger: the program may not run or may behave oddly, and RB6/RB7 cannot be used. For the final product: off."),
         )
     } else if has(&["IESO", "INEX", "INT/EXT", "SWITCH OVER"]) {
         h(
-            "Arranque en dos velocidades (IESO)",
-            "Arranca con el oscilador interno mientras el cristal se estabiliza.",
-            "Arrancar más rápido con cristal externo.",
-            "Rara vez da problemas; desactívelo si necesita un tiempo de arranque exacto.",
+            t!("Arranque en dos velocidades (IESO)", "Two-speed start-up (IESO)"),
+            t!(
+                "Arranca con el oscilador interno mientras el cristal se estabiliza.",
+                "Starts on the internal oscillator while the crystal settles."
+            ),
+            t!("Arrancar más rápido con cristal externo.", "Faster start-up with an external crystal."),
+            t!(
+                "Rara vez da problemas; desactívelo si necesita un tiempo de arranque exacto.",
+                "Rarely causes trouble; turn it off if you need an exact start-up time."
+            ),
         )
     } else if has(&["FCMEN", "FAIL", "CLOCK MON"]) {
         h(
-            "Monitor de falla de reloj (FCMEN)",
-            "Si el oscilador externo falla, pasa al oscilador interno.",
-            "Equipos que deben seguir funcionando aunque falle el cristal.",
-            "Activo: con el cristal dañado el PIC sigue a otra velocidad (los tiempos y la comunicación serie cambian) en vez de detenerse.",
+            t!("Monitor de falla de reloj (FCMEN)", "Fail-safe clock monitor (FCMEN)"),
+            t!("Si el oscilador externo falla, pasa al oscilador interno.", "If the external oscillator fails, switches to the internal one."),
+            t!("Equipos que deben seguir funcionando aunque falle el cristal.", "Devices that must keep running even if the crystal fails."),
+            t!("Activo: con el cristal dañado el PIC sigue a otra velocidad (los tiempos y la comunicación serie cambian) en vez de detenerse.", "On: with a damaged crystal the PIC keeps going at another speed (timing and serial communication change) instead of stopping."),
         )
     } else if has(&["BANDGAP"]) {
         h(
-            "Calibración bandgap",
-            "Ajuste de fábrica del detector de tensión de referencia.",
-            "Se conserva del chip original; no es una opción de diseño.",
-            "Cambiarla altera el brown-out y la referencia interna. Copie siempre el valor que traía el chip.",
+            t!("Calibración bandgap", "Bandgap calibration"),
+            t!("Ajuste de fábrica del detector de tensión de referencia.", "Factory trim of the reference voltage detector."),
+            t!(
+                "Se conserva del chip original; no es una opción de diseño.",
+                "It is kept from the original chip; it is not a design option."
+            ),
+            t!(
+                "Cambiarla altera el brown-out y la referencia interna. Copie siempre el valor que traía el chip.",
+                "Changing it alters the brown-out and the internal reference. Always copy the value the chip came with."
+            ),
         )
     } else if has(&["WRT", "WRITE PROTECT", "TABLE WRITE"]) {
         h(
-            "Protección de escritura de la memoria",
-            "Impide que el propio programa escriba en ciertas zonas de su memoria.",
-            "Proteger un bootloader o tablas fijas.",
-            "Activa: el programa no podrá guardar datos en esa zona (las escrituras se ignoran).",
+            t!("Protección de escritura de la memoria", "Memory write protection"),
+            t!(
+                "Impide que el propio programa escriba en ciertas zonas de su memoria.",
+                "Prevents the program itself from writing to certain areas of its memory."
+            ),
+            t!("Proteger un bootloader o tablas fijas.", "Protect a bootloader or fixed tables."),
+            t!(
+                "Activa: el programa no podrá guardar datos en esa zona (las escrituras se ignoran).",
+                "On: the program cannot store data in that area (writes are ignored)."
+            ),
         )
     } else if has(&["PLL", "CPUDIV", "PPLDIV"]) {
         h(
-            "Reloj y PLL",
-            "Multiplica o divide la frecuencia del oscilador para la CPU o el USB.",
-            "Llegar a 48 MHz para USB o elegir la velocidad de la CPU.",
-            "Un valor equivocado cambia la velocidad del programa: retardos, PWM y comunicación serie quedan mal, o el USB no enumera.",
+            t!("Reloj y PLL", "Clock and PLL"),
+            t!(
+                "Multiplica o divide la frecuencia del oscilador para la CPU o el USB.",
+                "Multiplies or divides the oscillator frequency for the CPU or USB."
+            ),
+            t!("Llegar a 48 MHz para USB o elegir la velocidad de la CPU.", "Reach 48 MHz for USB or choose the CPU speed."),
+            t!(
+                "Un valor equivocado cambia la velocidad del programa: retardos, PWM y comunicación serie quedan mal, o el USB no enumera.",
+                "A wrong value changes the program speed: delays, PWM and serial communication come out wrong, or USB does not enumerate."
+            ),
         )
     } else if has(&["OSC", "OSCILADOR", "OSCILLATOR", "FOSC"]) {
         h(
-            "Oscilador",
-            "Qué reloj usa el PIC y cómo se conectan los pines OSC1/OSC2.",
-            "Cristal (XT, HS, LP), oscilador interno (INTRC/INTOSC), red RC o reloj externo (EC).",
-            "Si no coincide con el circuito, el PIC no arranca o va a otra velocidad. Con cristal (HS/XT/LP) hace falta el cristal y sus condensadores; con interno, OSC1/OSC2 quedan libres.",
+            t!("Oscilador", "Oscillator"),
+            t!("Qué reloj usa el PIC y cómo se conectan los pines OSC1/OSC2.", "Which clock the PIC uses and how pins OSC1/OSC2 are wired."),
+            t!("Cristal (XT, HS, LP), oscilador interno (INTRC/INTOSC), red RC o reloj externo (EC).", "Crystal (XT, HS, LP), internal oscillator (INTRC/INTOSC), RC network or external clock (EC)."),
+            t!("Si no coincide con el circuito, el PIC no arranca o va a otra velocidad. Con cristal (HS/XT/LP) hace falta el cristal y sus condensadores; con interno, OSC1/OSC2 quedan libres.", "If it does not match the circuit, the PIC does not start or runs at another speed. Crystal modes (HS/XT/LP) need the crystal and its capacitors; with the internal one, OSC1/OSC2 are free."),
         )
     } else if has(&["VREGEN"]) {
         h(
-            "Regulador USB",
-            "Activa el regulador interno de 3,3 V para el USB.",
-            "Chips con USB alimentados a 5 V.",
-            "Desactivado: el USB no funciona salvo que tenga 3,3 V externos en VUSB.",
+            t!("Regulador USB", "USB regulator"),
+            t!("Activa el regulador interno de 3,3 V para el USB.", "Enables the internal 3.3 V regulator for USB."),
+            t!("Chips con USB alimentados a 5 V.", "USB chips powered at 5 V."),
+            t!(
+                "Desactivado: el USB no funciona salvo que tenga 3,3 V externos en VUSB.",
+                "Off: USB does not work unless you supply 3.3 V on VUSB."
+            ),
         )
     } else if has(&["XINST"]) {
         h(
-            "Juego de instrucciones extendido",
-            "Activa instrucciones extra de los 18F.",
-            "Solo con compiladores que lo usan.",
-            "Activado con un programa que no lo espera: el código falla de forma rara. Casi siempre: desactivado.",
+            t!("Juego de instrucciones extendido", "Extended instruction set"),
+            t!("Activa instrucciones extra de los 18F.", "Enables extra 18F instructions."),
+            t!("Solo con compiladores que lo usan.", "Only with compilers that use it."),
+            t!(
+                "Activado con un programa que no lo espera: el código falla de forma rara. Casi siempre: desactivado.",
+                "On with a program that does not expect it: the code fails in strange ways. Almost always: off."
+            ),
         )
     } else if has(&["STACK", "STVR"]) {
         h(
-            "Reinicio por desbordamiento de pila",
-            "Reinicia el PIC si la pila se llena o se vacía de más.",
-            "Detectar errores de llamadas anidadas.",
-            "Desactivado: un desborde hace que el programa salte a cualquier lado.",
+            t!("Reinicio por desbordamiento de pila", "Stack overflow reset"),
+            t!("Reinicia el PIC si la pila se llena o se vacía de más.", "Resets the PIC on stack overflow or underflow."),
+            t!("Detectar errores de llamadas anidadas.", "Catch nested-call errors."),
+            t!(
+                "Desactivado: un desborde hace que el programa salte a cualquier lado.",
+                "Off: an overflow makes the program jump anywhere."
+            ),
         )
     } else if has(&["PBADEN"]) {
         h(
-            "Puerto B analógico al inicio",
-            "Si RB0–RB4 arrancan como entradas analógicas o digitales.",
-            "Ahorrar configurar ADCON1 al arrancar.",
-            "Analógico: leer esos pines como digitales devuelve 0 hasta configurarlos.",
+            t!("Puerto B analógico al inicio", "Port B analog at start-up"),
+            t!("Si RB0–RB4 arrancan como entradas analógicas o digitales.", "Whether RB0–RB4 start as analog or digital inputs."),
+            t!("Ahorrar configurar ADCON1 al arrancar.", "Saves configuring ADCON1 at start-up."),
+            t!(
+                "Analógico: leer esos pines como digitales devuelve 0 hasta configurarlos.",
+                "Analog: reading those pins as digital returns 0 until they are configured."
+            ),
         )
     } else if has(&["MX", "MUX"]) {
         h(
-            "Pin del módulo CCP",
-            "En qué pin sale el CCP2/PWM.",
-            "Elegir el pin según el diseño del circuito.",
-            "Equivocado: el PWM o la captura salen por otro pin.",
+            t!("Pin del módulo CCP", "CCP module pin"),
+            t!("En qué pin sale el CCP2/PWM.", "Which pin carries CCP2/PWM."),
+            t!("Elegir el pin según el diseño del circuito.", "Choose the pin to suit the circuit."),
+            t!("Equivocado: el PWM o la captura salen por otro pin.", "Wrong: PWM or capture come out on another pin."),
         )
     } else if has(&["BOOT"]) {
         h(
-            "Zona de arranque (boot)",
-            "Protección de la zona de arranque del programa.",
-            "Proteger un bootloader.",
-            "Protegida: no se puede leer o reescribir esa zona sin borrar el chip.",
+            t!("Zona de arranque (boot)", "Boot block"),
+            t!("Protección de la zona de arranque del programa.", "Protection of the program's boot block."),
+            t!("Proteger un bootloader.", "Protect a bootloader."),
+            t!(
+                "Protegida: no se puede leer o reescribir esa zona sin borrar el chip.",
+                "Protected: that area cannot be read or rewritten without erasing the chip."
+            ),
         )
     } else if has(&["LPT1OSC"]) {
         h(
-            "Oscilador del Timer1",
-            "Consumo del oscilador del Timer1 (32 kHz).",
-            "Bajo consumo en relojes de tiempo real.",
-            "Bajo consumo: más sensible al ruido en el cristal de 32 kHz.",
+            t!("Oscilador del Timer1", "Timer1 oscillator"),
+            t!("Consumo del oscilador del Timer1 (32 kHz).", "Power draw of the Timer1 oscillator (32 kHz)."),
+            t!("Bajo consumo en relojes de tiempo real.", "Low power for real-time clocks."),
+            t!("Bajo consumo: más sensible al ruido en el cristal de 32 kHz.", "Low power: more sensitive to noise on the 32 kHz crystal."),
         )
     } else {
         return None;
@@ -186,33 +237,54 @@ pub fn option_warning(list: &str, option: &str) -> Option<&'static str> {
     // "Desactivado" contiene "activad": primero se descarta lo apagado.
     let on = !off && (o.contains("ENABLED") || o.contains("ACTIVAD") || o.contains("ON"));
     if l.contains("MCLR") && off {
-        return Some("MCLR desactivado: con oscilador interno el chip arranca solo y puede costar volver a programarlo (en el K150 use la secuencia Vpp1Vcc).");
+        return Some(t!("MCLR desactivado: con oscilador interno el chip arranca solo y puede costar volver a programarlo (en el K150 use la secuencia Vpp1Vcc).", "MCLR off: with the internal oscillator the chip starts by itself and may be hard to reprogram (on the K150 use the Vpp1Vcc sequence)."));
     }
     if (l.contains("LVP") || l.contains("LOW VOLTAGE")) && on {
-        return Some("LVP activo: el pin PGM queda reservado; si se pone en alto el PIC entra en modo programación.");
+        return Some(t!(
+            "LVP activo: el pin PGM queda reservado; si se pone en alto el PIC entra en modo programación.",
+            "LVP on: the PGM pin is reserved; if driven high the PIC enters programming mode."
+        ));
     }
     if (l.contains("CODE PROTECT") || l.contains("PROTECCIÓN") || l.contains("PROTECT") || l == "CP" || l == "CPD") && on {
-        return Some("Protección activa: no podrá leer ni verificar el chip; solo se quita borrándolo (en OTP es permanente).");
+        return Some(t!(
+            "Protección activa: no podrá leer ni verificar el chip; solo se quita borrándolo (en OTP es permanente).",
+            "Protection on: you will not be able to read or verify the chip; only erasing removes it (permanent on OTP)."
+        ));
     }
     if (l.contains("WDT") || l.contains("WATCHDOG")) && !l.contains("POSTSCALE") && on {
-        return Some("Watchdog activo: el programa debe usar CLRWDT o el PIC se reiniciará solo.");
+        return Some(t!(
+            "Watchdog activo: el programa debe usar CLRWDT o el PIC se reiniciará solo.",
+            "Watchdog on: the program must use CLRWDT or the PIC will reset by itself."
+        ));
     }
     if l.contains("DEBUG") && on {
-        return Some("DEBUG activo: RB6/RB7 quedan para el depurador; sin ICD el programa puede no correr.");
+        return Some(t!(
+            "DEBUG activo: RB6/RB7 quedan para el depurador; sin ICD el programa puede no correr.",
+            "DEBUG on: RB6/RB7 are taken by the debugger; without ICD the program may not run."
+        ));
     }
     if l.contains("XINST") && on {
-        return Some("Juego extendido activo: la mayoría de los programas compilados no lo esperan.");
+        return Some(t!(
+            "Juego extendido activo: la mayoría de los programas compilados no lo esperan.",
+            "Extended set on: most compiled programs do not expect it."
+        ));
     }
     if l.contains("OSC") || l.contains("FOSC") {
         // EXTCLK contiene "XT": el reloj externo se mira antes que los cristales.
         if o.contains("EXTCLK") || (o.contains("EC") && !o.contains("SEC")) {
-            return Some("Necesita una señal de reloj externa en OSC1/CLKIN.");
+            return Some(t!("Necesita una señal de reloj externa en OSC1/CLKIN.", "Needs an external clock signal on OSC1/CLKIN."));
         }
         if o.contains("HS") || o.starts_with("XT") || o.contains(" XT") || o.starts_with("LP") || o.contains(" LP") {
-            return Some("Necesita un cristal o resonador en OSC1/OSC2; sin él el PIC no arranca.");
+            return Some(t!(
+                "Necesita un cristal o resonador en OSC1/OSC2; sin él el PIC no arranca.",
+                "Needs a crystal or resonator on OSC1/OSC2; without it the PIC does not start."
+            ));
         }
         if o.starts_with("RC") || o.contains("EXTRC") || o.starts_with("ER") {
-            return Some("Necesita una resistencia (y condensador) en OSC1; la frecuencia varía con la temperatura.");
+            return Some(t!(
+                "Necesita una resistencia (y condensador) en OSC1; la frecuencia varía con la temperatura.",
+                "Needs a resistor (and capacitor) on OSC1; the frequency drifts with temperature."
+            ));
         }
     }
     None
@@ -226,43 +298,73 @@ pub fn option_meaning(list: &str, option: &str) -> Option<&'static str> {
         let io = o.contains("IO") && !o.contains("CLKOUT");
         let clk = o.contains("CLK") && !o.starts_with("EXTCLK") && o != "EC";
         if o.contains("PLL") {
-            return Some("Cristal HS con el PLL que multiplica la frecuencia (×4 o la que diga el chip).");
+            return Some(t!(
+                "Cristal HS con el PLL que multiplica la frecuencia (×4 o la que diga el chip).",
+                "HS crystal with the PLL multiplying the frequency (×4 or whatever the chip states)."
+            ));
         }
         if o.contains("INTRC") || o.contains("IRC") || o.contains("INTOSC") || o.contains("INTIO") || o.starts_with("INT") {
             return Some(if io {
-                "Oscilador interno (normalmente 4 MHz); OSC1 y OSC2 quedan libres como pines de E/S."
+                t!(
+                    "Oscilador interno (normalmente 4 MHz); OSC1 y OSC2 quedan libres como pines de E/S.",
+                    "Internal oscillator (usually 4 MHz); OSC1 and OSC2 are free as I/O pins."
+                )
             } else if clk {
-                "Oscilador interno; OSC1 queda como E/S y OSC2 saca la señal CLKOUT (Fosc/4)."
+                t!(
+                    "Oscilador interno; OSC1 queda como E/S y OSC2 saca la señal CLKOUT (Fosc/4).",
+                    "Internal oscillator; OSC1 is I/O and OSC2 outputs CLKOUT (Fosc/4)."
+                )
             } else {
-                "Oscilador interno del PIC: no hace falta cristal."
+                t!("Oscilador interno del PIC: no hace falta cristal.", "The PIC's internal oscillator: no crystal needed.")
             });
         }
         if o.contains("RC") || o.starts_with("ER") {
             return Some(if io {
-                "Red RC externa (resistencia, y condensador si el chip lo pide) en OSC1; OSC2 queda como E/S."
+                t!(
+                    "Red RC externa (resistencia, y condensador si el chip lo pide) en OSC1; OSC2 queda como E/S.",
+                    "External RC network (resistor, plus capacitor if the chip asks) on OSC1; OSC2 is I/O."
+                )
             } else {
-                "Red RC externa en OSC1; OSC2 saca la señal CLKOUT (Fosc/4)."
+                t!(
+                    "Red RC externa en OSC1; OSC2 saca la señal CLKOUT (Fosc/4).",
+                    "External RC network on OSC1; OSC2 outputs CLKOUT (Fosc/4)."
+                )
             });
         }
         if o.contains("EXTCLK") || o.starts_with("EC") {
-            return Some("Reloj externo ya hecho (oscilador, otro micro) en OSC1/CLKIN; OSC2 queda como E/S o CLKOUT según el chip.");
+            return Some(t!(
+                "Reloj externo ya hecho (oscilador, otro micro) en OSC1/CLKIN; OSC2 queda como E/S o CLKOUT según el chip.",
+                "Ready-made external clock (oscillator, another micro) on OSC1/CLKIN; OSC2 is I/O or CLKOUT depending on the chip."
+            ));
         }
         if o.starts_with("HS") {
-            return Some("Cristal o resonador de alta velocidad: más de 4 MHz (hasta 20 MHz en la mayoría).");
+            return Some(t!(
+                "Cristal o resonador de alta velocidad: más de 4 MHz (hasta 20 MHz en la mayoría).",
+                "High-speed crystal or resonator: above 4 MHz (up to 20 MHz on most)."
+            ));
         }
         if o.starts_with("XT") {
-            return Some("Cristal o resonador de 200 kHz a 4 MHz.");
+            return Some(t!("Cristal o resonador de 200 kHz a 4 MHz.", "Crystal or resonator from 200 kHz to 4 MHz."));
         }
         if o.starts_with("LP") {
-            return Some("Cristal de bajo consumo, típicamente 32,768 kHz (relojes).");
+            return Some(t!(
+                "Cristal de bajo consumo, típicamente 32,768 kHz (relojes).",
+                "Low-power crystal, typically 32.768 kHz (clocks)."
+            ));
         }
     }
     if l.contains("BOD") || l.contains("BOR") || l.contains("BROWN") {
         if o.contains("SBODEN") && !o.contains("SBODENOFF") || o.contains("SBOREN") {
-            return Some("El programa decide con el bit SBOREN/SBODEN del registro PCON.");
+            return Some(t!(
+                "El programa decide con el bit SBOREN/SBODEN del registro PCON.",
+                "The program decides with the SBOREN/SBODEN bit of the PCON register."
+            ));
         }
         if o.contains("RUN") || o.contains("MARCHA") {
-            return Some("Activo mientras el PIC funciona; apagado en SLEEP (ahorra energía).");
+            return Some(t!(
+                "Activo mientras el PIC funciona; apagado en SLEEP (ahorra energía).",
+                "On while the PIC runs; off in SLEEP (saves power)."
+            ));
         }
     }
     None
@@ -273,27 +375,42 @@ pub fn recommendation(list: &str) -> Option<&'static str> {
     let l = list.to_uppercase();
     let has = |k: &[&str]| k.iter().any(|k| l.contains(k));
     Some(if has(&["CPD", "PROTECT EEP", "EEPROM PROTECT", "PROTECCIÓN EEPROM"]) {
-        "Desactivada mientras desarrolla; actívela solo en la versión final si quiere ocultar los datos."
+        t!(
+            "Desactivada mientras desarrolla; actívela solo en la versión final si quiere ocultar los datos.",
+            "Off while developing; turn it on only in the final version if you want to hide the data."
+        )
     } else if has(&["CODE PROTECT", "PROTECCIÓN CÓDIGO", "ROM PROTECT"]) {
-        "Desactivada mientras desarrolla (si no, no podrá verificar). Actívela solo al grabar la versión final."
+        t!(
+            "Desactivada mientras desarrolla (si no, no podrá verificar). Actívela solo al grabar la versión final.",
+            "Off while developing (otherwise you cannot verify). Turn it on only when writing the final version."
+        )
     } else if has(&["WDT", "WATCHDOG"]) && !has(&["POSTSCALE"]) {
-        "Desactivado, salvo que su programa use CLRWDT a propósito."
+        t!("Desactivado, salvo que su programa use CLRWDT a propósito.", "Off, unless your program uses CLRWDT on purpose.")
     } else if has(&["PWRT", "POWERUP", "POWER-UP", "POWER UP"]) {
-        "Activado: da un arranque más estable y casi no tiene contras."
+        t!("Activado: da un arranque más estable y casi no tiene contras.", "On: gives a more stable start-up and has almost no downsides.")
     } else if has(&["MCLR"]) {
-        "Activado (pin como reset) salvo que necesite ese pin; con MCLR activado el chip siempre se puede reprogramar."
+        t!(
+            "Activado (pin como reset) salvo que necesite ese pin; con MCLR activado el chip siempre se puede reprogramar.",
+            "On (pin as reset) unless you need that pin; with MCLR on the chip can always be reprogrammed."
+        )
     } else if has(&["BOD", "BOR", "BROWN"]) {
-        "Activado con un umbral acorde a su alimentación (por ejemplo 4 V con 5 V)."
+        t!(
+            "Activado con un umbral acorde a su alimentación (por ejemplo 4 V con 5 V).",
+            "On with a threshold that suits your supply (for example 4 V on 5 V)."
+        )
     } else if has(&["LVP", "LOW VOLTAGE"]) {
-        "Desactivado: el K150 programa con alto voltaje y así el pin PGM queda libre."
+        t!(
+            "Desactivado: el K150 programa con alto voltaje y así el pin PGM queda libre.",
+            "Off: the K150 programs with high voltage, which leaves the PGM pin free."
+        )
     } else if has(&["DEBUG"]) {
-        "Desactivado, salvo que depure con un ICD/PICkit."
+        t!("Desactivado, salvo que depure con un ICD/PICkit.", "Off, unless you debug with an ICD/PICkit.")
     } else if has(&["BANDGAP"]) {
-        "No lo cambie: conserve el valor de fábrica del chip."
+        t!("No lo cambie: conserve el valor de fábrica del chip.", "Do not change it: keep the chip's factory value.")
     } else if has(&["XINST"]) {
-        "Desactivado."
+        t!("Desactivado.", "Off.")
     } else if has(&["OSC", "FOSC", "OSCILADOR", "OSCILLATOR"]) {
-        "Elija según su circuito: interno (INTRC/INTOSC) si no tiene cristal; HS para cristales de más de 4 MHz; XT para 4 MHz o menos."
+        t!("Elija según su circuito: interno (INTRC/INTOSC) si no tiene cristal; HS para cristales de más de 4 MHz; XT para 4 MHz o menos.", "Choose to suit your circuit: internal (INTRC/INTOSC) if there is no crystal; HS for crystals above 4 MHz; XT for 4 MHz or less.")
     } else {
         return None;
     })
@@ -303,9 +420,19 @@ pub fn recommendation(list: &str) -> Option<&'static str> {
 pub fn tooltip(list: &str) -> String {
     match for_list(list) {
         Some(h) => {
-            format!("{}\n\nQué afecta: {}\nPara qué se usa: {}\nCuidado: {}\n\nClic en ℹ para ver más.", h.title, h.what, h.usage, h.risks)
+            tf!(
+                "{}\n\nQué afecta: {}\nPara qué se usa: {}\nCuidado: {}\n\nClic en ℹ para ver más.",
+                "{}\n\nWhat it affects: {}\nWhat it is used for: {}\nCareful: {}\n\nClick ℹ for more.",
+                h.title,
+                h.what,
+                h.usage,
+                h.risks
+            )
         }
-        None => format!("{list}\n\nSin explicación guardada para este fusible: consulte la hoja de datos del chip."),
+        None => tf!(
+            "{list}\n\nSin explicación guardada para este fusible: consulte la hoja de datos del chip.",
+            "{list}\n\nNo stored explanation for this fuse: see the chip datasheet."
+        ),
     }
 }
 

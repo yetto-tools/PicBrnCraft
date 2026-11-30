@@ -2,7 +2,15 @@
 //! firmware epk150.hex (direcciones de palabra entre paréntesis). Se muestran en
 //! Ayuda › "Notas 16F887 y chipdata.cid".
 
-pub const TEXT: &str = r#"Reloj de la placa: cristal de 6 MHz › 1 ciclo de instrucción = 0,667 µs.
+/// Las notas en el idioma actual.
+pub fn text() -> &'static str {
+    match crate::i18n::lang() {
+        crate::i18n::Lang::Es => TEXT,
+        crate::i18n::Lang::En => TEXT_EN,
+    }
+}
+
+const TEXT: &str = r#"Reloj de la placa: cristal de 6 MHz › 1 ciclo de instrucción = 0,667 µs.
 Todo lo de abajo sale del firmware epk150.hex; lo que no se pudo medir está marcado.
 
 1. ¿Qué falla con el 16F887?
@@ -108,4 +116,111 @@ Velocidad al programar
    ≈ 5,3 ms › ≈ 190 palabras/s. Las palabras 3FFF se saltan (≈ 50 µs).
  • 8192 palabras llenas ≈ 44 s; un programa de 1000 palabras ≈ 5 s más el borrado
    (≈ 0,1 s) y la verificación (lectura ≈ 1 s por cada 1000 palabras a 19200).
+"#;
+
+const TEXT_EN: &str = r#"Board clock: 6 MHz crystal › 1 instruction cycle = 0.667 µs.
+Everything below comes from the epk150.hex firmware; what could not be measured is marked.
+
+1. What fails with the 16F887?
+With CoreType=bit14_B and EraseMode=2 the firmware only uses ICSP commands that the
+16F88x does understand: 0x00 Load Configuration, 0x02 Load Data (program), 0x03 Load
+Data (EEPROM), 0x04 Read Data, 0x06 Increment Address, 0x08 Begin Programming
+(internally timed), 0x09 Bulk Erase Program and 0x0B Bulk Erase Data.
+What is really missing:
+ • The second configuration word (0x2008) is never written with bit14_B
+   (fuse routine 0x2FD: writes the 4 IDs and only 0x2007). After erasing it stays
+   3FFF: BOR4V = 4.0 V and no write protection.
+ • Entering programming mode with VccVpp1 raises VDD before VPP (see 4).
+ • The fuses' 'Y' reply guarantees nothing: 0x2FD ends at 0x113 ('Y') without
+   looking at the verification. You have to verify by reading.
+The "incompatible command set" in the readme is that of the routines that do write
+0x2008 (bit14_G): they use 0x18 + 0x17 (End Programming of the 16F87/88);
+the 16F88x ends with 0x0A.
+Reading CONFIG2 does work: command 13 reads 0x2007, 0x2008 and 0x2009 (0x3CA).
+
+2. Commands with EraseMode=2 and CoreType=bit14_B
+Erase (0x4A2): 0x09 › wait 32.8 ms › 0x00 Load Configuration (PC=0x2000)
+› 0x09 (erases program + configuration + ID) › 32.8 ms › 0x0B (EEPROM) › 32.8 ms.
+Program, per word (0x208): if it is 3FFF only increment; otherwise: 0x02 + data,
+0x08, wait ProgramDelay, 0x04 read and compare, 0x06.
+EEPROM, per byte (0x244): 0x03 + data, 0x08, wait ProgramDelay, 0x06 (no read).
+Fuses (0x2FD): 0x00 (PC=0x2000), 4 × (0x02 ID, 0x08, wait, 0x04, 0x06),
+3 × 0x06, then 0x02 CONFIG1, 0x08, wait, 0x04.
+Program read: 0x04 + 0x06 per word.
+
+3. Is 0x2008 written with any combination?
+Yes, but not with bit14_B:
+ • CoreType=bit14_G (16F87/88): always writes 0x2007 and 0x2008 with 0x18 and 0x17,
+   which are not the 16F88x sequence.
+ • CoreType=bit14_C with flag bit 4 of command 3 (0x307): writes 0x2008 with 0x08
+   and then sends 0x0E, which does not exist on the 16F88x. With bit14_C every
+   program word also carries that extra 0x0E. Untested: do not use it with your
+   only chip.
+This app sets bit 4 when the chip has FUSE2 in chipdata.cid (MicroBrn did
+something like that for 16F737/747/767/777; the exact rule is estimated).
+
+4. PowerSequence and the VPP/VCC order
+The firmware supports 5 sequences (table 0x0BA). The outputs are RB5 = VCC,
+RB6 = VPP1, RB7 = VPP2 (routines 0x624/0x626/0x628):
+ Vcc      : VCC only
+ VccVpp1  : VCC, wait, VPP1
+ VccVpp2  : VCC, wait, VPP2
+ Vpp1Vcc  : VPP1, wait, VCC   ← VPP first
+ Vpp2Vcc  : VPP2, wait, VCC
+The wait is ≈ 8.2 ms; with the "Fast" variants (flag bit 3) ≈ 16 µs.
+PGC (RA1) and PGD (RA0) are driven low before power is applied.
+So yes: in the firmware, Vpp1Vcc turns VPP1 on about 8.2 ms before VCC.
+No chip in chipdata.cid uses it, so it has not been tested on the board.
+All 28 and 40-pin chips use VPP1 (MCLR at socket pin 1), so for the 16F887 in the
+socket the right combination would be Vpp1Vcc.
+What cannot be known without measuring: whether the VPP1 circuit delivers 13 V with
+VCC off and how long it takes to rise. Measure it without a chip with
+Programmer › Voltages and timing › Voltage test (it leaves the voltages on for the
+number of seconds you choose).
+
+5. VPP1 and VPP2
+They are two different firmware outputs (RB6 and RB7) that reach different socket
+pins. From their use in chipdata.cid: VPP1 = socket pin 1 (MCLR of 28/40-pin
+chips); VPP2 = MCLR of 8, 14 and 18-pin chips in their position
+(18 pins: pin 2 › socket pin 5; 8/14 pins: pin 13 › pin 16).
+The latter is inferred; confirm it with the schematic or by measuring.
+
+6. ProgramDelay
+Unit ≈ 0.1 ms: each unit is 148 cycles ≈ 98.7 µs (routine 0x634).
+50 › ≈ 4.9 ms after each Begin Programming (program, EEPROM and fuses).
+The 16F88x is internally timed; check TPINT for program memory and for
+configuration/EEPROM in datasheet DS41287 (from memory: ≈ 2.5 ms and ≈ 5 ms).
+If it is 5 ms, 50 is tight; 60 (≈ 5.9 ms) gives margin at the cost of ~1 s per
+1000 words. It can be changed in Voltages and timing without touching the .cid.
+
+7. EraseMode, CoreType, ProgramFlag2 and PanelSizing
+ • EraseMode (table 0x0AC): 0 = remove protection, 16F84 style (0x01, 0x07, 0x08);
+   1 and 3 = 0x00 + 0x09, 66 ms; 2 = the one above; 4 = 18F erase; 5 = 0x00 + 0x1F;
+   6 and 7 = go to the end + 0x09, 66 ms (10F/12F5xx). Always answers 'Y'.
+ • CoreType: picks the program, read, EEPROM, fuse and config routines
+   (13 types; see MECHANICS.md).
+ • ProgramFlag2 and PanelSizing: the firmware receives them but never reads them
+   (registers 0x29 and 0x2A unused). They do nothing in K150 P18A.
+ • Flags: bit0 calibration in ROM, bit1 bandgap, bit3 fast power-up,
+   bit4 write 2nd word (bit14_C). Bit2 is not used.
+
+8. Does Save skip blank areas?
+In this app yes, on purpose: it saves ROM up to the last word with data and EEPROM
+up to the last byte that is not FF; ID and fuses always. Enable
+Options › "Also save blank areas" to save everything.
+(The readme says MicroBrn saves configuration, ID and EEPROM wrongly.)
+
+9. Is there source code or a protocol document?
+None was published. The readme says PROTOCOL.TXT is incorrect and that the P18A
+changes are not published. The only description matching the firmware is this app's
+MECHANICS.md. Note: the readme forbids reverse engineering the P18A firmware; this
+analysis was done only so the board works with new software.
+
+Programming speed
+ • PC ↔ board: 19200 baud, 8N1.
+ • ICSP clock (PGC): 12 cycles per bit ≈ 8 µs › ≈ 125 kHz (≈ 5.3 µs high, 2.7 µs low).
+ • Per word with data: ≈ 0.4 ms of commands + ProgramDelay (4.9 ms with 50)
+   ≈ 5.3 ms › ≈ 190 words/s. 3FFF words are skipped (≈ 50 µs).
+ • 8192 full words ≈ 44 s; a 1000-word program ≈ 5 s plus erase (≈ 0.1 s) and
+   verification (reading ≈ 1 s per 1000 words at 19200).
 "#;

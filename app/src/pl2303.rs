@@ -46,8 +46,8 @@ impl UsbAdapter {
     /// Revisión según bcdDevice (como el driver de Linux: 0x300 = HX/HXA, 0x400 = HXD, 0x500 = TA...).
     pub fn revision(&self) -> &'static str {
         match self.bcd_device {
-            0x0100..=0x02FF => "H (muy antiguo)",
-            0x0300 => "HX / HXA / XA o clon",
+            0x0100..=0x02FF => t!("H (muy antiguo)", "H (very old)"),
+            0x0300 => t!("HX / HXA / XA o clon", "HX / HXA / XA or clone"),
             0x0400 => "HXD / EA / RA / SA",
             0x0500 => "TA",
             0x0605 => "TB",
@@ -115,7 +115,7 @@ fn vendor_read(iface: &nusb::Interface, value: u16) -> Res<u8> {
             &mut b,
             TIMEOUT,
         )
-        .map_err(|e| format!("PL2303: lectura de fabricante {value:04X} falló: {e}"))?;
+        .map_err(|e| tf!("PL2303: lectura de fabricante {value:04X} falló: {e}", "PL2303: vendor read {value:04X} failed: {e}"))?;
     Ok(b[0])
 }
 
@@ -127,30 +127,38 @@ fn vendor_write(iface: &nusb::Interface, value: u16, index: u16) -> Res<()> {
             TIMEOUT,
         )
         .map(|_| ())
-        .map_err(|e| format!("PL2303: escritura de fabricante {value:04X} falló: {e}"))
+        .map_err(|e| tf!("PL2303: escritura de fabricante {value:04X} falló: {e}", "PL2303: vendor write {value:04X} failed: {e}"))
 }
 
 impl Pl2303Link {
     pub fn open(baud: u32) -> Res<Pl2303Link> {
         let info = nusb::list_devices()
-            .map_err(|e| format!("No se pudo listar USB: {e}"))?
+            .map_err(|e| tf!("No se pudo listar USB: {e}", "Could not list USB devices: {e}"))?
             .find(|d| d.vendor_id() == VID && PIDS.contains(&d.product_id()))
-            .ok_or(
+            .ok_or(t!(
                 "No se encontró ningún PL2303 con WinUSB. Conecte la placa y cambie su driver a WinUSB \
                  (Puerto serie › Guía del driver propio).",
-            )?;
+                "No PL2303 with WinUSB found. Plug in the board and switch its driver to WinUSB \
+                 (Serial port › Built-in driver guide)."
+            ))?;
         let legacy = info.device_version() < 0x0300 && info.device_version() != 0;
-        let device =
-            info.open().map_err(|e| format!("No se pudo abrir el PL2303 ({e}). ¿Sigue con el driver de Prolific? Debe usar WinUSB."))?;
+        let device = info.open().map_err(|e| {
+            tf!(
+                "No se pudo abrir el PL2303 ({e}). ¿Sigue con el driver de Prolific? Debe usar WinUSB.",
+                "Could not open the PL2303 ({e}). Is it still on the Prolific driver? It must use WinUSB."
+            )
+        })?;
         let iface = device.claim_interface(0).map_err(|e| {
             let d = driver_of(&info);
             if !d.is_empty() && !d.eq_ignore_ascii_case("winusb") {
-                format!(
+                tf!(
                     "El PL2303 está conectado pero usa el driver \"{d}\" (Prolific). Cámbielo a WinUSB \
-                     siguiendo la Guía del driver propio y vuelva a probar."
+                     siguiendo la Guía del driver propio y vuelva a probar.",
+                    "The PL2303 is connected but uses the \"{d}\" driver (Prolific). Switch it to WinUSB \
+                     following the built-in driver guide and try again."
                 )
             } else {
-                format!("No se pudo usar la interfaz del PL2303: {e}")
+                tf!("No se pudo usar la interfaz del PL2303: {e}", "Could not use the PL2303 interface: {e}")
             }
         })?;
 
@@ -178,7 +186,7 @@ impl Pl2303Link {
                 &[],
                 TIMEOUT,
             )
-            .map_err(|e| format!("PL2303: CLEAR_FEATURE falló: {e}"))?;
+            .map_err(|e| tf!("PL2303: CLEAR_FEATURE falló: {e}", "PL2303: CLEAR_FEATURE failed: {e}"))?;
         // 5) SET_LINE_CODING: velocidad (LE), 1 bit de parada, sin paridad, 8 bits (0x1AB0C).
         let b = baud.to_le_bytes();
         iface
@@ -187,7 +195,7 @@ impl Pl2303Link {
                 &[b[0], b[1], b[2], b[3], 0, 0, 8],
                 TIMEOUT,
             )
-            .map_err(|e| format!("PL2303: no se pudo poner {baud} 8N1: {e}"))?;
+            .map_err(|e| tf!("PL2303: no se pudo poner {baud} 8N1: {e}", "PL2303: could not set {baud} 8N1: {e}"))?;
         if !legacy {
             // 6) Escritura de fabricante 0x0B0B con índice 2 (0x1A27C, solo chips HX).
             vendor_write(&iface, 0x0B0B, 2)?;
@@ -215,13 +223,13 @@ impl Pl2303Link {
                 TIMEOUT,
             )
             .map(|_| ())
-            .map_err(|e| format!("PL2303: no se pudo cambiar DTR: {e}"))
+            .map_err(|e| tf!("PL2303: no se pudo cambiar DTR: {e}", "PL2303: could not change DTR: {e}"))
     }
 
     /// Recoge lo que haya llegado por USB, sin esperar.
     fn pump(&mut self) -> Res<()> {
         while let Some(c) = future::block_on(future::poll_once(self.rx.next_complete())) {
-            let data = c.into_result().map_err(|e| format!("PL2303: error al leer: {e}"))?;
+            let data = c.into_result().map_err(|e| tf!("PL2303: error al leer: {e}", "PL2303: read error: {e}"))?;
             self.buf.extend(data.iter().copied());
             self.rx.submit(RequestBuffer::reuse(data, 64));
         }
@@ -234,7 +242,7 @@ impl Link for Pl2303Link {
         for chunk in data.chunks(64) {
             future::block_on(self.iface.bulk_out(EP_OUT, chunk.to_vec()))
                 .into_result()
-                .map_err(|e| format!("PL2303: error al escribir: {e}"))?;
+                .map_err(|e| tf!("PL2303: error al escribir: {e}", "PL2303: write error: {e}"))?;
         }
         Ok(())
     }
@@ -248,7 +256,7 @@ impl Link for Pl2303Link {
             self.pump()?;
             if self.buf.is_empty() {
                 if Instant::now() >= end {
-                    return Err("El programador no respondió (tiempo agotado)".into());
+                    return Err(t!("El programador no respondió (tiempo agotado)", "The programmer did not answer (timed out)").into());
                 }
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -267,7 +275,15 @@ impl Link for Pl2303Link {
 }
 
 /// Pasos para que Windows use WinUSB en el PL2303, y para volver atrás.
-pub const GUIDE: &str = r#"Driver propio para el PL2303 (modo usuario, sin el driver de Prolific)
+/// La guía del driver propio en el idioma actual.
+pub fn guide() -> &'static str {
+    match crate::i18n::lang() {
+        crate::i18n::Lang::Es => GUIDE,
+        crate::i18n::Lang::En => GUIDE_EN,
+    }
+}
+
+const GUIDE: &str = r#"Driver propio para el PL2303 (modo usuario, sin el driver de Prolific)
 
 Base: el driver que funciona con su placa, ser2pl64.sys 3.3.11.152 (2010), que dejó
 el instalador v1.2.1.0. La app repite las mismas peticiones USB que ese driver:
@@ -306,4 +322,45 @@ Volver al puerto COM (para otros programas):
 Por qué no un driver de kernel propio: Windows de 64 bits solo carga drivers de
 kernel firmados por Microsoft (o con el modo de prueba activado, que debilita la
 seguridad del equipo). El driver en modo usuario evita todo eso.
+"#;
+
+const GUIDE_EN: &str = r#"Built-in driver for the PL2303 (user mode, without Prolific's driver)
+
+Basis: the driver that works with your board, ser2pl64.sys 3.3.11.152 (2010), left
+by the v1.2.1.0 installer. The app repeats the same USB requests as that driver:
+ • on connect: reads the EEPROM (0x0404 / 0x8484 / 0x8383) looking for signature 067B;
+   if absent, writes registers 0, 1, 2 = 01, 00, 44 and reads them back;
+ • on open: CLEAR_FEATURE, SET_LINE_CODING (19200 8N1), write 0x0B0B with
+   index 2, buffer flush 0x0909 and 0x0808;
+ • DTR/RTS with SET_CONTROL_LINE_STATE (0x22) and data over endpoints 0x02 and 0x83.
+
+What it does: the app talks to the PL2303 chip directly over USB. So it does not
+matter whether the chip is HXA/XA or a clone, which is what Prolific's newer drivers
+reject (error 10). Nothing of ours needs signing or installing: it uses WinUSB,
+which already ships with Windows.
+
+Quick way: on the "Driver" card at the top, press "Change..." or "Fix...", choose
+direct USB and install (Windows asks for administrator permission). To go back,
+choose the COM port in the same wizard. If Windows rejects the WinUSB INF (it is
+unsigned), use the manual way:
+
+Switching to WinUSB by hand (once):
+ 1. Plug in the K150. Open Device Manager.
+ 2. Right-click "Prolific USB-to-Serial Comm Port (COMx)" › Update driver.
+ 3. "Browse my computer for drivers" › "Let me pick from a list of drivers...".
+ 4. Clear "Show compatible hardware" and choose "Universal Serial Bus devices"
+    › manufacturer "WinUsb Device" › "WinUsb Device".
+ 5. Accept the warning. The adapter is no longer a COM port.
+ Alternative: the free program Zadig does the same (choose device 067B:2303 and WinUSB).
+
+Using it: in Serial port tick "PL2303 over direct USB" and press "Test connection".
+
+Going back to the COM port (for other programs):
+ Device Manager › right-click the device › Uninstall device › unplug and plug it in
+ again; Windows uses the Prolific driver it already has installed
+ (3.3.11.152 from your v1.2.1.0 installer).
+
+Why not a kernel driver of our own: 64-bit Windows only loads kernel drivers signed
+by Microsoft (or with test mode on, which weakens the computer's security). The
+user-mode driver avoids all of that.
 "#;

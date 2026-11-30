@@ -9,6 +9,9 @@
 // Nunca abre una ventana de comandos, tampoco compilado en debug.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
+
 mod builtin_chips;
 mod chip_editor;
 mod chipdb;
@@ -33,6 +36,8 @@ mod status;
 use std::path::PathBuf;
 
 fn main() {
+    // antes de mostrar o escribir nada
+    i18n::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // en debug, lanzado desde una terminal, los errores y pánicos se siguen viendo en ella
     if cfg!(debug_assertions) {
@@ -51,7 +56,7 @@ fn main() {
     }
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("PicBrnCraft — programador PIC para K150")
+        .with_title(gui::window_title())
         .with_inner_size([1180.0, 760.0])
         .with_min_inner_size([900.0, 600.0])
         .with_icon(egui::IconData { rgba: icon::render(64), width: 64, height: 64 });
@@ -77,7 +82,7 @@ fn main() {
         ..Default::default()
     };
     if let Err(e) = eframe::run_native("PicBrnCraft", options, Box::new(move |cc| Ok(Box::new(gui::App::new(cc, screenshot))))) {
-        eprintln!("No se pudo abrir la ventana: {e}");
+        eprintln!("{}", tf!("No se pudo abrir la ventana: {e}", "Could not open the window: {e}"));
         std::process::exit(1);
     }
 }

@@ -5,14 +5,15 @@
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 /** `res` es `{ name, rom, eeprom, core, chip_id, fuse_blank: [], lists: [{ fuse, name, options: [{ name, value }] }] }`. */
-function fusesHtml(res) {
+function fusesHtml(res, lang = 'es') {
+  const t = (es, en) => (lang === 'en' ? en : es);
   const several = res.fuse_blank.length > 1; // la columna «Palabra» solo hace falta con más de una
   const facts = [
-    ['ROM', `${res.rom} palabras`],
+    ['ROM', `${res.rom} ${t('palabras', 'words')}`],
     ['EEPROM', `${res.eeprom} bytes`],
-    ['Núcleo', res.core],
+    [t('Núcleo', 'Core'), res.core],
     ['ID', res.chip_id],
-    ['En blanco', res.fuse_blank.join(' ')],
+    [t('En blanco', 'Blank'), res.fuse_blank.join(' ')],
   ];
   // un <tbody> por fusible: el nombre ocupa todas las filas de sus opciones
   const groups = res.lists.map((list) => {
@@ -30,7 +31,7 @@ function fusesHtml(res) {
   });
 
   return `<!DOCTYPE html>
-<html lang="es">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
@@ -50,13 +51,13 @@ function fusesHtml(res) {
 </style>
 </head>
 <body>
-<h1>Fusibles del PIC${escape(res.name)}</h1>
+<h1>${t('Fusibles del PIC', 'Fuses of the PIC')}${escape(res.name)}</h1>
 <dl>${facts.map(([term, value]) => `<div><dt>${term}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>
 <table>
-<thead><tr><th>Fusible</th>${several ? '<th>Palabra</th>' : ''}<th>Opción</th><th>Valor</th><th>En blanco</th></tr></thead>
+<thead><tr><th>${t('Fusible', 'Fuse')}</th>${several ? `<th>${t('Palabra', 'Word')}</th>` : ''}<th>${t('Opción', 'Option')}</th><th>${t('Valor', 'Value')}</th><th>${t('En blanco', 'Blank')}</th></tr></thead>
 ${groups.join('\n')}
 </table>
-<p>● Opción que tiene el chip recién borrado. La tabla sale de la lista de chips: no lee el chip.</p>
+<p>● ${t('Opción que tiene el chip recién borrado. La tabla sale de la lista de chips: no lee el chip.', 'Option a freshly erased chip has. The table comes from the chip list: it does not read the chip.')}</p>
 </body>
 </html>`;
 }

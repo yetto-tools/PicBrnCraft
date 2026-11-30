@@ -85,12 +85,12 @@ pub fn options_for(vid: u16, pid: u16) -> Vec<DriverOption> {
     for o in out.iter_mut() {
         if o.service.eq_ignore_ascii_case("winusb") {
             o.winusb = true;
-            o.label = format!("{} — USB directo", o.label);
+            o.label = tf!("{} — USB directo", "{} — direct USB", o.label);
         }
     }
     if !out.iter().any(|o| o.winusb) {
         out.push(DriverOption {
-            label: "WinUSB (USB directo de PicBrnCraft, sin puerto COM)".into(),
+            label: t!("WinUSB (USB directo de PicBrnCraft, sin puerto COM)", "WinUSB (PicBrnCraft direct USB, no COM port)").into(),
             inf: winusb_inf_path(),
             service: "WinUSB".into(),
             winusb: true,
@@ -107,7 +107,7 @@ fn winusb_inf_path() -> PathBuf {
 pub fn write_winusb_inf(vid: u16, pid: u16) -> Result<PathBuf, String> {
     let path = winusb_inf_path();
     if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("No se pudo crear {}: {e}", d.display()))?;
+        std::fs::create_dir_all(d).map_err(|e| tf!("No se pudo crear {}: {e}", "Could not create {}: {e}", d.display()))?;
     }
     let hwid = format!("USB\\VID_{vid:04X}&PID_{pid:04X}");
     let text = format!(
@@ -153,7 +153,8 @@ Desc = "K150 USB-serie (WinUSB, PicBrnCraft)"
 "#
     );
     // CRLF, como espera Windows.
-    std::fs::write(&path, text.replace('\n', "\r\n")).map_err(|e| format!("No se pudo escribir {}: {e}", path.display()))?;
+    std::fs::write(&path, text.replace('\n', "\r\n"))
+        .map_err(|e| tf!("No se pudo escribir {}: {e}", "Could not write {}: {e}", path.display()))?;
     Ok(path)
 }
 
@@ -177,18 +178,26 @@ pub fn install_now(hwid: &str, inf: &Path) -> Result<bool, String> {
         let code = std::io::Error::last_os_error();
         let raw = code.raw_os_error().unwrap_or(0) as u32;
         let hint = match raw {
-            0xE000_022F => " (el INF no tiene firma de catálogo y Windows no lo aceptó; use la guía para elegir WinUSB a mano)",
-            0xE000_0203 | 0xE000_0228 => " (ningún dispositivo conectado coincide; conecte la placa)",
-            5 => " (hacen falta permisos de administrador)",
+            0xE000_022F => t!(
+                " (el INF no tiene firma de catálogo y Windows no lo aceptó; use la guía para elegir WinUSB a mano)",
+                " (the INF has no catalog signature and Windows rejected it; use the guide to pick WinUSB by hand)"
+            ),
+            0xE000_0203 | 0xE000_0228 => {
+                t!(" (ningún dispositivo conectado coincide; conecte la placa)", " (no connected device matches; plug in the board)")
+            }
+            5 => t!(" (hacen falta permisos de administrador)", " (administrator permission is required)"),
             _ => "",
         };
-        Err(format!("Windows no pudo instalar el driver: {code} [0x{raw:08X}]{hint}"))
+        Err(tf!(
+            "Windows no pudo instalar el driver: {code} [0x{raw:08X}]{hint}",
+            "Windows could not install the driver: {code} [0x{raw:08X}]{hint}"
+        ))
     }
 }
 
 #[cfg(not(windows))]
 pub fn install_now(_hwid: &str, _inf: &Path) -> Result<bool, String> {
-    Err("Cambiar el driver solo es posible en Windows".into())
+    Err(t!("Cambiar el driver solo es posible en Windows", "Changing the driver is only possible on Windows").into())
 }
 
 #[cfg(windows)]
@@ -212,9 +221,14 @@ pub fn install_elevated(hwid: &str, inf: &Path) -> Result<String, String> {
 
 fn done_text(reboot: bool) -> String {
     if reboot {
-        "Driver instalado. Windows pide reiniciar el equipo para terminar.".into()
+        t!("Driver instalado. Windows pide reiniciar el equipo para terminar.", "Driver installed. Windows asks for a restart to finish.")
+            .into()
     } else {
-        "Driver instalado. Desconecte y vuelva a conectar la placa si no se actualiza solo.".into()
+        t!(
+            "Driver instalado. Desconecte y vuelva a conectar la placa si no se actualiza solo.",
+            "Driver installed. Unplug and replug the board if it does not update by itself."
+        )
+        .into()
     }
 }
 
@@ -225,7 +239,7 @@ fn run_elevated(hwid: &str, inf: &Path) -> Result<String, String> {
     use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-    let exe = std::env::current_exe().map_err(|e| format!("No se encontró el programa: {e}"))?;
+    let exe = std::env::current_exe().map_err(|e| tf!("No se encontró el programa: {e}", "Program not found: {e}"))?;
     let result = std::env::temp_dir().join(format!("picbrncraft-driver-{}.txt", std::process::id()));
     let _ = std::fs::remove_file(&result);
     let params = format!("cli driver-install --hwid \"{hwid}\" --inf \"{}\" --result \"{}\"", inf.display(), result.display());
@@ -243,9 +257,9 @@ fn run_elevated(hwid: &str, inf: &Path) -> Result<String, String> {
     if ok == 0 {
         let e = std::io::Error::last_os_error();
         return Err(if e.raw_os_error() == Some(1223) {
-            "Cancelado: no se dieron permisos de administrador".into()
+            t!("Cancelado: no se dieron permisos de administrador", "Cancelled: administrator permission was not granted").into()
         } else {
-            format!("No se pudo pedir permisos de administrador: {e}")
+            tf!("No se pudo pedir permisos de administrador: {e}", "Could not request administrator permission: {e}")
         });
     }
     let mut code = 1u32;
@@ -259,13 +273,17 @@ fn run_elevated(hwid: &str, inf: &Path) -> Result<String, String> {
     if code == 0 {
         Ok(if text.is_empty() { done_text(false) } else { text })
     } else {
-        Err(if text.is_empty() { format!("La instalación terminó con el código {code}") } else { text })
+        Err(if text.is_empty() {
+            tf!("La instalación terminó con el código {code}", "The installation ended with code {code}")
+        } else {
+            text
+        })
     }
 }
 
 #[cfg(not(windows))]
 fn run_elevated(_hwid: &str, _inf: &Path) -> Result<String, String> {
-    Err("Cambiar el driver solo es posible en Windows".into())
+    Err(t!("Cambiar el driver solo es posible en Windows", "Changing the driver is only possible on Windows").into())
 }
 
 #[cfg(test)]

@@ -38,12 +38,12 @@ impl Signal {
 
     pub fn meaning(self) -> &'static str {
         match self {
-            Signal::Vpp => "MCLR/VPP, unos 13 V",
-            Signal::Vdd => "alimentación +5 V",
-            Signal::Gnd => "tierra (VSS)",
-            Signal::Pgd => "datos",
-            Signal::Pgc => "reloj",
-            Signal::Nc => "no se conecta",
+            Signal::Vpp => t!("MCLR/VPP, unos 13 V", "MCLR/VPP, about 13 V"),
+            Signal::Vdd => t!("alimentación +5 V", "+5 V supply"),
+            Signal::Gnd => t!("tierra (VSS)", "ground (VSS)"),
+            Signal::Pgd => t!("datos", "data"),
+            Signal::Pgc => t!("reloj", "clock"),
+            Signal::Nc => t!("no se conecta", "not connected"),
         }
     }
 }
@@ -113,23 +113,38 @@ fn with(p: Pins, pgm: Option<u32>, note: Option<&'static str>) -> Pins {
 /// Pines de un PIC por su nombre.
 fn by_name(name: &str) -> Option<Pins> {
     Some(match name {
-        "10F200" | "10F202" | "10F204" | "10F206" | "10F220" | "10F222" => {
-            with(DIP8_10F, None, Some("En SOT-23 de 6 patas los pines cambian: VPP 6, VDD 5, GND 2, PGD 1, PGC 3."))
-        }
+        "10F200" | "10F202" | "10F204" | "10F206" | "10F220" | "10F222" => with(
+            DIP8_10F,
+            None,
+            Some(t!(
+                "En SOT-23 de 6 patas los pines cambian: VPP 6, VDD 5, GND 2, PGD 1, PGC 3.",
+                "In the 6-pin SOT-23 package the pins differ: VPP 6, VDD 5, GND 2, PGD 1, PGC 3."
+            )),
+        ),
         "12C508" | "12C508A" | "12C509" | "12C509A" | "12CE518" | "12CE519" | "12C671" | "12C672" | "12CE673" | "12CE674" | "12F508"
         | "12F509" | "12F629" | "12F635" | "12F675" | "12F683" => DIP8,
         "16C505" | "16F505" | "16F506" | "16F610" | "16F616" | "16F630" | "16F676" | "16F684" | "16F688" => DIP14,
         "16F631" | "16F677" | "16F685" | "16F687" | "16F689" | "16F690" => with(
             DIP20,
             None,
-            Some("Este chip tiene 20 patas: la lista de chips lo marca como de 14. Úselo por ICSP, no en la posición de 14 del zócalo."),
+            Some(t!(
+                "Este chip tiene 20 patas: la lista de chips lo marca como de 14. Úselo por ICSP, no en la posición de 14 del zócalo.",
+                "This chip has 20 pins: the chip list marks it as 14-pin. Use it over ICSP, not in the 14-pin socket position."
+            )),
         ),
         "16F54" | "16C554" | "16C558" | "16C61" | "16C620" | "16C620A" | "16C621" | "16C621A" | "16C622" | "16C622A" | "16C71"
         | "16C71A" | "16C710" | "16C711" | "16C712" | "16C716" | "16F716" | "16C84" | "16F83" | "16F84" | "16F84A" => DIP18,
         "16F627" | "16F627A" | "16F628" | "16F628A" | "16F648A" => with(DIP18, Some(10), None),
         "16F87" | "16F88" | "16F818" | "16F819" => with(DIP18, Some(9), None),
         "18F1220" | "18F1320" => with(DIP18, Some(11), None),
-        "16F57" => with(DIP28_57, None, Some("El 16F57 no usa los pines habituales de 28 patas: VPP está en la pata 28.")),
+        "16F57" => with(
+            DIP28_57,
+            None,
+            Some(t!(
+                "El 16F57 no usa los pines habituales de 28 patas: VPP está en la pata 28.",
+                "The 16F57 does not use the usual 28-pin layout: VPP is on pin 28."
+            )),
+        ),
         "16C773" => DIP28_A,
         "16C62" | "16C62A" | "16C62B" | "16C63" | "16C63A" | "16C66" | "16C72" | "16C72A" | "16C73" | "16C73A" | "16C73B" | "16C76"
         | "16C745" | "16F72" | "16F73" | "16F76" | "16F737" | "16F767" | "16F913" | "16F916" => DIP28,
@@ -142,7 +157,14 @@ fn by_name(name: &str) -> Option<Pins> {
         "16F871" | "16F874" | "16F874A" | "16F877" | "16F877A" | "16F884" | "16F887" => with(DIP40, Some(36), None),
         "18F442" | "18F448" | "18F452" | "18F458" | "18F4220" | "18F4320" | "18F4331" | "18F4410" | "18F4420" | "18F4431" | "18F4450"
         | "18F4455" | "18F4480" | "18F4510" | "18F4520" | "18F4550" | "18F4580" => with(DIP40, Some(38), None),
-        "18F4221" | "18F4321" => with(DIP40, Some(38), Some("Este chip tiene 40 patas: la lista de chips lo marca como de 28.")),
+        "18F4221" | "18F4321" => with(
+            DIP40,
+            Some(38),
+            Some(t!(
+                "Este chip tiene 40 patas: la lista de chips lo marca como de 28.",
+                "This chip has 40 pins: the chip list marks it as 28-pin."
+            )),
+        ),
         "18F6520" | "18F6525" | "18F6621" => with(TQFP64, Some(43), None),
         "18F8520" | "18F8525" | "18F8621" => with(TQFP80, Some(53), None),
         _ => return None,
@@ -159,10 +181,16 @@ pub fn support(chip: &Chip) -> Support {
     if matches!(name, "16C52" | "16C54" | "16C55" | "16C56" | "16C57" | "16C58")
         || (name.starts_with("16C5") && name.len() == 6 && name.ends_with(['A', 'B', 'C']))
     {
-        return Support::No("Los 16C5x se programan en paralelo: no tienen ICSP.");
+        return Support::No(t!(
+            "Los 16C5x se programan en paralelo: no tienen ICSP.",
+            "16C5x chips are programmed in parallel: they have no ICSP."
+        ));
     }
     if name == "16F59" {
-        return Support::NoPins("Se programa por ICSP, pero la app no tiene confirmados sus pines: búsquelos en su hoja de datos.");
+        return Support::NoPins(t!(
+            "Se programa por ICSP, pero la app no tiene confirmados sus pines: búsquelos en su hoja de datos.",
+            "It is programmed over ICSP, but the app has not confirmed its pins: look them up in the datasheet."
+        ));
     }
     // Chip propio: lo único que se sabe es el encapsulado.
     let guess = match chip.pins() {
@@ -172,9 +200,10 @@ pub fn support(chip: &Chip) -> Support {
         28 => DIP28,
         40 => DIP40,
         _ => {
-            return Support::NoPins(
+            return Support::NoPins(t!(
                 "La app no tiene los pines de este chip: búsquelos en su hoja de datos (MCLR/VPP, VDD, VSS, PGD y PGC).",
-            )
+                "The app does not have the pins of this chip: look them up in the datasheet (MCLR/VPP, VDD, VSS, PGD and PGC)."
+            ))
         }
     };
     Support::Yes(Pins { known: false, ..guess })

@@ -1,7 +1,7 @@
 {
   "name": "picbrncraft",
-  "displayName": "PicBrnCraft — programador PIC (K150)",
-  "description": "Programa microcontroladores PIC (16F887 y todas las familias del K150) desde VS Code usando PicBrnCraft.",
+  "displayName": "%displayName%",
+  "description": "%description%",
   "version": "0.4.1",
   "icon": "icon.png",
   "publisher": "local",
@@ -13,18 +13,18 @@
   "activationEvents": ["onStartupFinished"],
   "contributes": {
     "commands": [
-      { "command": "k150.program", "title": "PicBrnCraft: Programar chip con el HEX" },
-      { "command": "k150.programPyxPic", "title": "PicBrnCraft: Grabar en el PIC (PyxPic)", "icon": "$(zap)" },
-      { "command": "k150.verify", "title": "PicBrnCraft: Verificar chip contra el HEX" },
-      { "command": "k150.read", "title": "PicBrnCraft: Leer chip a un HEX" },
-      { "command": "k150.erase", "title": "PicBrnCraft: Borrar chip" },
-      { "command": "k150.blank", "title": "PicBrnCraft: Comprobar si está en blanco" },
-      { "command": "k150.info", "title": "PicBrnCraft: Leer ID del chip" },
-      { "command": "k150.selectChip", "title": "PicBrnCraft: Elegir chip" },
-      { "command": "k150.selectPort", "title": "PicBrnCraft: Elegir puerto serie" },
-      { "command": "k150.showFuses", "title": "PicBrnCraft: Ver fusibles del chip" },
-      { "command": "k150.openApp", "title": "PicBrnCraft: Abrir la app" },
-      { "command": "k150.voltageTest", "title": "PicBrnCraft: Prueba de voltajes (sin chip)" }
+      { "command": "k150.program", "title": "%command.program%" },
+      { "command": "k150.programPyxPic", "title": "%command.programPyxPic%", "icon": "$(zap)" },
+      { "command": "k150.verify", "title": "%command.verify%" },
+      { "command": "k150.read", "title": "%command.read%" },
+      { "command": "k150.erase", "title": "%command.erase%" },
+      { "command": "k150.blank", "title": "%command.blank%" },
+      { "command": "k150.info", "title": "%command.info%" },
+      { "command": "k150.selectChip", "title": "%command.selectChip%" },
+      { "command": "k150.selectPort", "title": "%command.selectPort%" },
+      { "command": "k150.showFuses", "title": "%command.showFuses%" },
+      { "command": "k150.openApp", "title": "%command.openApp%" },
+      { "command": "k150.voltageTest", "title": "%command.voltageTest%" }
     ],
     "menus": {
       "commandPalette": [
@@ -36,19 +36,19 @@
       ]
     },
     "configuration": {
-      "title": "PicBrnCraft (programador PIC K150)",
+      "title": "%config.title%",
       "properties": {
-        "k150.executablePath": { "type": "string", "default": "", "description": "Ruta de PicBrnCraft.exe. Vacío: el incluido en la extensión." },
-        "k150.chip": { "type": "string", "default": "16F887", "description": "Chip a programar (nombre como en chipdata.cid)." },
-        "k150.port": { "type": "string", "default": "", "description": "Puerto serie (ej. COM3). Vacío: el guardado en la app." },
-        "k150.baud": { "type": "number", "default": 19200, "description": "Velocidad del puerto." },
-        "k150.cidPath": { "type": "string", "default": "", "description": "Otra lista de chips .cid (opcional; por defecto la lista propia de PicBrnCraft)." },
-        "k150.powerSequence": { "type": "string", "default": "", "enum": ["", "Vcc", "VccVpp1", "VccVpp2", "Vpp1Vcc", "Vpp2Vcc", "VccFastVpp1", "VccFastVpp2", "Vpp1FastVcc", "Vpp2FastVcc"], "description": "Cambia PowerSequence del chip (vacío: la de chipdata.cid)." },
-        "k150.programDelay": { "type": "number", "default": 0, "description": "Cambia ProgramDelay (unidades de ~0,1 ms; 0 = la del chip)." },
-        "k150.usbDirect": { "type": "boolean", "default": false, "description": "Usar el PL2303 directo por USB con el driver propio (requiere WinUSB; ver `PicBrnCraft cli driver-guide`)." },
-        "k150.simulate": { "type": "boolean", "default": false, "description": "Usar el programador simulado (sin placa)." },
-        "k150.verifyAfterProgram": { "type": "boolean", "default": true, "description": "Verificar después de programar." },
-        "k150.eraseBeforeProgram": { "type": "boolean", "default": true, "description": "Borrar antes de programar (chips Flash)." }
+        "k150.executablePath": { "type": "string", "default": "", "description": "%config.executablePath%" },
+        "k150.chip": { "type": "string", "default": "16F887", "description": "%config.chip%" },
+        "k150.port": { "type": "string", "default": "", "description": "%config.port%" },
+        "k150.baud": { "type": "number", "default": 19200, "description": "%config.baud%" },
+        "k150.cidPath": { "type": "string", "default": "", "description": "%config.cidPath%" },
+        "k150.powerSequence": { "type": "string", "default": "", "enum": ["", "Vcc", "VccVpp1", "VccVpp2", "Vpp1Vcc", "Vpp2Vcc", "VccFastVpp1", "VccFastVpp2", "Vpp1FastVcc", "Vpp2FastVcc"], "description": "%config.powerSequence%" },
+        "k150.programDelay": { "type": "number", "default": 0, "description": "%config.programDelay%" },
+        "k150.usbDirect": { "type": "boolean", "default": false, "description": "%config.usbDirect%" },
+        "k150.simulate": { "type": "boolean", "default": false, "description": "%config.simulate%" },
+        "k150.verifyAfterProgram": { "type": "boolean", "default": true, "description": "%config.verifyAfterProgram%" },
+        "k150.eraseBeforeProgram": { "type": "boolean", "default": true, "description": "%config.eraseBeforeProgram%" }
       }
     }
   }

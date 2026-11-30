@@ -38,6 +38,10 @@ const tests = [
     const commands = await vscode.commands.getCommands(true);
     for (const { command } of extension.packageJSON.contributes.commands) assert.ok(commands.includes(command), command);
     assert.strictEqual(settings().get('simulate'), true, 'las pruebas nunca tocan la placa');
+    // los menús siguen el idioma de VS Code (package.nls*.json)
+    const expected = vscode.env.language.startsWith('es') ? 'Programar chip con el HEX' : 'Program chip with the HEX';
+    assert.strictEqual(extension.packageJSON.contributes.commands[0].title, `PicBrnCraft: ${expected}`);
+    report(`      idioma de VS Code: ${vscode.env.language}`);
   }],
 
   ['Grabar de PyxPic usa el ejecutable incluido, el PIC del programa y pide confirmación', async () => {

@@ -4,7 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Qué es
 
-**PicBrnCraft** (antes Forja y K150 Studio): programador de microcontroladores PIC para placas K150 y compatibles (protocolo serie P18A). Reemplaza al antiguo `microbrn.exe`. Un solo binario Rust (egui/eframe) con ventana y CLI, más una extensión de VS Code. Código, comentarios y mensajes van en **español**.
+**PicBrnCraft** (antes Forja y K150 Studio): programador de microcontroladores PIC para placas K150 y compatibles (protocolo serie P18A). Reemplaza al antiguo `microbrn.exe`. Un solo binario Rust (egui/eframe) con ventana y CLI, más una extensión de VS Code. Código y comentarios van en **español**; los mensajes a la persona usuaria, en **español (es-GT, el principal) e inglés (en-US)**.
+
+## Idiomas
+
+- Todo texto visible va con `t!("español", "english")` o `tf!` (como `format!`), definidos en `i18n.rs`. Cuidado con la lógica que mira el texto de un error (ping en `gui.rs`, color del informe de firmware): tiene que reconocer los dos idiomas. Los grupos del selector (`favorites::OWN`, «Otros») son claves en español; solo se traduce lo que se muestra.
+- Orden: `PICBRNCRAFT_LANG=es|en` › menú «Idioma · Language» (`%APPDATA%\PicBrnCraft\idioma.txt`) › idioma de Windows (si no es inglés, español). Las pruebas corren en español.
+- Extensión: mensajes con `t()` de `i18n.js`; menús y ajustes en `package.nls.json` (inglés, la base que VS Code usa en inglés y otros idiomas) y `package.nls.es.json`. Le pasa `PICBRNCRAFT_LANG` a la CLI.
 
 ## Comandos
 

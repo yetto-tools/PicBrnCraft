@@ -50,10 +50,14 @@ impl Wizard {
     }
 
     fn titles(&self) -> &'static [&'static str] {
-        match self.kind {
-            Kind::Setup => &["Bienvenida", "Conectar", "Driver", "Probar", "Listo"],
-            Kind::Burn => &["Chip", "Archivo", "Colocar", "Grabar"],
-            Kind::Driver => &["Estado actual", "Elegir", "Aplicar y probar", "Listo"],
+        use crate::i18n::{lang, Lang};
+        match (self.kind, lang()) {
+            (Kind::Setup, Lang::Es) => &["Bienvenida", "Conectar", "Driver", "Probar", "Listo"],
+            (Kind::Setup, Lang::En) => &["Welcome", "Connect", "Driver", "Test", "Done"],
+            (Kind::Burn, Lang::Es) => &["Chip", "Archivo", "Colocar", "Grabar"],
+            (Kind::Burn, Lang::En) => &["Chip", "File", "Insert", "Program"],
+            (Kind::Driver, Lang::Es) => &["Estado actual", "Elegir", "Aplicar y probar", "Listo"],
+            (Kind::Driver, Lang::En) => &["Current state", "Choose", "Apply and test", "Done"],
         }
     }
 }
@@ -93,9 +97,9 @@ impl App {
         }
         let titles = wz.titles();
         let title = match wz.kind {
-            Kind::Setup => "Configurar el K150",
-            Kind::Burn => "Grabar un PIC",
-            Kind::Driver => "Driver y conexión",
+            Kind::Setup => t!("Configurar el K150", "Set up the K150"),
+            Kind::Burn => t!("Grabar un PIC", "Program a PIC"),
+            Kind::Driver => t!("Driver y conexión", "Driver and connection"),
         };
         let busy = self.busy.is_some();
         let mut close = false;
@@ -107,7 +111,7 @@ impl App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add_enabled(!busy, egui::Button::new(RichText::new("✖").size(15.0)).frame(false))
-                        .on_hover_text("Cerrar")
+                        .on_hover_text(t!("Cerrar", "Close"))
                         .clicked()
                     {
                         close = true;
@@ -115,7 +119,7 @@ impl App {
                 });
             });
             ui.add_space(4.0);
-            // Pestañas: las ya visitadas se pueden abrir; en "Driver y conexión", todas.
+            // Pestañas: las ya visitadas se pueden abrir; en t!("Driver y conexión", "Driver and connection"), todas.
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 for (i, t) in titles.iter().enumerate() {
@@ -159,21 +163,22 @@ impl App {
                 ui.separator();
                 ui.horizontal(|ui| {
                     let last = wz.step + 1 == titles.len();
-                    if ui.add_enabled(wz.step > 0 && !busy, egui::Button::new("‹ Atrás")).clicked() {
+                    if ui.add_enabled(wz.step > 0 && !busy, egui::Button::new(t!("‹ Atrás", "‹ Back"))).clicked() {
                         wz.step -= 1;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if !last {
-                            let b = egui::Button::new(RichText::new("Siguiente ›").strong()).fill(STEP_ON.gamma_multiply(0.15));
+                            let b =
+                                egui::Button::new(RichText::new(t!("Siguiente ›", "Next ›")).strong()).fill(STEP_ON.gamma_multiply(0.15));
                             if ui.add_enabled(can_next && !busy, b).clicked() {
                                 wz.step += 1;
                                 wz.max_step = wz.max_step.max(wz.step);
                                 wz.ping_started = false;
                             }
-                        } else if ui.add_enabled(!busy, egui::Button::new(RichText::new("Terminar").strong())).clicked() {
+                        } else if ui.add_enabled(!busy, egui::Button::new(RichText::new(t!("Terminar", "Finish")).strong())).clicked() {
                             close = true;
                         }
-                        if ui.add_enabled(!busy, egui::Button::new("Cerrar")).clicked() {
+                        if ui.add_enabled(!busy, egui::Button::new(t!("Cerrar", "Close"))).clicked() {
                             close = true;
                         }
                     });
@@ -199,31 +204,64 @@ impl App {
     fn setup_step(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, wz: &mut Wizard) -> bool {
         match wz.step {
             0 => {
-                heading(ui, "Bienvenido a PicBrnCraft");
-                hint(ui, "Este asistente deja el programador K150 listo en tres pasos:");
-                ui.label("  1. Conectar la placa por USB.");
-                ui.label("  2. Elegir cómo se comunica la app (driver).");
-                ui.label("  3. Probar que la placa responde (no enciende voltajes ni toca ningún chip).");
+                heading(ui, t!("Bienvenido a PicBrnCraft", "Welcome to PicBrnCraft"));
+                hint(
+                    ui,
+                    t!(
+                        "Este asistente deja el programador K150 listo en tres pasos:",
+                        "This wizard gets the K150 programmer ready in three steps:"
+                    ),
+                );
+                ui.label(t!("  1. Conectar la placa por USB.", "  1. Plug in the board over USB."));
+                ui.label(t!("  2. Elegir cómo se comunica la app (driver).", "  2. Choose how the app talks to it (driver)."));
+                ui.label(t!(
+                    "  3. Probar que la placa responde (no enciende voltajes ni toca ningún chip).",
+                    "  3. Check that the board answers (no voltages, no chip is touched)."
+                ));
                 ui.add_space(8.0);
-                hint(ui, "Lo puede volver a abrir cuando quiera en Ayuda › Asistentes.");
+                hint(
+                    ui,
+                    t!("Lo puede volver a abrir cuando quiera en Ayuda › Asistentes.", "You can reopen it any time from Help › Wizards."),
+                );
                 true
             }
             1 => {
-                heading(ui, "1. Conecte el K150");
-                hint(ui, "Conecte el cable USB del K150 al computador. No hace falta poner ningún chip en el zócalo.");
+                heading(ui, t!("1. Conecte el K150", "1. Plug in the K150"));
+                hint(
+                    ui,
+                    t!(
+                        "Conecte el cable USB del K150 al computador. No hace falta poner ningún chip en el zócalo.",
+                        "Connect the K150's USB cable to the computer. No chip is needed in the socket."
+                    ),
+                );
                 ui.add_space(8.0);
                 let found = self.presence.adapter.is_some() || (self.presence.present && !self.s.simulate);
                 if found {
-                    ok_line(ui, true, &format!("Adaptador detectado: {}", self.presence.label));
+                    ok_line(ui, true, &tf!("Adaptador detectado: {}", "Adapter found: {}", self.presence.label));
                 } else {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label(RichText::new("Buscando el adaptador USB... (se revisa cada 2 segundos)").color(GRAY));
+                        ui.label(
+                            RichText::new(t!(
+                                "Buscando el adaptador USB... (se revisa cada 2 segundos)",
+                                "Looking for the USB adapter... (checked every 2 seconds)"
+                            ))
+                            .color(GRAY),
+                        );
                     });
-                    hint(ui, "Si no aparece: pruebe otro puerto USB y revise que el cable sea de datos.");
+                    hint(
+                        ui,
+                        t!(
+                            "Si no aparece: pruebe otro puerto USB y revise que el cable sea de datos.",
+                            "If it does not show up: try another USB port and check that the cable carries data."
+                        ),
+                    );
                 }
                 ui.add_space(8.0);
-                if ui.small_button("No tengo la placa: practicar con el simulador").clicked() {
+                if ui
+                    .small_button(t!("No tengo la placa: practicar con el simulador", "I have no board: practice with the simulator"))
+                    .clicked()
+                {
                     self.s.simulate = true;
                     self.s.save();
                     wz.step = 3;
@@ -231,34 +269,56 @@ impl App {
                 found
             }
             2 => {
-                heading(ui, "2. Driver y conexión");
+                heading(ui, t!("2. Driver y conexión", "2. Driver and connection"));
                 let svc = self.presence.adapter.as_ref().map(|(_, _, s)| s.clone()).unwrap_or_default();
-                ui.label(format!("Windows usa ahora: {}", if self.presence.driver.is_empty() { "—" } else { &self.presence.driver }));
+                ui.label(tf!(
+                    "Windows usa ahora: {}",
+                    "Windows is using: {}",
+                    if self.presence.driver.is_empty() { "—" } else { &self.presence.driver }
+                ));
                 ui.add_space(6.0);
                 let winusb = svc.eq_ignore_ascii_case("winusb");
                 if winusb {
-                    hint(ui, "El adaptador tiene WinUSB: la app se comunica directo por USB con su driver propio.");
+                    hint(
+                        ui,
+                        t!(
+                            "El adaptador tiene WinUSB: la app se comunica directo por USB con su driver propio.",
+                            "The adapter uses WinUSB: the app talks to it over direct USB with its built-in driver."
+                        ),
+                    );
                     if !self.s.usb_direct || self.s.simulate {
                         self.s.simulate = false;
                         self.s.usb_direct = true;
                         self.s.save();
                     }
-                    ok_line(ui, true, "Conexión: Integrado (USB directo)");
+                    ok_line(ui, true, t!("Conexión: Integrado (USB directo)", "Connection: built-in (direct USB)"));
                 } else {
-                    hint(ui, "El adaptador tiene el driver del fabricante: la app usa su puerto COM (lo recomendado).");
+                    hint(
+                        ui,
+                        t!(
+                            "El adaptador tiene el driver del fabricante: la app usa su puerto COM (lo recomendado).",
+                            "The adapter has the vendor driver: the app uses its COM port (recommended)."
+                        ),
+                    );
                     if self.s.usb_direct || self.s.simulate {
                         self.use_com_port();
                     }
-                    ok_line(ui, true, &format!("Conexión: Windows (puerto COM) en {}", self.s.port));
+                    ok_line(ui, true, &tf!("Conexión: Windows (puerto COM) en {}", "Connection: Windows (COM port) on {}", self.s.port));
                 }
                 ui.add_space(10.0);
-                ui.collapsing("Opciones avanzadas: cambiar el driver de Windows", |ui| {
-                    hint(ui, "Solo si el adaptador da error 10 o quiere usar el modo USB directo.");
+                ui.collapsing(t!("Opciones avanzadas: cambiar el driver de Windows", "Advanced: change the Windows driver"), |ui| {
+                    hint(
+                        ui,
+                        t!(
+                            "Solo si el adaptador da error 10 o quiere usar el modo USB directo.",
+                            "Only if the adapter reports error 10 or you want direct USB mode."
+                        ),
+                    );
                     for (i, o) in self.driver_options.clone().iter().enumerate() {
                         let in_use = o.service.eq_ignore_ascii_case(&svc);
                         ui.horizontal(|ui| {
-                            ui.label(if in_use { format!("{} (en uso)", o.label) } else { o.label.clone() });
-                            if !in_use && ui.small_button("Instalar...").clicked() {
+                            ui.label(if in_use { tf!("{} (en uso)", "{} (in use)", o.label) } else { o.label.clone() });
+                            if !in_use && ui.small_button(t!("Instalar...", "Install...")).clicked() {
                                 self.driver_pick = i;
                                 self.driver_confirm = true;
                             }
@@ -268,8 +328,14 @@ impl App {
                 true
             }
             3 => {
-                heading(ui, "3. Probar la conexión");
-                hint(ui, "La app reinicia la placa y le pregunta su versión. No enciende voltajes.");
+                heading(ui, t!("3. Probar la conexión", "3. Test the connection"));
+                hint(
+                    ui,
+                    t!(
+                        "La app reinicia la placa y le pregunta su versión. No enciende voltajes.",
+                        "The app resets the board and asks for its version. No voltages are applied."
+                    ),
+                );
                 ui.add_space(8.0);
                 if !wz.ping_started && self.busy.is_none() {
                     wz.ping_started = true;
@@ -280,29 +346,45 @@ impl App {
                 if self.busy.is_some() {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Hablando con la placa...");
+                        ui.label(t!("Hablando con la placa...", "Talking to the board..."));
                     });
                 } else if let Some((fw, _)) = &self.board {
-                    ok_line(ui, true, &format!("La placa respondió: firmware {fw}, protocolo P18A"));
+                    ok_line(
+                        ui,
+                        true,
+                        &tf!("La placa respondió: firmware {fw}, protocolo P18A", "The board answered: firmware {fw}, P18A protocol"),
+                    );
                 } else {
-                    ok_line(ui, false, "La placa no respondió");
-                    hint(ui, "Revise el cable y la alimentación, o vuelva al paso 2 y elija la otra conexión.");
+                    ok_line(ui, false, t!("La placa no respondió", "The board did not answer"));
+                    hint(
+                        ui,
+                        t!(
+                            "Revise el cable y la alimentación, o vuelva al paso 2 y elija la otra conexión.",
+                            "Check the cable and power, or go back to step 2 and choose the other connection."
+                        ),
+                    );
                     if let Some((t, _)) = self.log.iter().rev().find(|(_, c)| *c == BAD) {
                         ui.label(RichText::new(t).size(11.5).color(BAD));
                     }
-                    if ui.button("Probar de nuevo").clicked() {
+                    if ui.button(t!("Probar de nuevo", "Test again")).clicked() {
                         wz.ping_started = false;
                     }
                 }
                 ok
             }
             _ => {
-                heading(ui, "¡Listo!");
-                ok_line(ui, true, "El programador está conectado y responde.");
+                heading(ui, t!("¡Listo!", "Done!"));
+                ok_line(ui, true, t!("El programador está conectado y responde.", "The programmer is connected and answering."));
                 ui.add_space(6.0);
-                hint(ui, "El indicador verde de arriba muestra en todo momento que el K150 está listo.");
+                hint(
+                    ui,
+                    t!(
+                        "El indicador verde de arriba muestra en todo momento que el K150 está listo.",
+                        "The green indicator at the top always shows that the K150 is ready."
+                    ),
+                );
                 ui.add_space(10.0);
-                if ui.button(RichText::new("Grabar un PIC ahora ›").strong()).clicked() {
+                if ui.button(RichText::new(t!("Grabar un PIC ahora ›", "Program a PIC now ›")).strong()).clicked() {
                     self.s.wizard_done = true;
                     self.s.save();
                     self.open_wizard(Kind::Burn);
@@ -347,34 +429,34 @@ impl App {
             _ => None,
         };
         let mode_name = |c: usize| match c {
-            COM => "Puerto COM (driver del fabricante)",
-            USB => "USB directo (WinUSB + driver propio de PicBrnCraft)",
-            _ => "Simulador (sin placa)",
+            COM => t!("Puerto COM (driver del fabricante)", "COM port (vendor driver)"),
+            USB => t!("USB directo (WinUSB + driver propio de PicBrnCraft)", "Direct USB (WinUSB + PicBrnCraft built-in driver)"),
+            _ => t!("Simulador (sin placa)", "Simulator (no board)"),
         };
 
         match wz.step {
             0 => {
-                heading(ui, "Estado actual");
+                heading(ui, t!("Estado actual", "Current state"));
                 egui::Grid::new("drv_state").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
-                    ui.label(RichText::new("Adaptador").color(GRAY));
+                    ui.label(RichText::new(t!("Adaptador", "Adapter")).color(GRAY));
                     let adapter = match &self.presence.adapter {
                         Some((v, p, _)) => {
                             let rev = crate::pl2303::list()
                                 .into_iter()
                                 .find(|a| a.vid == *v && a.pid == *p)
-                                .map(|a| format!(" · revisión {}", a.revision()))
+                                .map(|a| tf!(" · revisión {}", " · revision {}", a.revision()))
                                 .unwrap_or_default();
                             let (chip, _) = crate::protocol::usb_chip(*v, *p);
                             format!("{chip} (USB {v:04X}:{p:04X}){rev}")
                         }
-                        None => "no detectado".into(),
+                        None => t!("no detectado", "not found").into(),
                     };
                     ui.label(adapter);
                     ui.end_row();
-                    ui.label(RichText::new("Driver de Windows").color(GRAY));
+                    ui.label(RichText::new(t!("Driver de Windows", "Windows driver")).color(GRAY));
                     ui.label(if self.presence.driver.is_empty() { "—".to_string() } else { self.presence.driver.clone() });
                     ui.end_row();
-                    ui.label(RichText::new("Paquete instalado").color(GRAY));
+                    ui.label(RichText::new(t!("Paquete instalado", "Installed package")).color(GRAY));
                     ui.label(
                         self.driver_in_use()
                             .and_then(|i| self.driver_options.get(i))
@@ -382,94 +464,141 @@ impl App {
                             .unwrap_or_else(|| "—".into()),
                     );
                     ui.end_row();
-                    ui.label(RichText::new("Conexión de la app").color(GRAY));
+                    ui.label(RichText::new(t!("Conexión de la app", "App connection")).color(GRAY));
                     ui.label(if current == COM {
-                        format!("{} en {}", mode_name(COM), self.s.port)
+                        tf!("{} en {}", "{} on {}", mode_name(COM), self.s.port)
                     } else {
                         mode_name(current).to_string()
                     });
                     ui.end_row();
-                    ui.label(RichText::new("Placa").color(GRAY));
+                    ui.label(RichText::new(t!("Placa", "Board")).color(GRAY));
                     ui.label(match &self.board {
-                        Some((fw, at)) => format!("respondió (firmware {fw}) el {}", crate::status::fmt_time(*at)),
-                        None => "sin comprobar".into(),
+                        Some((fw, at)) => {
+                            tf!("respondió (firmware {fw}) el {}", "answered (firmware {fw}) on {}", crate::status::fmt_time(*at))
+                        }
+                        None => t!("sin comprobar", "not checked").into(),
                     });
                     ui.end_row();
                 });
                 ui.add_space(8.0);
                 ok_line(ui, ok, &status);
                 ui.add_space(8.0);
-                hint(ui, "Driver de Windows y conexión de la app deben ir juntos:");
-                ui.label("  • Driver del fabricante (Prolific) › la app usa el puerto COM.");
-                ui.label("  • WinUSB › la app habla directo por USB con su driver propio.");
+                hint(
+                    ui,
+                    t!("Driver de Windows y conexión de la app deben ir juntos:", "The Windows driver and the app connection must match:"),
+                );
+                ui.label(t!(
+                    "  • Driver del fabricante (Prolific) › la app usa el puerto COM.",
+                    "  • Vendor driver (Prolific) › the app uses the COM port."
+                ));
+                ui.label(t!(
+                    "  • WinUSB › la app habla directo por USB con su driver propio.",
+                    "  • WinUSB › the app talks over direct USB with its built-in driver."
+                ));
                 true
             }
             1 => {
-                heading(ui, "¿Cómo quiere conectar el K150?");
+                heading(ui, t!("¿Cómo quiere conectar el K150?", "How do you want to connect the K150?"));
                 let mut c = choice;
                 ui.radio_value(&mut c, COM, RichText::new(mode_name(COM)).strong());
-                hint(ui, "      Lo clásico: también lo ven MicroBrn y otros programas. Necesita el driver Prolific que acepte su chip.");
+                hint(
+                    ui,
+                    t!(
+                        "      Lo clásico: también lo ven MicroBrn y otros programas. Necesita el driver Prolific que acepte su chip.",
+                        "      The classic way: MicroBrn and other programs see it too. Needs a Prolific driver that accepts your chip."
+                    ),
+                );
                 if vendor.is_none() {
-                    ui.label(RichText::new("      No hay un driver del fabricante instalado para este adaptador.").size(11.5).color(BAD));
+                    ui.label(
+                        RichText::new(t!(
+                            "      No hay un driver del fabricante instalado para este adaptador.",
+                            "      No vendor driver is installed for this adapter."
+                        ))
+                        .size(11.5)
+                        .color(BAD),
+                    );
                 }
                 ui.add_space(4.0);
                 ui.radio_value(&mut c, USB, RichText::new(mode_name(USB)).strong());
                 hint(
                     ui,
-                    "      No depende del driver de Prolific (sirve con chips antiguos o clones). El adaptador deja de ser puerto COM.",
+                    t!(
+                        "      No depende del driver de Prolific (sirve con chips antiguos o clones). El adaptador deja de ser puerto COM.",
+                        "      Independent of Prolific's driver (works with old chips or clones). The adapter is no longer a COM port."
+                    ),
                 );
                 ui.add_space(4.0);
                 ui.radio_value(&mut c, SIM, RichText::new(mode_name(SIM)).strong());
-                hint(ui, "      Para practicar sin la placa.");
+                hint(ui, t!("      Para practicar sin la placa.", "      To practice without the board."));
                 if c != choice {
                     wz.choice = Some(c);
                     wz.applied = false;
                     wz.ping_started = false;
                 }
                 ui.add_space(10.0);
-                ui.label(RichText::new("Qué se hará:").strong());
+                ui.label(RichText::new(t!("Qué se hará:", "What will happen:")).strong());
                 let plan = match (c, c == COM && has_winusb || c == USB && !has_winusb) {
-                    (SIM, _) => "Nada en Windows; la app usa el simulador.".to_string(),
-                    (_, true) => format!(
+                    (SIM, _) => {
+                        t!("Nada en Windows; la app usa el simulador.", "Nothing in Windows; the app uses the simulator.").to_string()
+                    }
+                    (_, true) => tf!(
                         "Instalar el driver «{}» (Windows pide permisos de administrador) y luego probar la placa.",
+                        "Install the “{}” driver (Windows asks for administrator permission) and then test the board.",
                         match c {
                             COM => vendor.as_ref().map(|o| o.label.clone()).unwrap_or_else(|| "—".into()),
                             _ => winusb_opt.as_ref().map(|o| o.label.clone()).unwrap_or_else(|| "WinUSB".into()),
                         }
                     ),
-                    (_, false) => {
-                        "Nada en Windows (el driver ya es el correcto); solo cambia la conexión de la app y se prueba la placa.".into()
-                    }
+                    (_, false) => t!(
+                        "Nada en Windows (el driver ya es el correcto); solo cambia la conexión de la app y se prueba la placa.",
+                        "Nothing in Windows (the driver is already right); only the app connection changes and the board is tested."
+                    )
+                    .into(),
                 };
                 ui.label(plan);
                 !(c == COM && vendor.is_none() && has_winusb)
             }
             2 => {
-                heading(ui, "Aplicar y probar");
+                heading(ui, t!("Aplicar y probar", "Apply and test"));
                 // 1) Driver de Windows, si hace falta.
                 if needs_install {
                     let Some(opt) = install_opt else {
-                        ok_line(ui, false, "No hay un paquete de driver para instalar");
+                        ok_line(ui, false, t!("No hay un paquete de driver para instalar", "There is no driver package to install"));
                         return false;
                     };
-                    ui.label(format!("Hace falta cambiar el driver de Windows a: {}", opt.label));
+                    ui.label(tf!("Hace falta cambiar el driver de Windows a: {}", "The Windows driver must be changed to: {}", opt.label));
                     if self.driver_rx.is_some() {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label("Instalando... acepte el aviso de permisos de Windows.");
+                            ui.label(t!(
+                                "Instalando... acepte el aviso de permisos de Windows.",
+                                "Installing... accept the Windows permission prompt."
+                            ));
                         });
                     } else {
                         if let Some(Err(e)) = &self.last_driver_result {
                             ok_line(ui, false, e);
-                            if ui.small_button("Hacerlo a mano (Administrador de dispositivos y guía)").clicked() {
+                            if ui
+                                .small_button(t!(
+                                    "Hacerlo a mano (Administrador de dispositivos y guía)",
+                                    "Do it by hand (Device Manager and guide)"
+                                ))
+                                .clicked()
+                            {
                                 self.show_driver_guide = true;
                                 open_device_manager();
                             }
                         }
                         if let Some(Ok(msg)) = &self.last_driver_result {
                             ok_line(ui, true, msg);
-                            hint(ui, "Esperando a que Windows termine de cambiar el driver (unos segundos)...");
-                        } else if ui.button(RichText::new("Instalar driver ahora").strong()).clicked() {
+                            hint(
+                                ui,
+                                t!(
+                                    "Esperando a que Windows termine de cambiar el driver (unos segundos)...",
+                                    "Waiting for Windows to finish switching the driver (a few seconds)..."
+                                ),
+                            );
+                        } else if ui.button(RichText::new(t!("Instalar driver ahora", "Install driver now")).strong()).clicked() {
                             self.begin_driver_install(ctx, &opt);
                         }
                     }
@@ -495,13 +624,13 @@ impl App {
                     wz.ping_started = false;
                 }
                 if !wz.applied {
-                    ok_line(ui, false, "No aparece el puerto COM del adaptador todavía");
-                    if ui.button("Buscar de nuevo").clicked() {
+                    ok_line(ui, false, t!("No aparece el puerto COM del adaptador todavía", "The adapter's COM port has not shown up yet"));
+                    if ui.button(t!("Buscar de nuevo", "Scan again")).clicked() {
                         wz.applied = false;
                     }
                     return false;
                 }
-                ok_line(ui, true, &format!("Conexión de la app: {}", mode_name(choice)));
+                ok_line(ui, true, &tf!("Conexión de la app: {}", "App connection: {}", mode_name(choice)));
                 // 3) Probar la placa.
                 if !wz.ping_started && self.busy.is_none() {
                     wz.ping_started = true;
@@ -510,32 +639,38 @@ impl App {
                 if self.busy.is_some() {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Probando la placa (sin voltajes)...");
+                        ui.label(t!("Probando la placa (sin voltajes)...", "Testing the board (no voltages)..."));
                     });
                     false
                 } else if let Some((fw, _)) = &self.board {
-                    ok_line(ui, true, &format!("La placa respondió: firmware {fw}"));
+                    ok_line(ui, true, &tf!("La placa respondió: firmware {fw}", "The board answered: firmware {fw}"));
                     true
                 } else {
-                    ok_line(ui, false, "La placa no respondió");
+                    ok_line(ui, false, t!("La placa no respondió", "The board did not answer"));
                     if let Some((t, _)) = self.log.iter().rev().find(|(_, c)| *c == BAD) {
                         ui.label(RichText::new(t).size(11.5).color(BAD));
                     }
-                    if ui.button("Probar de nuevo").clicked() {
+                    if ui.button(t!("Probar de nuevo", "Test again")).clicked() {
                         wz.ping_started = false;
                     }
                     false
                 }
             }
             _ => {
-                heading(ui, "¡Listo!");
+                heading(ui, t!("¡Listo!", "Done!"));
                 let (ok, status) = self.driver_status();
                 ok_line(ui, ok, &status);
                 if let Some((fw, at)) = &self.board {
-                    ok_line(ui, true, &format!("Placa {fw} respondió el {}", crate::status::fmt_time(*at)));
+                    ok_line(ui, true, &tf!("Placa {fw} respondió el {}", "Board {fw} answered on {}", crate::status::fmt_time(*at)));
                 }
                 ui.add_space(6.0);
-                hint(ui, "Puede volver a este asistente con el botón «Cambiar...» de la tarjeta Driver.");
+                hint(
+                    ui,
+                    t!(
+                        "Puede volver a este asistente con el botón «Cambiar...» de la tarjeta Driver.",
+                        "You can return to this wizard with the “Change...” button on the Driver card."
+                    ),
+                );
                 true
             }
         }
@@ -546,10 +681,10 @@ impl App {
     fn burn_step(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, wz: &mut Wizard) -> bool {
         match wz.step {
             0 => {
-                heading(ui, "1. ¿Qué PIC va a grabar?");
+                heading(ui, t!("1. ¿Qué PIC va a grabar?", "1. Which PIC are you programming?"));
                 ui.horizontal(|ui| {
-                    ui.label("Buscar:");
-                    ui.add(egui::TextEdit::singleline(&mut wz.filter).hint_text("ej. 16F887").desired_width(160.0));
+                    ui.label(t!("Buscar:", "Search:"));
+                    ui.add(egui::TextEdit::singleline(&mut wz.filter).hint_text(t!("ej. 16F887", "e.g. 16F887")).desired_width(160.0));
                 });
                 let f = wz.filter.trim().to_ascii_uppercase();
                 let mut pick = None;
@@ -582,37 +717,51 @@ impl App {
                 }
                 let c = self.chip().clone();
                 ui.add_space(6.0);
-                ok_line(ui, true, &format!("Elegido: {}", c.description()));
+                ok_line(ui, true, &tf!("Elegido: {}", "Selected: {}", c.description()));
                 ui.horizontal(|ui| {
-                    hint(ui, "¿No está en la lista?");
-                    if ui.small_button("Añadir un chip propio...").clicked() {
+                    hint(ui, t!("¿No está en la lista?", "Not in the list?"));
+                    if ui.small_button(t!("Añadir un chip propio...", "Add your own chip...")).clicked() {
                         self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
                     }
                 });
                 true
             }
             1 => {
-                heading(ui, "2. Elija el archivo .hex");
-                hint(ui, "Es el programa compilado (MPLAB, XC8, CCS...) que va a quedar dentro del PIC.");
+                heading(ui, t!("2. Elija el archivo .hex", "2. Choose the .hex file"));
+                hint(
+                    ui,
+                    t!(
+                        "Es el programa compilado (MPLAB, XC8, CCS...) que va a quedar dentro del PIC.",
+                        "It is the compiled program (MPLAB, XC8, CCS...) that will live inside the PIC."
+                    ),
+                );
                 ui.add_space(6.0);
-                if ui.button("📂 Elegir archivo HEX...").clicked() {
-                    if let Some(p) = rfd::FileDialog::new().add_filter("Archivo HEX", &["hex", "HEX"]).pick_file() {
+                if ui.button(t!("📂 Elegir archivo HEX...", "📂 Choose HEX file...")).clicked() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]).pick_file() {
                         self.load_hex(p);
                     }
                 }
                 let chip = self.chip().clone();
                 let has = self.file.is_some();
                 if let Some(f) = &self.file {
-                    ok_line(ui, true, &format!("Archivo: {}", f.display()));
+                    ok_line(ui, true, &tf!("Archivo: {}", "File: {}", f.display()));
                     let used = self.image.used_rom_words(&chip);
-                    ui.label(format!(
+                    ui.label(tf!(
                         "   {used} de {} palabras de programa · {} bytes de EEPROM · fusibles {}",
+                        "   {used} of {} program words · {} EEPROM bytes · fuses {}",
                         chip.rom_size,
                         self.image.used_eeprom_bytes(),
                         self.image.fuses.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" ")
                     ));
                     if used == 0 {
-                        ok_line(ui, false, "El archivo no tiene programa para este chip: ¿es el chip correcto?");
+                        ok_line(
+                            ui,
+                            false,
+                            t!(
+                                "El archivo no tiene programa para este chip: ¿es el chip correcto?",
+                                "The file has no program for this chip: is it the right chip?"
+                            ),
+                        );
                     }
                     let meaning: Vec<String> = chip
                         .lists
@@ -625,18 +774,18 @@ impl App {
                     if !meaning.is_empty() {
                         ui.label(RichText::new(format!("   {}", meaning.join(" · "))).size(11.5).color(GRAY));
                     }
-                    if ui.small_button("Revisar o cambiar fusibles...").clicked() {
+                    if ui.small_button(t!("Revisar o cambiar fusibles...", "Review or change fuses...")).clicked() {
                         self.sync_fuse_text();
                         self.show_fuses = true;
                     }
                 } else {
-                    ok_line(ui, false, "Todavía no eligió un archivo");
+                    ok_line(ui, false, t!("Todavía no eligió un archivo", "No file chosen yet"));
                 }
                 has
             }
             2 => {
                 let chip = self.chip().clone();
-                heading(ui, "3. Coloque el chip");
+                heading(ui, t!("3. Coloque el chip", "3. Insert the chip"));
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(250.0);
@@ -644,49 +793,69 @@ impl App {
                     });
                     ui.vertical(|ui| {
                         if chip.icsp_only || chip.socket_pin1().is_none() || self.icsp_mode {
-                            ui.label("1. Conecte el cable ICSP a la placa con su circuito.");
-                            ui.label("2. Conecte VPP, VDD, GND, PGD y PGC como en el dibujo.");
-                            if ui.button("Ver dónde va cada cable...").clicked() {
+                            ui.label(t!(
+                                "1. Conecte el cable ICSP a la placa con su circuito.",
+                                "1. Connect the ICSP cable from the board to your circuit."
+                            ));
+                            ui.label(t!(
+                                "2. Conecte VPP, VDD, GND, PGD y PGC como en el dibujo.",
+                                "2. Wire VPP, VDD, GND, PGD and PGC as in the drawing."
+                            ));
+                            if ui.button(t!("Ver dónde va cada cable...", "See where each wire goes...")).clicked() {
                                 self.show_icsp = true;
                             }
                         } else {
-                            ui.label("1. Levante la palanca del zócalo.");
-                            ui.label(format!(
+                            ui.label(t!("1. Levante la palanca del zócalo.", "1. Lift the socket lever."));
+                            ui.label(tf!(
                                 "2. Ponga el {} con la muesca hacia la palanca: el pin 1 del chip en el pin {} del zócalo.",
+                                "2. Insert the {} with the notch toward the lever: chip pin 1 at socket pin {}.",
                                 chip.name,
                                 chip.socket_pin1().unwrap_or(1)
                             ));
-                            ui.label("3. Baje la palanca.");
+                            ui.label(t!("3. Baje la palanca.", "3. Lower the lever."));
                         }
                         ui.add_space(8.0);
-                        ui.checkbox(&mut wz.placed, RichText::new("El chip está colocado").strong());
+                        ui.checkbox(&mut wz.placed, RichText::new(t!("El chip está colocado", "The chip is in place")).strong());
                         ui.add_space(4.0);
-                        hint(ui, "Un chip al revés se puede dañar al encender los voltajes.");
+                        hint(
+                            ui,
+                            t!(
+                                "Un chip al revés se puede dañar al encender los voltajes.",
+                                "A reversed chip can be damaged when voltages are applied."
+                            ),
+                        );
                     });
                 });
                 wz.placed
             }
             _ => {
-                heading(ui, "4. Grabar");
+                heading(ui, t!("4. Grabar", "4. Program"));
                 let chip = self.chip().clone();
                 let file = self.file.as_ref().map(|f| f.display().to_string()).unwrap_or_default();
                 ui.label(format!("{} › {}", file, chip.name));
                 ui.horizontal(|ui| {
-                    if ui.checkbox(&mut self.s.erase_first, "Borrar antes").changed()
-                        | ui.checkbox(&mut self.s.verify_after, "Verificar después").changed()
+                    if ui.checkbox(&mut self.s.erase_first, t!("Borrar antes", "Erase first")).changed()
+                        | ui.checkbox(&mut self.s.verify_after, t!("Verificar después", "Verify afterwards")).changed()
                     {
                         self.s.save();
                     }
                 });
                 if chip.is_16f88x() {
-                    hint(ui, "Nota: con este firmware la segunda palabra de configuración (0x2008) no se graba.");
+                    hint(
+                        ui,
+                        t!(
+                            "Nota: con este firmware la segunda palabra de configuración (0x2008) no se graba.",
+                            "Note: with this firmware the second configuration word (0x2008) is not written."
+                        ),
+                    );
                 }
                 ui.add_space(6.0);
                 let busy = self.busy.is_some();
                 if ui
                     .add_enabled(
                         !busy,
-                        egui::Button::new(RichText::new("▶ Grabar ahora").size(16.0).strong()).min_size(Vec2::new(180.0, 34.0)),
+                        egui::Button::new(RichText::new(t!("▶ Grabar ahora", "▶ Program now")).size(16.0).strong())
+                            .min_size(Vec2::new(180.0, 34.0)),
                     )
                     .clicked()
                 {
@@ -700,7 +869,7 @@ impl App {
                     if p.at >= start {
                         ok_line(ui, p.ok, &p.message);
                         ui.horizontal(|ui| {
-                            if ui.button("Grabar otro chip igual").clicked() {
+                            if ui.button(t!("Grabar otro chip igual", "Program another identical chip")).clicked() {
                                 wz.burn_started = None;
                                 wz.placed = false;
                                 wz.step = 2;

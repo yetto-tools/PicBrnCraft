@@ -190,8 +190,9 @@ mod win {
             DeleteObject(font);
         };
         line(158, 36, FW_SEMIBOLD, rgb(0x00, 0x00, 0x80), "PicBrnCraft");
-        line(208, 17, FW_NORMAL, rgb(0x33, 0x33, 0x33), "Programador PIC para placas K150");
-        line(242, 14, FW_NORMAL, rgb(0x80, 0x80, 0x80), concat!("Versión ", env!("CARGO_PKG_VERSION"), " · iniciando…"));
+        line(208, 17, FW_NORMAL, rgb(0x33, 0x33, 0x33), t!("Programador PIC para placas K150", "PIC programmer for K150 boards"));
+        let version = tf!("Versión {} · iniciando…", "Version {} · starting…", env!("CARGO_PKG_VERSION"));
+        line(242, 14, FW_NORMAL, rgb(0x80, 0x80, 0x80), &version);
         EndPaint(window, &paint);
     }
 }

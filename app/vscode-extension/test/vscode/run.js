@@ -49,7 +49,7 @@ try {
       '--skip-release-notes',
       '--disable-gpu',
     ],
-    { env: { ...env, APPDATA: appData, PICBRN_TEST_FILES: files, PICBRN_TEST_RESULTS: results }, stdio: 'ignore', timeout: 240000 }
+    { env: { ...env, PICBRNCRAFT_LANG: 'es', APPDATA: appData, PICBRN_TEST_FILES: files, PICBRN_TEST_RESULTS: results }, stdio: 'ignore', timeout: 240000 }
   );
 } finally {
   if (!had) fs.rmSync(bin, { recursive: true, force: true });

@@ -67,6 +67,11 @@ struct Shot {
     requested: bool,
 }
 
+/// El título de la ventana en el idioma actual.
+pub fn window_title() -> &'static str {
+    t!("PicBrnCraft — programador PIC para K150", "PicBrnCraft — PIC programmer for K150")
+}
+
 pub struct App {
     /// Cuadros dibujados (hasta avisar al splash de que la ventana ya está).
     frames: u8,
@@ -209,7 +214,7 @@ impl App {
             file_time: None,
             tab: Tab::Rom,
             log: vec![],
-            status: "Listo".into(),
+            status: t!("Listo", "Ready").into(),
             progress: 0.0,
             busy: None,
             rx: None,
@@ -252,9 +257,20 @@ impl App {
             shot: screenshot.map(|path| Shot { path, frames: 0, requested: false }),
             last_check: Instant::now(),
         };
-        app.push_log(format!("PicBrnCraft {}: {} chips de la {source}", env!("CARGO_PKG_VERSION"), app.chips.len()), DARK);
+        app.push_log(
+            tf!(
+                "PicBrnCraft {}: {} chips de la {source}",
+                "PicBrnCraft {}: {} chips from the {source}",
+                env!("CARGO_PKG_VERSION"),
+                app.chips.len()
+            ),
+            DARK,
+        );
         if app.s.simulate {
-            app.push_log("Modo simulador activo: no se usa la placa real".into(), NAVY);
+            app.push_log(
+                t!("Modo simulador activo: no se usa la placa real", "Simulator mode on: the real board is not used").into(),
+                NAVY,
+            );
         }
         app.sync_fuse_text();
         // Primera vez: el asistente de configuración (no en las capturas automáticas).
@@ -343,7 +359,10 @@ impl App {
         if !self.s.power_override.is_empty() || self.s.delay_override > 0 {
             self.s.power_override = String::new();
             self.s.delay_override = 0;
-            self.push_log("Ajustes de voltajes y tiempos vueltos a los del chip".into(), NAVY);
+            self.push_log(
+                t!("Ajustes de voltajes y tiempos vueltos a los del chip", "Voltage and timing settings reset to the chip defaults").into(),
+                NAVY,
+            );
         }
         self.s.save();
         self.sim.lock().unwrap().insert_blank(chip.chip_id, chip.family().word_mask());
@@ -357,9 +376,16 @@ impl App {
             self.clear_edits();
         }
         self.sync_fuse_text();
-        self.push_log(format!("Chip seleccionado: {}", chip.description()), DARK);
+        self.push_log(tf!("Chip seleccionado: {}", "Selected chip: {}", chip.description()), DARK);
         if chip.is_16f88x() {
-            self.push_log("16F88x: el firmware P18A no graba CONFIG2 (0x2008). Ver Ayuda › Notas 16F887".into(), BAD);
+            self.push_log(
+                t!(
+                    "16F88x: el firmware P18A no graba CONFIG2 (0x2008). Ver Ayuda › Notas 16F887",
+                    "16F88x: P18A firmware does not write CONFIG2 (0x2008). See Help › 16F887 notes"
+                )
+                .into(),
+                BAD,
+            );
         }
     }
 
@@ -372,19 +398,34 @@ impl App {
                 self.file_map = Some(map);
                 self.file_time = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
                 self.push_log(
-                    format!(
+                    tf!(
                         "Cargado {}: {} palabras de ROM, {} bytes de EEPROM, fusibles {}{}",
+                        "Loaded {}: {} ROM words, {} EEPROM bytes, fuses {}{}",
                         path.display(),
                         rep.rom_words,
                         rep.eeprom_bytes,
-                        if rep.fuses_found { "incluidos" } else { "no incluidos (se usan los del chip)" },
-                        if rep.outside > 0 { format!(", {} datos fuera del chip", rep.outside) } else { String::new() }
+                        if rep.fuses_found {
+                            t!("incluidos", "included")
+                        } else {
+                            t!("no incluidos (se usan los del chip)", "not included (chip defaults are used)")
+                        },
+                        if rep.outside > 0 {
+                            tf!(", {} datos fuera del chip", ", {} values outside the chip", rep.outside)
+                        } else {
+                            String::new()
+                        }
                     ),
                     OKGREEN,
                 );
                 if let Some(c2) = rep.config2 {
                     let color = if c2 == 0x3FFF { GRAY } else { BAD };
-                    self.push_log(format!("El HEX trae CONFIG2 (0x2008) = {c2:04X}: el firmware P18A no la graba; queda en 3FFF"), color);
+                    self.push_log(
+                        tf!(
+                            "El HEX trae CONFIG2 (0x2008) = {c2:04X}: el firmware P18A no la graba; queda en 3FFF",
+                            "The HEX has CONFIG2 (0x2008) = {c2:04X}: P18A firmware does not write it; it stays 3FFF"
+                        ),
+                        color,
+                    );
                 }
                 self.s.push_recent(&path.display().to_string());
                 self.s.last_loaded = Some(crate::settings::LoadedStamp {
@@ -395,7 +436,7 @@ impl App {
                 self.s.save();
                 self.file = Some(path);
                 self.sync_fuse_text();
-                self.status = "Archivo cargado".into();
+                self.status = t!("Archivo cargado", "File loaded").into();
             }
             Err(e) => self.push_log(e, BAD),
         }
@@ -404,7 +445,7 @@ impl App {
     fn save_hex(&mut self) {
         let chip = self.chip().clone();
         let name = self.file.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
-        let mut dlg = rfd::FileDialog::new().add_filter("Archivo HEX", &["hex", "HEX"]);
+        let mut dlg = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]);
         if let Some(n) = name {
             dlg = dlg.set_file_name(n);
         }
@@ -412,16 +453,16 @@ impl App {
             let text = hexfile::write_intel_hex(&hexfile::map_from_image(&chip, &self.image, self.s.save_full));
             match std::fs::write(&path, text) {
                 Ok(()) => {
-                    self.push_log(format!("Guardado {}", path.display()), OKGREEN);
+                    self.push_log(tf!("Guardado {}", "Saved {}", path.display()), OKGREEN);
                     self.file = Some(path);
                 }
-                Err(e) => self.push_log(format!("No se pudo guardar: {e}"), BAD),
+                Err(e) => self.push_log(tf!("No se pudo guardar: {e}", "Could not save: {e}"), BAD),
             }
         }
     }
 
     fn merge_hex(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter("Archivo HEX", &["hex", "HEX"]).pick_file() else { return };
+        let Some(path) = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]).pick_file() else { return };
         let chip = self.chip().clone();
         match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| hexfile::parse_intel_hex(&t)) {
             Ok(extra) => {
@@ -432,7 +473,7 @@ impl App {
                 self.clear_edits();
                 self.file_map = Some(merged);
                 self.sync_fuse_text();
-                self.push_log(format!("Fusionado {}", path.display()), OKGREEN);
+                self.push_log(tf!("Fusionado {}", "Merged {}", path.display()), OKGREEN);
             }
             Err(e) => self.push_log(e, BAD),
         }
@@ -442,7 +483,7 @@ impl App {
         if let Some(p) = self.file.clone() {
             self.load_hex(p);
         } else {
-            self.push_log("No hay archivo cargado para recargar".into(), GRAY);
+            self.push_log(t!("No hay archivo cargado para recargar", "No file loaded to reload").into(), GRAY);
         }
     }
 
@@ -462,7 +503,7 @@ impl App {
         }
         let chip = self.s.apply(self.chip());
         if chip.rom_size == 0 {
-            self.push_log("Este chip no tiene tamaño de ROM en la lista".into(), BAD);
+            self.push_log(t!("Este chip no tiene tamaño de ROM en la lista", "This chip has no ROM size in the list").into(), BAD);
             return;
         }
         // Verificar compara el chip con un archivo; sin archivo compararía contra memoria en blanco.
@@ -470,17 +511,26 @@ impl App {
             self.file.is_none() && self.file_map.is_none() && self.image.used_rom_words(&chip) == 0 && self.image.used_eeprom_bytes() == 0;
         if matches!(op, Op::Verify(_)) && nothing_loaded {
             self.push_log(
-                "Verificar compara el chip con un archivo .hex, y no hay ninguno cargado. Cargue el archivo (Cargar) \
-                 y vuelva a verificar, o use Leer para ver lo que tiene el chip."
-                    .into(),
+                t!(
+                    "Verificar compara el chip con un archivo .hex, y no hay ninguno cargado. Cargue el archivo (Cargar) \
+                     y vuelva a verificar, o use Leer para ver lo que tiene el chip.",
+                    "Verify compares the chip with a .hex file, and none is loaded. Load the file (Load) and verify again, \
+                     or use Read to see what the chip contains."
+                )
+                .into(),
                 BAD,
             );
-            self.status = "Primero cargue un archivo .hex".into();
+            self.status = t!("Primero cargue un archivo .hex", "Load a .hex file first").into();
             return;
         }
         let name = op.name().to_string();
         self.pending_program = if matches!(op, Op::Program(..)) {
-            Some(self.file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(memoria sin archivo)".into()))
+            Some(
+                self.file
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| t!("(memoria sin archivo)", "(memory without a file)").into()),
+            )
         } else {
             None
         };
@@ -523,13 +573,13 @@ impl App {
         let Some(p) = latest else { return };
         let appeared = p.present && !self.presence.present;
         if !p.present && self.presence.present {
-            self.push_log(format!("Programador desconectado: {}", p.label), BAD);
+            self.push_log(tf!("Programador desconectado: {}", "Programmer disconnected: {}", p.label), BAD);
         }
         if !p.present {
             self.board = None;
         }
         if appeared {
-            self.push_log(format!("Adaptador detectado: {} — driver {}", p.label, p.driver), NAVY);
+            self.push_log(tf!("Adaptador detectado: {} — driver {}", "Adapter found: {} — driver {}", p.label, p.driver), NAVY);
         }
         self.presence = p;
         self.refresh_driver_options(false);
@@ -557,10 +607,15 @@ impl App {
                 match chipdb::save_user(&user) {
                     Ok(()) => {
                         self.push_log(
-                            format!(
+                            tf!(
                                 "Chip propio {name} guardado en {}{}",
+                                "Custom chip {name} saved to {}{}",
                                 chipdb::user_db_path().display(),
-                                if replaces_base { " (reemplaza al de la lista base)" } else { "" }
+                                if replaces_base {
+                                    t!(" (reemplaza al de la lista base)", " (replaces the one in the base list)")
+                                } else {
+                                    ""
+                                }
                             ),
                             OKGREEN,
                         );
@@ -575,7 +630,7 @@ impl App {
                 user.retain(|c| !c.name.eq_ignore_ascii_case(&name));
                 match chipdb::save_user(&user) {
                     Ok(()) => {
-                        self.push_log(format!("Chip propio {name} eliminado"), NAVY);
+                        self.push_log(tf!("Chip propio {name} eliminado", "Custom chip {name} removed"), NAVY);
                         let keep = self.chip().name.clone();
                         self.reload_chips(&keep);
                         self.chip_editor = None;
@@ -617,11 +672,15 @@ impl App {
         let found = port.is_some();
         match port {
             Some(name) => {
-                self.push_log(format!("Conexión: Windows (puerto COM) en {name}"), OKGREEN);
+                self.push_log(tf!("Conexión: Windows (puerto COM) en {name}", "Connection: Windows (COM port) on {name}"), OKGREEN);
                 self.s.port = name;
             }
             None => self.push_log(
-                "Conexión: Windows (puerto COM). No se encontró el puerto del adaptador: elíjalo en Programador › Puerto.".into(),
+                t!(
+                    "Conexión: Windows (puerto COM). No se encontró el puerto del adaptador: elíjalo en Programador › Puerto.",
+                    "Connection: Windows (COM port). The adapter port was not found: choose it in Programmer › Port."
+                )
+                .into(),
                 NAVY,
             ),
         }
@@ -668,18 +727,26 @@ impl App {
                 self.s.save();
                 self.push_log(
                     if winusb {
-                        "Conexión de la app: Integrado (USB directo)".into()
+                        t!("Conexión de la app: Integrado (USB directo)", "App connection: built-in (direct USB)").into()
                     } else {
-                        "Conexión de la app: Windows (puerto COM). Revise el número de puerto en Programador › Puerto.".into()
+                        t!(
+                            "Conexión de la app: Windows (puerto COM). Revise el número de puerto en Programador › Puerto.",
+                            "App connection: Windows (COM port). Check the port number in Programmer › Port."
+                        )
+                        .into()
                     },
                     NAVY,
                 );
             }
             Err(e) => {
-                self.push_log(format!("No se cambió el driver: {e}"), BAD);
+                self.push_log(tf!("No se cambió el driver: {e}", "The driver was not changed: {e}"), BAD);
                 if winusb {
                     self.push_log(
-                        "Alternativa: Guía del driver propio (elegir WinUSB a mano en el Administrador de dispositivos).".into(),
+                        t!(
+                            "Alternativa: Guía del driver propio (elegir WinUSB a mano en el Administrador de dispositivos).",
+                            "Alternative: Built-in driver guide (pick WinUSB by hand in Device Manager)."
+                        )
+                        .into(),
                         NAVY,
                     );
                 }
@@ -705,42 +772,75 @@ impl App {
         let hwid = format!("USB\\VID_{vid:04X}&PID_{pid:04X}");
         let mut open = true;
         let mut go = false;
-        egui::Window::new("Cambiar el driver de Windows").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.label(
-                RichText::new(format!("Adaptador {hwid} · driver actual: {}", if current.is_empty() { "ninguno" } else { &current }))
+        egui::Window::new(t!("Cambiar el driver de Windows", "Change the Windows driver"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(tf!(
+                        "Adaptador {hwid} · driver actual: {}",
+                        "Adapter {hwid} · current driver: {}",
+                        if current.is_empty() { t!("ninguno", "none") } else { &current }
+                    ))
                     .strong(),
-            );
-            ui.label(format!("Nuevo driver: {}", opt.label));
-            ui.add_space(4.0);
-            if opt.winusb {
-                ui.label("• El adaptador dejará de ser un puerto COM: MicroBrn y otros programas no lo verán.");
-                ui.label("• PicBrnCraft lo usará con su driver propio (Integrado, USB directo).");
-                if opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false) {
-                    ui.label(
-                        RichText::new(
-                            "• El INF de WinUSB lo genera la app y no lleva firma: Windows puede pedir confirmación o rechazarlo.",
-                        )
-                        .color(GRAY),
-                    );
+                );
+                ui.label(tf!("Nuevo driver: {}", "New driver: {}", opt.label));
+                ui.add_space(4.0);
+                if opt.winusb {
+                    ui.label(t!(
+                        "• El adaptador dejará de ser un puerto COM: MicroBrn y otros programas no lo verán.",
+                        "• The adapter will no longer be a COM port: MicroBrn and other programs will not see it."
+                    ));
+                    ui.label(t!(
+                        "• PicBrnCraft lo usará con su driver propio (Integrado, USB directo).",
+                        "• PicBrnCraft will use it with its built-in driver (direct USB)."
+                    ));
+                    if opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false) {
+                        ui.label(
+                            RichText::new(t!(
+                                "• El INF de WinUSB lo genera la app y no lleva firma: Windows puede pedir confirmación o rechazarlo.",
+                                "• The app generates the WinUSB INF and it is unsigned: Windows may ask for confirmation or reject it."
+                            ))
+                            .color(GRAY),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(t!(
+                                "• Se usa el paquete WinUSB que ya está instalado en Windows.",
+                                "• The WinUSB package already installed in Windows is used."
+                            ))
+                            .color(GRAY),
+                        );
+                    }
                 } else {
-                    ui.label(RichText::new("• Se usa el paquete WinUSB que ya está instalado en Windows.").color(GRAY));
+                    ui.label(t!(
+                        "• El adaptador volverá a ser un puerto COM con el driver del fabricante.",
+                        "• The adapter will be a COM port again, with the vendor driver."
+                    ));
+                    ui.label(t!("• PicBrnCraft lo usará como Windows (puerto COM).", "• PicBrnCraft will use it as a Windows COM port."));
                 }
-            } else {
-                ui.label("• El adaptador volverá a ser un puerto COM con el driver del fabricante.");
-                ui.label("• PicBrnCraft lo usará como Windows (puerto COM).");
-            }
-            ui.label("• Windows pedirá permisos de administrador. No hace falta tener un chip en el zócalo.");
-            ui.label(RichText::new("• Se puede volver atrás eligiendo el otro driver aquí mismo.").color(GRAY));
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui.button(RichText::new("Instalar").strong()).clicked() {
-                    go = true;
-                }
-                if ui.button("Cancelar").clicked() {
-                    self.driver_confirm = false;
-                }
+                ui.label(t!(
+                    "• Windows pedirá permisos de administrador. No hace falta tener un chip en el zócalo.",
+                    "• Windows will ask for administrator permission. No chip is needed in the socket."
+                ));
+                ui.label(
+                    RichText::new(t!(
+                        "• Se puede volver atrás eligiendo el otro driver aquí mismo.",
+                        "• You can go back by choosing the other driver right here."
+                    ))
+                    .color(GRAY),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button(RichText::new(t!("Instalar", "Install")).strong()).clicked() {
+                        go = true;
+                    }
+                    if ui.button(t!("Cancelar", "Cancel")).clicked() {
+                        self.driver_confirm = false;
+                    }
+                });
             });
-        });
         if !open {
             self.driver_confirm = false;
         }
@@ -754,7 +854,7 @@ impl App {
     /// El resultado llega por `driver_rx` y queda en `last_driver_result`.
     pub(crate) fn begin_driver_install(&mut self, ctx: &egui::Context, opt: &crate::drvinstall::DriverOption) -> bool {
         let Some((vid, pid, _)) = self.presence.adapter.clone() else {
-            self.push_log("No hay ningún adaptador conectado".into(), BAD);
+            self.push_log(t!("No hay ningún adaptador conectado", "No adapter is connected").into(), BAD);
             return false;
         };
         if self.driver_rx.is_some() {
@@ -774,7 +874,14 @@ impl App {
         } else {
             opt.inf.clone()
         };
-        self.push_log(format!("Instalando driver {} para {hwid}... (acepte el aviso de Windows)", opt.label), NAVY);
+        self.push_log(
+            tf!(
+                "Instalando driver {} para {hwid}... (acepte el aviso de Windows)",
+                "Installing driver {} for {hwid}... (accept the Windows prompt)",
+                opt.label
+            ),
+            NAVY,
+        );
         self.last_driver_result = None;
         let (tx, rx) = channel();
         self.driver_rx = Some(rx);
@@ -791,18 +898,35 @@ impl App {
     /// ¿Cuadran el driver de Windows y la conexión de la app? Devuelve (bien, explicación).
     pub(crate) fn driver_status(&self) -> (bool, String) {
         if self.s.simulate {
-            return (true, "Simulador: no usa la placa".into());
+            return (true, t!("Simulador: no usa la placa", "Simulator: the board is not used").into());
         }
         let Some((_, _, svc)) = &self.presence.adapter else {
-            return (false, "No se detecta el adaptador USB del K150".into());
+            return (false, t!("No se detecta el adaptador USB del K150", "The K150 USB adapter was not found").into());
         };
         let winusb = svc.eq_ignore_ascii_case("winusb");
         match (self.s.usb_direct, winusb) {
-            (true, true) => (true, "USB directo con WinUSB: correcto".into()),
-            (true, false) => (false, format!("La app usa USB directo, pero Windows tiene {svc} (hace falta WinUSB)")),
-            (false, true) => (false, "El adaptador tiene WinUSB (sin puerto COM), pero la app busca un puerto COM".into()),
-            (false, false) if self.presence.present => (true, format!("Puerto {} con el driver {svc}: correcto", self.s.port)),
-            (false, false) => (false, format!("No se encuentra {} (elija el puerto del adaptador)", self.s.port)),
+            (true, true) => (true, t!("USB directo con WinUSB: correcto", "Direct USB with WinUSB: OK").into()),
+            (true, false) => (
+                false,
+                tf!(
+                    "La app usa USB directo, pero Windows tiene {svc} (hace falta WinUSB)",
+                    "The app uses direct USB, but Windows has {svc} (WinUSB is required)"
+                ),
+            ),
+            (false, true) => (
+                false,
+                t!(
+                    "El adaptador tiene WinUSB (sin puerto COM), pero la app busca un puerto COM",
+                    "The adapter uses WinUSB (no COM port), but the app is looking for a COM port"
+                )
+                .into(),
+            ),
+            (false, false) if self.presence.present => {
+                (true, tf!("Puerto {} con el driver {svc}: correcto", "Port {} with the {svc} driver: OK", self.s.port))
+            }
+            (false, false) => {
+                (false, tf!("No se encuentra {} (elija el puerto del adaptador)", "{} not found (choose the adapter port)", self.s.port))
+            }
         }
     }
 
@@ -840,11 +964,18 @@ impl App {
             card(ui, 0.305, &mut |ui| {
                 ui.horizontal(|ui| {
                     let (color, title) = match (&self.board, self.presence.present) {
-                        (Some(_), true) if self.s.simulate => (Color32::from_rgb(0x30, 0x80, 0xD0), "Simulador listo"),
-                        (Some(_), true) => (Color32::from_rgb(0x10, 0xA0, 0x30), "K150 conectado y listo"),
-                        (None, true) if busy => (Color32::from_rgb(0xE0, 0xA0, 0x10), "K150 conectado, comprobando..."),
-                        (None, true) => (Color32::from_rgb(0xE0, 0xA0, 0x10), "Adaptador conectado, sin confirmar"),
-                        (_, false) => (Color32::from_rgb(0xC0, 0x20, 0x20), "K150 no detectado"),
+                        (Some(_), true) if self.s.simulate => {
+                            (Color32::from_rgb(0x30, 0x80, 0xD0), t!("Simulador listo", "Simulator ready"))
+                        }
+                        (Some(_), true) => (Color32::from_rgb(0x10, 0xA0, 0x30), t!("K150 conectado y listo", "K150 connected and ready")),
+                        (None, true) if busy => {
+                            (Color32::from_rgb(0xE0, 0xA0, 0x10), t!("K150 conectado, comprobando...", "K150 connected, checking..."))
+                        }
+                        (None, true) => (
+                            Color32::from_rgb(0xE0, 0xA0, 0x10),
+                            t!("Adaptador conectado, sin confirmar", "Adapter connected, not confirmed"),
+                        ),
+                        (_, false) => (Color32::from_rgb(0xC0, 0x20, 0x20), t!("K150 no detectado", "K150 not found")),
                     };
                     dot(ui, color);
                     ui.add(egui::Label::new(RichText::new(title).strong().color(DARK)).truncate());
@@ -857,12 +988,16 @@ impl App {
                         line(ui, self.presence.label.clone(), 11.5, GRAY);
                         if let Some((fw, at)) = &self.board {
                             let at = crate::status::fmt_time(*at);
-                            line(ui, format!("Firmware {fw} · {at}"), 11.5, GRAY).on_hover_text(format!("Firmware {fw}, respondió {at}"));
+                            line(ui, format!("Firmware {fw} · {at}"), 11.5, GRAY)
+                                .on_hover_text(tf!("Firmware {fw}, respondió {at}", "Firmware {fw}, answered {at}"));
                         }
                     });
                     if ui
-                        .add_enabled(!busy && self.presence.present, egui::Button::new("Comprobar"))
-                        .on_hover_text("Reinicia la placa y pregunta su versión (no enciende voltajes)")
+                        .add_enabled(!busy && self.presence.present, egui::Button::new(t!("Comprobar", "Check")))
+                        .on_hover_text(t!(
+                            "Reinicia la placa y pregunta su versión (no enciende voltajes)",
+                            "Resets the board and asks for its version (no voltages are applied)"
+                        ))
                         .clicked()
                     {
                         self.start(ctx, Op::Ping);
@@ -879,29 +1014,32 @@ impl App {
                         ui.add(egui::Label::new(RichText::new(txt).monospace().size(11.5).color(NAVY)).truncate());
                     });
                     let mode = if self.s.simulate {
-                        "Simulador".to_string()
+                        t!("Simulador", "Simulator").to_string()
                     } else if self.s.usb_direct {
-                        "USB directo".to_string()
+                        t!("USB directo", "Direct USB").to_string()
                     } else {
-                        format!("Puerto COM ({})", self.s.port)
+                        tf!("Puerto COM ({})", "COM port ({})", self.s.port)
                     };
                     let (ok, text) = self.driver_status();
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Conexión: {mode}")).size(12.0).color(DARK));
+                        ui.label(RichText::new(tf!("Conexión: {mode}", "Connection: {mode}")).size(12.0).color(DARK));
                         let (mark, color) = if ok { ("✔", OKGREEN) } else { ("✖", BAD) };
                         ui.label(RichText::new(mark).color(color)).on_hover_text(&text);
                         let installing = self.driver_rx.is_some();
                         let label = if installing {
-                            "Instalando..."
+                            t!("Instalando...", "Installing...")
                         } else if ok {
-                            "Cambiar..."
+                            t!("Cambiar...", "Change...")
                         } else {
-                            "Corregir..."
+                            t!("Corregir...", "Fix...")
                         };
                         let b = egui::Button::new(RichText::new(label).color(if ok { DARK } else { BAD }));
                         if ui
                             .add_enabled(!busy && !installing, b)
-                            .on_hover_text("Asistente para elegir el driver de Windows y la conexión de la app")
+                            .on_hover_text(t!(
+                                "Asistente para elegir el driver de Windows y la conexión de la app",
+                                "Wizard to choose the Windows driver and the app connection"
+                            ))
                             .clicked()
                         {
                             self.open_wizard(wizard::Kind::Driver);
@@ -915,22 +1053,24 @@ impl App {
             // 3) Último firmware
             card(ui, 0.36, &mut |ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Último firmware").strong().color(DARK));
+                    ui.label(RichText::new(t!("Último firmware", "Last firmware")).strong().color(DARK));
                     match &self.s.last_loaded {
                         Some(l) => {
                             let name = std::path::Path::new(&l.path)
                                 .file_name()
                                 .map(|n| n.to_string_lossy().to_string())
                                 .unwrap_or_else(|| l.path.clone());
-                            let modified =
-                                l.file_time.map(|t| format!(" (archivo del {})", crate::status::fmt_time(t))).unwrap_or_default();
+                            let modified = l
+                                .file_time
+                                .map(|t| tf!(" (archivo del {})", " (file from {})", crate::status::fmt_time(t)))
+                                .unwrap_or_default();
                             // La fecha del archivo no cabe siempre: va en la ayuda.
-                            let text = format!("Cargado: {name} · {}", crate::status::fmt_time(l.at));
+                            let text = tf!("Cargado: {name} · {}", "Loaded: {name} · {}", crate::status::fmt_time(l.at));
                             let hint = format!("{text}{modified}\n{}", l.path);
                             line(ui, text, 11.5, DARK).on_hover_text(hint);
                         }
                         None => {
-                            ui.label(RichText::new("Cargado: ninguno todavía").size(11.5).color(GRAY));
+                            ui.label(RichText::new(t!("Cargado: ninguno todavía", "Loaded: none yet")).size(11.5).color(GRAY));
                         }
                     }
                     match &self.s.last_programmed {
@@ -940,12 +1080,17 @@ impl App {
                                 .map(|n| n.to_string_lossy().to_string())
                                 .unwrap_or_else(|| p.path.clone());
                             let (mark, color) = if p.ok { ("✔", OKGREEN) } else { ("✖", BAD) };
-                            let text = format!("Grabado: {mark} {name} en {} · {}", p.chip, crate::status::fmt_time(p.at));
+                            let text = tf!(
+                                "Grabado: {mark} {name} en {} · {}",
+                                "Written: {mark} {name} to {} · {}",
+                                p.chip,
+                                crate::status::fmt_time(p.at)
+                            );
                             let hint = format!("{text}\n{}", p.message);
                             line(ui, text, 11.5, color).on_hover_text(hint);
                         }
                         None => {
-                            ui.label(RichText::new("Grabado: ninguno todavía").size(11.5).color(GRAY));
+                            ui.label(RichText::new(t!("Grabado: ninguno todavía", "Written: none yet")).size(11.5).color(GRAY));
                         }
                     }
                 });
@@ -987,14 +1132,20 @@ impl App {
                                 self.board = Some((fw.clone(), crate::status::now_secs()));
                             }
                         }
-                        Err(e) if e.contains("no respondió") || e.contains("Reinicio") || e.contains("abrir") => {
+                        Err(e)
+                            if ["no respondió", "Reinicio", "abrir", "did not answer", "Reset", "open"].iter().any(|k| e.contains(k)) =>
+                        {
                             self.board = None;
                         }
                         Err(_) => {}
                     }
                     // Indicador de la última grabación.
                     if let Some(path) = self.pending_program.take() {
-                        let chip = if self.s.simulate { format!("{} (simulador)", self.chip().name) } else { self.chip().name.clone() };
+                        let chip = if self.s.simulate {
+                            tf!("{} (simulador)", "{} (simulator)", self.chip().name)
+                        } else {
+                            self.chip().name.clone()
+                        };
                         match &res {
                             Ok(out) => self.s.record_program(&path, &chip, true, &out.message),
                             Err(e) => self.s.record_program(&path, &chip, false, e),
@@ -1033,7 +1184,7 @@ impl App {
         if let Some(p) = self.file.clone() {
             let t = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
             if t.is_some() && t != self.file_time && self.file_map.is_some() {
-                self.push_log("El archivo cambió en disco: se recarga".into(), NAVY);
+                self.push_log(t!("El archivo cambió en disco: se recarga", "The file changed on disk: reloading").into(), NAVY);
                 self.load_hex(p);
             }
         }
@@ -1043,20 +1194,20 @@ impl App {
 
     fn menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         egui::menu::bar(ui, |ui| {
-            ui.menu_button("Archivo", |ui| {
-                if ui.button("Cargar HEX...").clicked() {
+            ui.menu_button(t!("Archivo", "File"), |ui| {
+                if ui.button(t!("Cargar HEX...", "Load HEX...")).clicked() {
                     ui.close_menu();
-                    if let Some(p) = rfd::FileDialog::new().add_filter("Archivo HEX", &["hex", "HEX"]).pick_file() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]).pick_file() {
                         self.load_hex(p);
                     }
                 }
-                if ui.button("Guardar HEX...").clicked() {
+                if ui.button(t!("Guardar HEX...", "Save HEX...")).clicked() {
                     ui.close_menu();
                     self.save_hex();
                 }
-                if ui.button("Analizar firmware del programador...").clicked() {
+                if ui.button(t!("Analizar firmware del programador...", "Analyze programmer firmware...")).clicked() {
                     ui.close_menu();
-                    if let Some(p) = rfd::FileDialog::new().add_filter("Firmware HEX", &["hex", "HEX"]).pick_file() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter(t!("Firmware HEX", "Firmware HEX"), &["hex", "HEX"]).pick_file() {
                         match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| hexfile::parse_intel_hex(&t)) {
                             Ok(map) => {
                                 let r = crate::firmware::analyze(&map);
@@ -1067,11 +1218,14 @@ impl App {
                         }
                     }
                 }
-                if ui.button("Corregir HEX con líneas impares (como fixhex2)...").clicked() {
+                if ui.button(t!("Corregir HEX con líneas impares (como fixhex2)...", "Fix HEX with odd lines (like fixhex2)...")).clicked()
+                {
                     ui.close_menu();
-                    if let Some(input) = rfd::FileDialog::new().add_filter("Archivo HEX", &["hex", "HEX"]).pick_file() {
+                    if let Some(input) = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]).pick_file() {
                         let name = input.file_stem().map(|s| format!("{}_fix.hex", s.to_string_lossy())).unwrap_or_default();
-                        if let Some(out) = rfd::FileDialog::new().add_filter("Archivo HEX", &["hex"]).set_file_name(name).save_file() {
+                        if let Some(out) =
+                            rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex"]).set_file_name(name).save_file()
+                        {
                             match crate::firmware::fix_file(&input, &out) {
                                 Ok(msg) => self.push_log(msg, OKGREEN),
                                 Err(e) => self.push_log(e, BAD),
@@ -1079,15 +1233,15 @@ impl App {
                         }
                     }
                 }
-                if ui.button("Fusionar HEX...").clicked() {
+                if ui.button(t!("Fusionar HEX...", "Merge HEX...")).clicked() {
                     ui.close_menu();
                     self.merge_hex();
                 }
-                if ui.button("Recargar").clicked() {
+                if ui.button(t!("Recargar", "Reload")).clicked() {
                     ui.close_menu();
                     self.reload();
                 }
-                if ui.button("Limpiar memoria").clicked() {
+                if ui.button(t!("Limpiar memoria", "Clear memory")).clicked() {
                     ui.close_menu();
                     self.image = Image::blank(self.chip());
                     self.clear_edits();
@@ -1096,10 +1250,10 @@ impl App {
                     self.sync_fuse_text();
                 }
                 ui.separator();
-                ui.menu_button("Archivos recientes", |ui| {
+                ui.menu_button(t!("Archivos recientes", "Recent files"), |ui| {
                     let recent = self.s.recent.clone();
                     if recent.is_empty() {
-                        ui.label("(ninguno)");
+                        ui.label(t!("(ninguno)", "(none)"));
                     }
                     for r in recent {
                         if ui.button(&r).clicked() {
@@ -1108,13 +1262,17 @@ impl App {
                         }
                     }
                 });
-                if ui.button("Importar lista de chips (.cid)...").clicked() {
+                if ui.button(t!("Importar lista de chips (.cid)...", "Import chip list (.cid)...")).clicked() {
                     ui.close_menu();
-                    if let Some(p) = rfd::FileDialog::new().add_filter("Lista de chips", &["cid"]).pick_file() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter(t!("Lista de chips", "Chip list"), &["cid"]).pick_file() {
                         match chipdb::import(&p) {
                             Ok(chips) => {
                                 self.chips = chips;
-                                self.chips_source = format!("lista propia de PicBrnCraft (importada de {})", p.display());
+                                self.chips_source = tf!(
+                                    "lista propia de PicBrnCraft (importada de {})",
+                                    "PicBrnCraft list (imported from {})",
+                                    p.display()
+                                );
                                 self.s.cid_path = None;
                                 self.s.save();
                                 let name = self.s.chip.clone();
@@ -1122,8 +1280,9 @@ impl App {
                                 let idx = self.chips.iter().position(|c| c.name == name).unwrap_or(0);
                                 self.select_chip(idx);
                                 self.push_log(
-                                    format!(
+                                    tf!(
                                         "{} chips importados de {} a la lista propia {}",
+                                        "{} chips imported from {} into the app list {}",
                                         self.chips.len(),
                                         p.display(),
                                         chipdb::own_db_path().display()
@@ -1136,18 +1295,18 @@ impl App {
                     }
                 }
                 ui.separator();
-                if ui.button("Salir").clicked() {
+                if ui.button(t!("Salir", "Exit")).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
-            ui.menu_button("Programador", |ui| {
+            ui.menu_button(t!("Programador", "Programmer"), |ui| {
                 let idle = self.busy.is_none();
                 let items: [(&str, Op); 5] = [
-                    ("Programar", Op::Program(self.image.clone(), self.program_options())),
-                    ("Leer", Op::Read),
-                    ("Verificar", Op::Verify(self.image.clone())),
+                    (t!("Programar", "Program"), Op::Program(self.image.clone(), self.program_options())),
+                    (t!("Leer", "Read"), Op::Read),
+                    (t!("Verificar", "Verify"), Op::Verify(self.image.clone())),
                     ("Blank", Op::Blank),
-                    ("Leer info del chip", Op::Info),
+                    (t!("Leer info del chip", "Read chip info"), Op::Info),
                 ];
                 for (label, op) in items {
                     if ui.add_enabled(idle, egui::Button::new(label)).clicked() {
@@ -1155,16 +1314,16 @@ impl App {
                         self.start(ctx, op);
                     }
                 }
-                if ui.add_enabled(idle, egui::Button::new("Borrar...")).clicked() {
+                if ui.add_enabled(idle, egui::Button::new(t!("Borrar...", "Erase..."))).clicked() {
                     ui.close_menu();
                     self.show_erase = true;
                 }
-                if ui.add_enabled(idle, egui::Button::new("OSCAL / calibración...")).clicked() {
+                if ui.add_enabled(idle, egui::Button::new(t!("OSCAL / calibración...", "OSCAL / calibration..."))).clicked() {
                     ui.close_menu();
                     self.show_cal = true;
                 }
                 ui.separator();
-                ui.menu_button("Tipo de programador", |ui| {
+                ui.menu_button(t!("Tipo de programador", "Programmer type"), |ui| {
                     for p in ["K128", "K149-A", "K149-B", "K150", "K182"] {
                         if ui.radio(self.s.programmer == p, p).clicked() {
                             self.s.programmer = p.into();
@@ -1173,53 +1332,53 @@ impl App {
                         }
                     }
                 });
-                ui.menu_button("Polaridad de reinicio", |ui| {
-                    if ui.radio(self.s.dtr_positive, "Positiva").clicked() {
+                ui.menu_button(t!("Polaridad de reinicio", "Reset polarity"), |ui| {
+                    if ui.radio(self.s.dtr_positive, t!("Positiva", "Positive")).clicked() {
                         self.s.dtr_positive = true;
                         self.s.save();
                     }
-                    if ui.radio(!self.s.dtr_positive, "Negativa").clicked() {
+                    if ui.radio(!self.s.dtr_positive, t!("Negativa", "Negative")).clicked() {
                         self.s.dtr_positive = false;
                         self.s.save();
                     }
                 });
-                if ui.button("Voltajes y tiempos...").clicked() {
+                if ui.button(t!("Voltajes y tiempos...", "Voltages and timing...")).clicked() {
                     ui.close_menu();
                     self.show_power = true;
                 }
-                if ui.button("Puerto...").clicked() {
+                if ui.button(t!("Puerto...", "Port...")).clicked() {
                     ui.close_menu();
                     self.ports = protocol::list_ports_detailed();
                     self.show_port = true;
                 }
-                if ui.checkbox(&mut self.s.simulate, "Usar programador simulado").changed() {
+                if ui.checkbox(&mut self.s.simulate, t!("Usar programador simulado", "Use simulated programmer")).changed() {
                     self.s.save();
                 }
             });
-            ui.menu_button("Opciones", |ui| {
-                ui.checkbox(&mut self.edit_hex, "Edición del visor (RW)");
-                if ui.button("Editar fusibles...").clicked() {
+            ui.menu_button(t!("Opciones", "Options"), |ui| {
+                ui.checkbox(&mut self.edit_hex, t!("Edición del visor (RW)", "Viewer editing (RW)"));
+                if ui.button(t!("Editar fusibles...", "Edit fuses...")).clicked() {
                     ui.close_menu();
                     self.sync_fuse_text();
                     self.show_fuses = true;
                 }
-                if ui.button("Ver lista de chips").clicked() {
+                if ui.button(t!("Ver lista de chips", "Show chip list")).clicked() {
                     ui.close_menu();
                     self.show_chip_list = true;
                 }
-                ui.menu_button("Chips propios", |ui| {
-                    if ui.button("Nuevo chip vacío...").clicked() {
+                ui.menu_button(t!("Chips propios", "Custom chips"), |ui| {
+                    if ui.button(t!("Nuevo chip vacío...", "New empty chip...")).clicked() {
                         ui.close_menu();
                         self.chip_editor = Some(crate::chip_editor::ChipEditor::blank());
                     }
-                    if ui.button(format!("Nuevo a partir de {}...", self.chip().name)).clicked() {
+                    if ui.button(tf!("Nuevo a partir de {}...", "New based on {}...", self.chip().name)).clicked() {
                         ui.close_menu();
                         self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
                     }
                     let user: Vec<Chip> = self.chips.iter().filter(|c| c.user).cloned().collect();
                     if !user.is_empty() {
                         ui.separator();
-                        ui.label(RichText::new("Editar:").color(GRAY));
+                        ui.label(RichText::new(t!("Editar:", "Edit:")).color(GRAY));
                         for c in user {
                             if ui.button(format!("✏ {}", c.name)).clicked() {
                                 ui.close_menu();
@@ -1228,7 +1387,7 @@ impl App {
                         }
                     }
                     ui.separator();
-                    if ui.button("Abrir la carpeta del archivo").clicked() {
+                    if ui.button(t!("Abrir la carpeta del archivo", "Open the file folder")).clicked() {
                         ui.close_menu();
                         let dir = crate::settings::data_dir();
                         let _ = std::fs::create_dir_all(&dir);
@@ -1237,15 +1396,24 @@ impl App {
                 });
                 ui.separator();
                 let mut changed = false;
-                changed |= ui.checkbox(&mut self.s.erase_first, "Borrar antes de programar").changed();
-                changed |= ui.checkbox(&mut self.s.verify_after, "Verificar después de programar").changed();
-                changed |= ui.checkbox(&mut self.s.ignore_blank, "Ignorar blank check").changed();
-                changed |= ui.checkbox(&mut self.s.keep_cal, "Conservar calibración original (OSCCAL)").changed();
-                changed |= ui.checkbox(&mut self.s.auto_reload, "Recargar el archivo si cambia").changed();
-                changed |= ui.checkbox(&mut self.s.save_full, "Guardar también las zonas en blanco").changed();
-                changed |= ui.checkbox(&mut self.s.auto_check, "Comprobar la placa al conectarla (sin voltajes)").changed();
-                ui.checkbox(&mut self.icsp_mode, "Modo ICSP");
-                if ui.button("Conexión ICSP...").clicked() {
+                changed |= ui.checkbox(&mut self.s.erase_first, t!("Borrar antes de programar", "Erase before programming")).changed();
+                changed |=
+                    ui.checkbox(&mut self.s.verify_after, t!("Verificar después de programar", "Verify after programming")).changed();
+                changed |= ui.checkbox(&mut self.s.ignore_blank, t!("Ignorar blank check", "Skip blank check")).changed();
+                changed |= ui
+                    .checkbox(&mut self.s.keep_cal, t!("Conservar calibración original (OSCCAL)", "Keep original calibration (OSCCAL)"))
+                    .changed();
+                changed |=
+                    ui.checkbox(&mut self.s.auto_reload, t!("Recargar el archivo si cambia", "Reload the file when it changes")).changed();
+                changed |= ui.checkbox(&mut self.s.save_full, t!("Guardar también las zonas en blanco", "Also save blank areas")).changed();
+                changed |= ui
+                    .checkbox(
+                        &mut self.s.auto_check,
+                        t!("Comprobar la placa al conectarla (sin voltajes)", "Check the board when plugged in (no voltages)"),
+                    )
+                    .changed();
+                ui.checkbox(&mut self.icsp_mode, t!("Modo ICSP", "ICSP mode"));
+                if ui.button(t!("Conexión ICSP...", "ICSP wiring...")).clicked() {
                     ui.close_menu();
                     self.show_icsp = true;
                 }
@@ -1253,35 +1421,61 @@ impl App {
                     self.s.save();
                 }
             });
-            ui.menu_button("Ayuda", |ui| {
-                ui.menu_button("Asistentes", |ui| {
-                    if ui.button("Configurar el K150 (primer uso)").clicked() {
+            ui.menu_button(t!("Ayuda", "Help"), |ui| {
+                ui.menu_button(t!("Asistentes", "Wizards"), |ui| {
+                    if ui.button(t!("Configurar el K150 (primer uso)", "Set up the K150 (first use)")).clicked() {
                         ui.close_menu();
                         self.open_wizard(wizard::Kind::Setup);
                     }
-                    if ui.button("Grabar un PIC paso a paso").clicked() {
+                    if ui.button(t!("Grabar un PIC paso a paso", "Program a PIC step by step")).clicked() {
                         ui.close_menu();
                         self.open_wizard(wizard::Kind::Burn);
                     }
-                    if ui.button("Añadir un chip nuevo").clicked() {
+                    if ui.button(t!("Añadir un chip nuevo", "Add a new chip")).clicked() {
                         ui.close_menu();
                         self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
                     }
                 });
                 ui.separator();
-                if ui.button("Notas 16F887 y chipdata.cid").clicked() {
+                if ui.button(t!("Notas 16F887 y chipdata.cid", "Notes on 16F887 and chipdata.cid")).clicked() {
                     ui.close_menu();
                     self.show_notes = true;
                 }
-                if ui.button("Protocolo").clicked() {
+                if ui.button(t!("Protocolo", "Protocol")).clicked() {
                     ui.close_menu();
                     self.show_protocol = true;
                 }
-                if ui.button("Acerca de").clicked() {
+                if ui.button(t!("Acerca de", "About")).clicked() {
                     ui.close_menu();
                     self.show_about = true;
                 }
             });
+            self.language_menu(ui, ctx);
+        });
+    }
+
+    /// Selector de idioma: automático (el de Windows), español o inglés.
+    fn language_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        use crate::i18n::Lang;
+        ui.menu_button("🌐 Idioma · Language", |ui| {
+            let current = crate::i18n::choice();
+            let options = [
+                (t!("Automático (el de Windows)", "Automatic (Windows language)"), None),
+                ("Español (es-GT)", Some(Lang::Es)),
+                ("English (en-US)", Some(Lang::En)),
+            ];
+            for (label, value) in options {
+                if ui.radio(current == value, label).clicked() {
+                    ui.close_menu();
+                    if let Err(e) = crate::i18n::choose(value) {
+                        self.push_log(tf!("No se pudo guardar el idioma: {e}", "Could not save the language: {e}"), BAD);
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title().into()));
+                    if self.busy.is_none() {
+                        self.status = t!("Listo", "Ready").into();
+                    }
+                }
+            }
         });
     }
 
@@ -1296,51 +1490,74 @@ impl App {
             ui.add_enabled(enabled, b).on_hover_text(hint).clicked()
         };
         ui.add_space(4.0);
-        if big(ui, "★", "Asistente", Color32::from_rgb(0x24, 0x57, 0xA6), idle, "Grabar un PIC paso a paso") {
+        if big(
+            ui,
+            "★",
+            t!("Asistente", "Wizard"),
+            Color32::from_rgb(0x24, 0x57, 0xA6),
+            idle,
+            t!("Grabar un PIC paso a paso", "Program a PIC step by step"),
+        ) {
             self.open_wizard(wizard::Kind::Burn);
         }
         ui.add_space(4.0);
-        if big(ui, "▶", "Programar", Color32::from_rgb(0xA0, 0x00, 0x00), idle, "Programar el chip") {
+        if big(ui, "▶", t!("Programar", "Program"), Color32::from_rgb(0xA0, 0x00, 0x00), idle, t!("Programar el chip", "Program the chip"))
+        {
             self.start(ctx, Op::Program(self.image.clone(), self.program_options()));
         }
-        if big(ui, "⬇", "Leer", NAVY, idle, "Leer el chip") {
+        if big(ui, "⬇", t!("Leer", "Read"), NAVY, idle, t!("Leer el chip", "Read the chip")) {
             self.start(ctx, Op::Read);
         }
-        if big(ui, "✔", "Verificar", OKGREEN, idle, "Comparar el chip con la memoria") {
+        if big(ui, "✔", t!("Verificar", "Verify"), OKGREEN, idle, t!("Comparar el chip con la memoria", "Compare the chip with memory")) {
             self.start(ctx, Op::Verify(self.image.clone()));
         }
-        if big(ui, "✖", "Borrar", Color32::from_rgb(0x90, 0x40, 0x00), idle, "Borrar o comprobar borrado") {
+        if big(
+            ui,
+            "✖",
+            t!("Borrar", "Erase"),
+            Color32::from_rgb(0x90, 0x40, 0x00),
+            idle,
+            t!("Borrar o comprobar borrado", "Erase or check that it is erased"),
+        ) {
             self.show_erase = true;
         }
-        if big(ui, "□", "Blank", DARK, idle, "Comprobar si el chip está en blanco") {
+        if big(ui, "□", "Blank", DARK, idle, t!("Comprobar si el chip está en blanco", "Check whether the chip is blank")) {
             self.start(ctx, Op::Blank);
         }
         ui.add_space(8.0);
-        if big(ui, "📂", "Cargar", DARK, idle, "Cargar un archivo HEX") {
-            if let Some(p) = rfd::FileDialog::new().add_filter("Archivo HEX", &["hex", "HEX"]).pick_file() {
+        if big(ui, "📂", t!("Cargar", "Load"), DARK, idle, t!("Cargar un archivo HEX", "Load a HEX file")) {
+            if let Some(p) = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]).pick_file() {
                 self.load_hex(p);
             }
         }
-        if big(ui, "💾", "Guardar", DARK, true, "Guardar la memoria en un HEX") {
+        if big(ui, "💾", t!("Guardar", "Save"), DARK, true, t!("Guardar la memoria en un HEX", "Save memory to a HEX file")) {
             self.save_hex();
         }
-        if big(ui, "⏱", "CALIB", DARK, idle, "Leer o escribir OSCAL") {
+        if big(ui, "⏱", "CALIB", DARK, idle, t!("Leer o escribir OSCAL", "Read or write OSCAL")) {
             self.show_cal = true;
         }
-        if big(ui, "⚙", "Fusibles", DARK, true, "Editar fusibles") {
+        if big(ui, "⚙", t!("Fusibles", "Fuses"), DARK, true, t!("Editar fusibles", "Edit fuses")) {
             self.sync_fuse_text();
             self.show_fuses = true;
         }
-        if big(ui, "⟳", "Recargar", DARK, idle, "Recargar el archivo HEX") {
+        if big(ui, "⟳", t!("Recargar", "Reload"), DARK, idle, t!("Recargar el archivo HEX", "Reload the HEX file")) {
             self.reload();
         }
-        if big(ui, "✚", "Fusionar", DARK, idle, "Fusionar otro archivo HEX") {
+        if big(ui, "✚", t!("Fusionar", "Merge"), DARK, idle, t!("Fusionar otro archivo HEX", "Merge another HEX file")) {
             self.merge_hex();
         }
-        if big(ui, "ℹ", "Info chip", DARK, idle, "Leer el ID y los fusibles del chip") {
+        if big(ui, "ℹ", t!("Info chip", "Chip info"), DARK, idle, t!("Leer el ID y los fusibles del chip", "Read the chip ID and fuses"))
+        {
             self.start(ctx, Op::Info);
         }
-        if big(ui, "🔌", "ICSP", DARK, true, "Dónde conectar los cables para grabar el PIC en su circuito") {
+        if big(
+            ui,
+            "🔌",
+            "ICSP",
+            DARK,
+            true,
+            t!("Dónde conectar los cables para grabar el PIC en su circuito", "Where to connect the wires to program the PIC in circuit"),
+        ) {
             self.show_icsp = true;
         }
         if self.busy.is_some() {
@@ -1386,7 +1603,7 @@ impl App {
                     ui.set_width(width);
                     let search = ui.add(
                         egui::TextEdit::singleline(&mut self.chip_filter)
-                            .hint_text("🔍 buscar (ej. 16F88, 12F6, 18F45)")
+                            .hint_text(t!("🔍 buscar (ej. 16F88, 12F6, 18F45)", "🔍 search (e.g. 16F88, 12F6, 18F45)"))
                             .desired_width(f32::INFINITY),
                     );
                     if self.chip_popup_focus {
@@ -1399,7 +1616,7 @@ impl App {
                     }
                     ui.horizontal(|ui| {
                         let mut show = show_hidden;
-                        if ui.checkbox(&mut show, "Mostrar ocultos (INCLUDE=N)").changed() {
+                        if ui.checkbox(&mut show, t!("Mostrar ocultos (INCLUDE=N)", "Show hidden (INCLUDE=N)")).changed() {
                             self.only_included = !show;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1422,12 +1639,25 @@ impl App {
                     }
                     let mut out = area.show(ui, |ui| {
                         if groups.is_empty() {
-                            ui.label(RichText::new("Ningún chip coincide. Puede añadirlo con ➕ Nuevo.").color(GRAY));
+                            ui.label(
+                                RichText::new(t!(
+                                    "Ningún chip coincide. Puede añadirlo con ➕ Nuevo.",
+                                    "No chip matches. You can add it with ➕ New."
+                                ))
+                                .color(GRAY),
+                            );
                         }
                         for (group, indices) in &groups {
                             let in_favs = group == favorites::FAVORITES;
-                            let special = in_favs || group == favorites::OWN || group == "Otros";
-                            let title = if special { group.clone() } else { format!("PIC{group}") };
+                            let title = if group == favorites::FAVORITES {
+                                t!("★ Favoritos", "★ Favorites").to_string()
+                            } else if group == favorites::OWN {
+                                t!("✏ Chips propios", "✏ Custom chips").to_string()
+                            } else if group == "Otros" {
+                                t!("Otros", "Other").to_string()
+                            } else {
+                                format!("PIC{group}")
+                            };
                             let header =
                                 egui::CollapsingHeader::new(RichText::new(format!("{title}  ({})", indices.len())).strong().color(NAVY))
                                     // Otro id al buscar, para no dejar abiertas las familias que la persona tenía cerradas.
@@ -1459,9 +1689,9 @@ impl App {
                                             // Estrella de favorito, a la derecha del todo (no cierra la lista).
                                             let fav = self.favs.has(&c.name);
                                             let (icon, color, hint) = if fav {
-                                                ("★", gold, "Quitar de favoritos")
+                                                ("★", gold, t!("Quitar de favoritos", "Remove from favorites"))
                                             } else {
-                                                ("☆", GRAY, "Marcar como favorito")
+                                                ("☆", GRAY, t!("Marcar como favorito", "Add to favorites"))
                                             };
                                             let b = egui::Button::new(RichText::new(icon).size(15.0).color(color)).frame(false);
                                             ui.add_space(8.0);
@@ -1505,7 +1735,7 @@ impl App {
             // En una captura no se toca el archivo de la persona.
             let saved = if self.shot.is_some() { Ok(()) } else { self.favs.save() };
             if let Err(e) = saved {
-                self.push_log(format!("No se pudieron guardar los favoritos: {e}"), BAD);
+                self.push_log(tf!("No se pudieron guardar los favoritos: {e}", "Could not save the favorites: {e}"), BAD);
             }
             ctx.request_repaint();
         }
@@ -1524,11 +1754,11 @@ impl App {
 
     fn chip_panel(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
-        ui.label(RichText::new("Selector de chip").strong());
+        ui.label(RichText::new(t!("Selector de chip", "Chip selector")).strong());
         let c = self.chip();
         let mut current = if c.user { format!("✏ {}", c.name) } else { c.name.clone() };
         if !c.include {
-            current.push_str("  (oculto)");
+            current.push_str(t!("  (oculto)", "  (hidden)"));
         }
         // Botón que abre el panel de chips (no se usa ComboBox: se cerraba al hacer clic en la búsqueda).
         let w = ui.available_width() - 4.0;
@@ -1544,24 +1774,44 @@ impl App {
             self.chip_select_popup(ui.ctx(), btn.rect);
         }
         ui.horizontal(|ui| {
-            if ui.small_button("➕ Nuevo").on_hover_text("Añadir un PIC que la lista no tiene (copia este como base)").clicked() {
+            if ui
+                .small_button(t!("➕ Nuevo", "➕ New"))
+                .on_hover_text(t!(
+                    "Añadir un PIC que la lista no tiene (copia este como base)",
+                    "Add a PIC missing from the list (copies this one)"
+                ))
+                .clicked()
+            {
                 self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
             }
             if ui
-                .small_button("✏ Editar")
-                .on_hover_text("Cambiar los parámetros de grabado de este chip (también los ocultos). Se guarda como versión propia")
+                .small_button(t!("✏ Editar", "✏ Edit"))
+                .on_hover_text(t!(
+                    "Cambiar los parámetros de grabado de este chip (también los ocultos). Se guarda como versión propia",
+                    "Change this chip's programming parameters (hidden ones too). Saved as your own version"
+                ))
                 .clicked()
             {
                 self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), false));
             }
-            if ui.small_button("✚ Duplicar").on_hover_text("Crear otro chip a partir de este").clicked() {
+            if ui
+                .small_button(t!("✚ Duplicar", "✚ Duplicate"))
+                .on_hover_text(t!("Crear otro chip a partir de este", "Create another chip from this one"))
+                .clicked()
+            {
                 self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
             }
         });
         let chip = self.chip().clone();
         ui.add_space(2.0);
-        let icsp = egui::Button::new(RichText::new("🔌 Ver conexión ICSP").color(Color32::from_rgb(0x24, 0x57, 0xA6))).fill(Color32::WHITE);
-        if ui.add_sized([w, 26.0], icsp).on_hover_text("Dónde va cada cable del conector ICSP en este PIC").clicked() {
+        let icsp =
+            egui::Button::new(RichText::new(t!("🔌 Ver conexión ICSP", "🔌 Show ICSP wiring")).color(Color32::from_rgb(0x24, 0x57, 0xA6)))
+                .fill(Color32::WHITE);
+        if ui
+            .add_sized([w, 26.0], icsp)
+            .on_hover_text(t!("Dónde va cada cable del conector ICSP en este PIC", "Where each ICSP wire goes on this PIC"))
+            .clicked()
+        {
             self.show_icsp = true;
         }
         ui.add_space(4.0);
@@ -1575,16 +1825,20 @@ impl App {
                 });
                 ui.end_row();
             };
-            row(ui, "ROM", format!("{} palabras", chip.rom_size));
+            row(ui, "ROM", tf!("{} palabras", "{} words", chip.rom_size));
             row(ui, "EEPROM", format!("{} bytes", chip.eeprom_size));
-            row(ui, "Núcleo", format!("{} · {}", chip.core_type, chip.family().label()));
-            row(ui, "Tipo", if chip.flash { "Flash".into() } else { "OTP / EPROM".to_string() });
-            row(ui, "Chip ID", if chip.has_chip_id() { format!("{:04X}", chip.chip_id) } else { "sin ID".into() });
-            row(ui, "Encapsulado", if chip.socket == "0pin" { "solo ICSP".into() } else { chip.socket.clone() });
+            row(ui, t!("Núcleo", "Core"), format!("{} · {}", chip.core_type, chip.family().label()));
+            row(ui, t!("Tipo", "Type"), if chip.flash { "Flash".into() } else { "OTP / EPROM".to_string() });
+            row(ui, "Chip ID", if chip.has_chip_id() { format!("{:04X}", chip.chip_id) } else { t!("sin ID", "no ID").into() });
+            row(
+                ui,
+                t!("Encapsulado", "Package"),
+                if chip.socket == "0pin" { t!("solo ICSP", "ICSP only").into() } else { chip.socket.clone() },
+            );
             row(ui, "ICSP", icsp_view::summary(&chip).into());
             let eff = self.s.apply(&chip);
-            let mark = |changed: bool| if changed { " (cambiado)" } else { "" };
-            row(ui, "Encendido", format!("{}{}", eff.power_sequence, mark(eff.power_sequence != chip.power_sequence)));
+            let mark = |changed: bool| if changed { t!(" (cambiado)", " (changed)") } else { "" };
+            row(ui, t!("Encendido", "Power-up"), format!("{}{}", eff.power_sequence, mark(eff.power_sequence != chip.power_sequence)));
             row(
                 ui,
                 "ProgramDelay",
@@ -1595,25 +1849,29 @@ impl App {
                     mark(eff.program_delay != chip.program_delay)
                 ),
             );
-            row(ui, "Fusibles", chip.blank_fuses().iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "));
+            row(ui, t!("Fusibles", "Fuses"), chip.blank_fuses().iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "));
             if chip.cal_word {
-                row(ui, "Calibración", "OSCCAL en la última palabra".into());
+                row(ui, t!("Calibración", "Calibration"), t!("OSCCAL en la última palabra", "OSCCAL in the last word").into());
             }
             if chip.cp_warn {
-                row(ui, "Aviso", "protección de código".into());
+                row(ui, t!("Aviso", "Warning"), t!("protección de código", "code protection").into());
             }
         });
         ui.add_space(6.0);
         draw_socket(ui, &chip, self.icsp_mode);
         ui.add_space(4.0);
-        ui.label(RichText::new(format!("Lista: {}", short(&self.chips_source, 38))).size(11.0).color(GRAY));
+        ui.label(RichText::new(tf!("Lista: {}", "List: {}", short(&self.chips_source, 38))).size(11.0).color(GRAY));
     }
 
     fn memory_view(&mut self, ui: &mut egui::Ui) {
         let chip = self.chip().clone();
         // Si no cabe todo en una fila, rótulos cortos; el archivo y los cambios van siempre debajo.
         let compact = ui.available_width() < 660.0;
-        let labels = if compact { ["ROM", "EEPROM", "Config."] } else { ["ROM (programa)", "EEPROM (datos)", "Configuración"] };
+        let labels = if compact {
+            ["ROM", "EEPROM", "Config."]
+        } else {
+            [t!("ROM (programa)", "ROM (program)"), t!("EEPROM (datos)", "EEPROM (data)"), t!("Configuración", "Configuration")]
+        };
         ui.horizontal(|ui| {
             for (t, label) in [Tab::Rom, Tab::Eeprom, Tab::Config].into_iter().zip(labels) {
                 ui.selectable_value(&mut self.tab, t, RichText::new(label).size(14.0));
@@ -1621,8 +1879,11 @@ impl App {
             ui.add_space(12.0);
             self.ro_rw_toggle(ui, compact);
             if ui
-                .small_button(if compact { "📝 Editor…" } else { "📝 Editor de código…" })
-                .on_hover_text("Tablas de ROM y EEPROM (también con doble clic en el visor)")
+                .small_button(if compact { "📝 Editor…" } else { t!("📝 Editor de código…", "📝 Code editor…") })
+                .on_hover_text(t!(
+                    "Tablas de ROM y EEPROM (también con doble clic en el visor)",
+                    "ROM and EEPROM tables (also by double-clicking the viewer)"
+                ))
                 .clicked()
             {
                 self.open_code_editor();
@@ -1631,13 +1892,17 @@ impl App {
         ui.horizontal(|ui| {
             let edits = self.edited_rom.len() + self.edited_ee.len();
             if edits > 0 {
-                ui.label(RichText::new(format!("{edits} cambio(s) sin grabar")).color(EDITED))
-                    .on_hover_text("Valores cambiados a mano (en naranja). Se graban con Programar o se guardan con Guardar.");
+                ui.label(RichText::new(tf!("{edits} cambio(s) sin grabar", "{edits} unwritten change(s)")).color(EDITED)).on_hover_text(
+                    t!(
+                        "Valores cambiados a mano (en naranja). Se graban con Programar o se guardan con Guardar.",
+                        "Values changed by hand (orange). Write them with Program or keep them with Save."
+                    ),
+                );
             }
-            let f = self.file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(sin archivo)".into());
+            let f = self.file.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| t!("(sin archivo)", "(no file)").into());
             // Se corta por delante: lo que importa es el nombre, al final de la ruta.
             let chars = ((ui.available_width() - 70.0) / 8.0).max(12.0) as usize;
-            ui.label(RichText::new("Archivo:").color(GRAY));
+            ui.label(RichText::new(t!("Archivo:", "File:")).color(GRAY));
             ui.add(egui::Label::new(RichText::new(short(&f, chars)).monospace().color(NAVY)).truncate()).on_hover_text(&f);
         });
         ui.separator();
@@ -1645,14 +1910,18 @@ impl App {
             Tab::Rom => {
                 let used = self.image.used_rom_words(&chip);
                 ui.label(
-                    RichText::new(format!(
+                    RichText::new(tf!(
                         "{} de {} palabras con datos{}",
+                        "{} of {} words with data{}",
                         used,
                         chip.rom_size,
                         if self.edit_hex {
-                            " — clic en una palabra para editarla, doble clic para el editor de código"
+                            t!(
+                                " — clic en una palabra para editarla, doble clic para el editor de código",
+                                " — click a word to edit it, double-click for the code editor"
+                            )
                         } else {
-                            " — doble clic para abrir el editor de código"
+                            t!(" — doble clic para abrir el editor de código", " — double-click to open the code editor")
                         }
                     ))
                     .color(GRAY),
@@ -1706,7 +1975,7 @@ impl App {
             }
             Tab::Eeprom => {
                 if chip.eeprom_size == 0 {
-                    ui.label("Este chip no tiene EEPROM.");
+                    ui.label(t!("Este chip no tiene EEPROM.", "This chip has no EEPROM."));
                     return;
                 }
                 // 16 bytes por fila con su texto necesitan unos 570 px; si no caben, 8 por fila.
@@ -1761,9 +2030,9 @@ impl App {
             }
             Tab::Config => {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    ui.label(RichText::new("Palabras de fusibles").strong());
+                    ui.label(RichText::new(t!("Palabras de fusibles", "Fuse words")).strong());
                     for (k, f) in self.image.fuses.iter().enumerate() {
-                        ui.label(RichText::new(format!("Fusible {}: {f:04X}", k + 1)).monospace().size(15.0).color(NAVY));
+                        ui.label(RichText::new(tf!("Fusible {}: {f:04X}", "Fuse {}: {f:04X}", k + 1)).monospace().size(15.0).color(NAVY));
                     }
                     ui.add_space(6.0);
                     ui.label(
@@ -1774,15 +2043,15 @@ impl App {
                         .monospace(),
                     );
                     if let Some(c) = self.image.cal {
-                        ui.label(RichText::new(format!("Calibración leída: {c:04X}")).monospace());
+                        ui.label(RichText::new(tf!("Calibración leída: {c:04X}", "Calibration read: {c:04X}")).monospace());
                     }
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Significado de los fusibles").strong());
-                    ui.label(RichText::new("Pase el ratón por ℹ para un resumen o haga clic para ver toda la información; ⚠ marca opciones que suelen dar problemas.").size(12.0).color(GRAY));
+                    ui.label(RichText::new(t!("Significado de los fusibles", "What the fuses mean")).strong());
+                    ui.label(RichText::new(t!("Pase el ratón por ℹ para un resumen o haga clic para ver toda la información; ⚠ marca opciones que suelen dar problemas.", "Hover ℹ for a summary or click it for full information; ⚠ marks options that often cause trouble.")).size(12.0).color(GRAY));
                     egui::Grid::new("fuse_meaning").striped(true).num_columns(4).show(ui, |ui| {
                         for (li, l) in chip.lists.iter().enumerate() {
                             let word = *self.image.fuses.get(l.fuse).unwrap_or(&0xFFFF);
-                            let sel = l.selected(word).map(|i| l.options[i].name.clone()).unwrap_or_else(|| "(valor no listado)".into());
+                            let sel = l.selected(word).map(|i| l.options[i].name.clone()).unwrap_or_else(|| t!("(valor no listado)", "(value not listed)").into());
                             ui.label(RichText::new(format!("F{}", l.fuse + 1)).color(GRAY));
                             ui.horizontal(|ui| {
                                 ui.label(&l.name).on_hover_text(crate::fusehelp::tooltip(&l.name));
@@ -1811,14 +2080,14 @@ impl App {
         let chip = self.chip().clone();
         if self.show_fuses {
             let mut open = true;
-            egui::Window::new("Editar fusibles")
+            egui::Window::new(t!("Editar fusibles", "Edit fuses"))
                 .open(&mut open)
                 .collapsible(false)
                 .default_width(470.0)
                 .max_height(560.0)
                 .show(ctx, |ui| {
-                    ui.label(RichText::new(format!("{} — elija cada opción", chip.name)).strong());
-                    ui.label(RichText::new("ℹ junto al nombre: qué afecta y para qué sirve (clic para ver más). ⚠ en naranja: opciones que suelen causar fallas.").size(12.0).color(GRAY));
+                    ui.label(RichText::new(tf!("{} — elija cada opción", "{} — choose each option", chip.name)).strong());
+                    ui.label(RichText::new(t!("ℹ junto al nombre: qué afecta y para qué sirve (clic para ver más). ⚠ en naranja: opciones que suelen causar fallas.", "ℹ next to a name: what it affects and what it is for (click for more). ⚠ in orange: options that often cause failures.")).size(12.0).color(GRAY));
                     // Que los botones de abajo se vean siempre, también en una ventana baja.
                     let list_h = (ctx.screen_rect().height() - 300.0).clamp(140.0, 380.0);
                     egui::ScrollArea::vertical().max_height(list_h).show(ui, |ui| {
@@ -1833,7 +2102,7 @@ impl App {
                                     ui.label(format!("{} (F{})", l.name, l.fuse + 1)).on_hover_text(crate::fusehelp::tooltip(&l.name));
                                     self.fuse_info_button(ui, li, &l.name);
                                 });
-                                let text = sel.map(|i| l.options[i].name.clone()).unwrap_or_else(|| "(otro)".into());
+                                let text = sel.map(|i| l.options[i].name.clone()).unwrap_or_else(|| t!("(otro)", "(other)").into());
                                 egui::ComboBox::from_id_salt(("fl", li)).width(220.0).selected_text(text.clone()).show_ui(ui, |ui| {
                                     for (oi, o) in l.options.iter().enumerate() {
                                         let r = ui.selectable_label(sel == Some(oi), &o.name);
@@ -1866,7 +2135,7 @@ impl App {
                         });
                     });
                     ui.separator();
-                    ui.label(RichText::new("Valor de los fusibles (hex)").strong());
+                    ui.label(RichText::new(t!("Valor de los fusibles (hex)", "Fuse values (hex)")).strong());
                     egui::Grid::new("fuse_hex").num_columns(10).spacing([6.0, 4.0]).show(ui, |ui| {
                         for k in 0..self.image.fuses.len() {
                             if k > 0 && k % 5 == 0 {
@@ -1894,11 +2163,11 @@ impl App {
                         }
                     });
                     ui.horizontal(|ui| {
-                        if ui.button("Valores en blanco del chip").clicked() {
+                        if ui.button(t!("Valores en blanco del chip", "Chip blank values")).clicked() {
                             self.image.fuses = chip.blank_fuses();
                             self.sync_fuse_text();
                         }
-                        if ui.button("Cerrar").clicked() {
+                        if ui.button(t!("Cerrar", "Close")).clicked() {
                             self.show_fuses = false;
                         }
                     });
@@ -1910,8 +2179,8 @@ impl App {
         if self.show_port {
             let mut open = true;
             let mut ping = false;
-            egui::Window::new("Puerto serie").open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
-                ui.label("Puerto del programador");
+            egui::Window::new(t!("Puerto serie", "Serial port")).open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
+                ui.label(t!("Puerto del programador", "Programmer port"));
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_id_salt("ports").width(260.0).selected_text(&self.s.port).show_ui(ui, |ui| {
                         for p in self.ports.clone() {
@@ -1922,39 +2191,56 @@ impl App {
                         }
                     });
                     ui.add(egui::TextEdit::singleline(&mut self.s.port).desired_width(80.0));
-                    if ui.button("Buscar").clicked() {
+                    if ui.button(t!("Buscar", "Scan")).clicked() {
                         self.ports = protocol::list_ports_detailed();
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Velocidad");
+                    ui.label(t!("Velocidad", "Speed"));
                     for b in [9600u32, 19200, 38400, 57600] {
                         ui.radio_value(&mut self.s.baud, b, b.to_string());
                     }
                 });
-                ui.checkbox(&mut self.s.simulate, "Usar programador simulado (sin placa)");
+                ui.checkbox(&mut self.s.simulate, t!("Usar programador simulado (sin placa)", "Use simulated programmer (no board)"));
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.s.usb_direct, "PL2303 directo por USB (driver propio, sin puerto COM)");
-                    if ui.button("Guía del driver propio").clicked() {
+                    ui.checkbox(
+                        &mut self.s.usb_direct,
+                        t!(
+                            "PL2303 directo por USB (driver propio, sin puerto COM)",
+                            "PL2303 over direct USB (built-in driver, no COM port)"
+                        ),
+                    );
+                    if ui.button(t!("Guía del driver propio", "Built-in driver guide")).clicked() {
                         self.show_driver_guide = true;
                     }
                 });
                 if self.s.usb_direct {
                     let found = crate::pl2303::list();
                     if found.is_empty() {
-                        ui.label(RichText::new("No hay ningún PL2303 con WinUSB: conecte la placa y siga la guía.").color(BAD));
+                        ui.label(
+                            RichText::new(t!(
+                                "No hay ningún PL2303 con WinUSB: conecte la placa y siga la guía.",
+                                "No PL2303 with WinUSB found: plug in the board and follow the guide."
+                            ))
+                            .color(BAD),
+                        );
                     }
                     for a in found {
                         ui.label(
-                            RichText::new(format!(
+                            RichText::new(tf!(
                                 "USB {:04X}:{:04X}  {}  revisión {} ({:04X})  driver {} {}",
+                                "USB {:04X}:{:04X}  {}  revision {} ({:04X})  driver {} {}",
                                 a.vid,
                                 a.pid,
                                 a.product,
                                 a.revision(),
                                 a.bcd_device,
                                 a.driver,
-                                if a.ready() { "› listo" } else { "› falta cambiarlo a WinUSB (vea la guía)" }
+                                if a.ready() {
+                                    t!("› listo", "› ready")
+                                } else {
+                                    t!("› falta cambiarlo a WinUSB (vea la guía)", "› still needs WinUSB (see the guide)")
+                                }
                             ))
                             .monospace()
                             .color(if a.ready() { OKGREEN } else { BAD }),
@@ -1963,12 +2249,15 @@ impl App {
                 }
                 if self.ports.is_empty() {
                     ui.label(
-                        RichText::new("No se encontraron puertos serie: revise el cable y que el driver del chip USB-serie esté instalado")
-                            .color(BAD),
+                        RichText::new(t!(
+                            "No se encontraron puertos serie: revise el cable y que el driver del chip USB-serie esté instalado",
+                            "No serial ports found: check the cable and that the USB-serial driver is installed"
+                        ))
+                        .color(BAD),
                     );
                 }
                 ui.separator();
-                ui.label(RichText::new("Adaptadores USB-serie conectados").strong());
+                ui.label(RichText::new(t!("Adaptadores USB-serie conectados", "Connected USB-serial adapters")).strong());
                 for p in &self.ports {
                     let selected = p.name == self.s.port;
                     ui.label(RichText::new(format!("{}  {}  {}", p.name, p.chip, p.description)).monospace().color(if selected {
@@ -1982,10 +2271,10 @@ impl App {
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(self.busy.is_none(), egui::Button::new("Probar conexión")).clicked() {
+                    if ui.add_enabled(self.busy.is_none(), egui::Button::new(t!("Probar conexión", "Test connection"))).clicked() {
                         ping = true;
                     }
-                    if ui.button("Aceptar").clicked() {
+                    if ui.button(t!("Aceptar", "OK")).clicked() {
                         self.s.save();
                         self.show_port = false;
                     }
@@ -2003,17 +2292,23 @@ impl App {
         if self.show_erase {
             let mut open = true;
             let mut go = None;
-            egui::Window::new("Borrar").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-                ui.radio_value(&mut self.erase_chip, false, "Comprobar borrado (blank check)");
-                ui.radio_value(&mut self.erase_chip, true, "Borrar el chip");
+            egui::Window::new(t!("Borrar", "Erase")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+                ui.radio_value(&mut self.erase_chip, false, t!("Comprobar borrado (blank check)", "Check that it is erased (blank check)"));
+                ui.radio_value(&mut self.erase_chip, true, t!("Borrar el chip", "Erase the chip"));
                 if !chip.flash {
-                    ui.label(RichText::new("Este chip no es Flash: solo se puede comprobar").color(BAD));
+                    ui.label(
+                        RichText::new(t!(
+                            "Este chip no es Flash: solo se puede comprobar",
+                            "This chip is not Flash: it can only be checked"
+                        ))
+                        .color(BAD),
+                    );
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Aceptar").clicked() {
+                    if ui.button(t!("Aceptar", "OK")).clicked() {
                         go = Some(if self.erase_chip { Op::Erase } else { Op::Blank });
                     }
-                    if ui.button("Cancelar").clicked() {
+                    if ui.button(t!("Cancelar", "Cancel")).clicked() {
                         self.show_erase = false;
                     }
                 });
@@ -2029,34 +2324,40 @@ impl App {
         if self.show_cal {
             let mut open = true;
             let mut go = None;
-            egui::Window::new("OSCAL / calibración").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-                if !chip.cal_word {
-                    ui.label(RichText::new(format!("{} no usa palabra de calibración", chip.name)).color(GRAY));
-                }
-                if let Some(c) = self.image.cal {
-                    ui.label(RichText::new(format!("Último valor leído: {c:04X}")).monospace());
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Valor OSCAL (hex)");
-                    ui.add(egui::TextEdit::singleline(&mut self.cal_text).desired_width(60.0).font(egui::TextStyle::Monospace));
-                });
-                if (0x3400..=0x34FF).contains(&u16::from_str_radix(self.cal_text.trim(), 16).unwrap_or(0)) {
-                    ui.label(RichText::new("RETLW (formato correcto)").color(OKGREEN));
-                }
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(self.busy.is_none(), egui::Button::new("Leer")).clicked() {
-                        go = Some(Op::Info);
+            egui::Window::new(t!("OSCAL / calibración", "OSCAL / calibration")).open(&mut open).collapsible(false).resizable(false).show(
+                ctx,
+                |ui| {
+                    if !chip.cal_word {
+                        ui.label(
+                            RichText::new(tf!("{} no usa palabra de calibración", "{} does not use a calibration word", chip.name))
+                                .color(GRAY),
+                        );
                     }
-                    if ui.add_enabled(self.busy.is_none() && chip.cal_word, egui::Button::new("Escribir")).clicked() {
-                        if let Ok(v) = u16::from_str_radix(self.cal_text.trim(), 16) {
-                            go = Some(Op::WriteCal(v));
+                    if let Some(c) = self.image.cal {
+                        ui.label(RichText::new(tf!("Último valor leído: {c:04X}", "Last value read: {c:04X}")).monospace());
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(t!("Valor OSCAL (hex)", "OSCAL value (hex)"));
+                        ui.add(egui::TextEdit::singleline(&mut self.cal_text).desired_width(60.0).font(egui::TextStyle::Monospace));
+                    });
+                    if (0x3400..=0x34FF).contains(&u16::from_str_radix(self.cal_text.trim(), 16).unwrap_or(0)) {
+                        ui.label(RichText::new(t!("RETLW (formato correcto)", "RETLW (valid format)")).color(OKGREEN));
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(self.busy.is_none(), egui::Button::new(t!("Leer", "Read"))).clicked() {
+                            go = Some(Op::Info);
                         }
-                    }
-                    if ui.button("Cerrar").clicked() {
-                        self.show_cal = false;
-                    }
-                });
-            });
+                        if ui.add_enabled(self.busy.is_none() && chip.cal_word, egui::Button::new(t!("Escribir", "Write"))).clicked() {
+                            if let Ok(v) = u16::from_str_radix(self.cal_text.trim(), 16) {
+                                go = Some(Op::WriteCal(v));
+                            }
+                        }
+                        if ui.button(t!("Cerrar", "Close")).clicked() {
+                            self.show_cal = false;
+                        }
+                    });
+                },
+            );
             if let Some(op) = go {
                 self.start(ctx, op);
             }
@@ -2066,10 +2367,10 @@ impl App {
         }
         if self.show_chip_list {
             let mut open = true;
-            egui::Window::new("Lista de chips").open(&mut open).default_size([520.0, 420.0]).show(ctx, |ui| {
+            egui::Window::new(t!("Lista de chips", "Chip list")).open(&mut open).default_size([520.0, 420.0]).show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     egui::Grid::new("chips").striped(true).num_columns(5).show(ui, |ui| {
-                        for h in ["Chip", "ROM", "EEPROM", "Núcleo", "Zócalo"] {
+                        for h in ["Chip", "ROM", "EEPROM", t!("Núcleo", "Core"), t!("Zócalo", "Socket")] {
                             ui.label(RichText::new(h).strong());
                         }
                         ui.end_row();
@@ -2092,19 +2393,20 @@ impl App {
         if let Some((path, report)) = self.fw_report.clone() {
             let mut open = true;
             let mut load = false;
-            egui::Window::new("Firmware del programador").open(&mut open).default_width(620.0).show(ctx, |ui| {
+            egui::Window::new(t!("Firmware del programador", "Programmer firmware")).open(&mut open).default_width(620.0).show(ctx, |ui| {
                 ui.label(RichText::new(path.display().to_string()).monospace().color(NAVY));
                 ui.separator();
                 for l in &report.lines {
-                    let color = if l.contains("ACTIVADA") || l.contains("no reconocido") { BAD } else { DARK };
+                    let color =
+                        if ["ACTIVADA", "no reconocido", "ENABLED", "not recognized"].iter().any(|k| l.contains(k)) { BAD } else { DARK };
                     ui.label(RichText::new(l).monospace().size(12.5).color(color));
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button("Abrir para grabarlo en un 16F628A").clicked() {
+                    if ui.button(t!("Abrir para grabarlo en un 16F628A", "Open it to write it to a 16F628A")).clicked() {
                         load = true;
                     }
-                    if ui.button("Copiar informe").clicked() {
+                    if ui.button(t!("Copiar informe", "Copy report")).clicked() {
                         ui.ctx().copy_text(report.lines.join("\n"));
                     }
                 });
@@ -2114,11 +2416,15 @@ impl App {
                     self.select_chip(i);
                     self.load_hex(path.clone());
                     self.push_log(
-                        "Firmware abierto para un 16F628A: grábelo con OTRA placa; esta no puede grabar su propio chip".into(),
+                        t!(
+                            "Firmware abierto para un 16F628A: grábelo con OTRA placa; esta no puede grabar su propio chip",
+                            "Firmware opened for a 16F628A: write it with ANOTHER board; this one cannot program its own chip"
+                        )
+                        .into(),
                         NAVY,
                     );
                 } else {
-                    self.push_log("La lista de chips no tiene el 16F628A".into(), BAD);
+                    self.push_log(t!("La lista de chips no tiene el 16F628A", "The chip list has no 16F628A").into(), BAD);
                 }
             }
             if !open {
@@ -2127,41 +2433,74 @@ impl App {
         }
         if self.show_driver_guide {
             let mut open = true;
-            egui::Window::new("Driver propio para el PL2303").open(&mut open).default_size([620.0, 480.0]).show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.label(RichText::new(crate::pl2303::GUIDE).monospace().size(12.5));
+            egui::Window::new(t!("Driver propio para el PL2303", "Built-in driver for the PL2303"))
+                .open(&mut open)
+                .default_size([620.0, 480.0])
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.label(RichText::new(crate::pl2303::guide()).monospace().size(12.5));
+                    });
                 });
-            });
             self.show_driver_guide = open;
         }
         if self.show_notes {
             let mut open = true;
-            egui::Window::new("Notas: 16F887, chipdata.cid y velocidad").open(&mut open).default_size([640.0, 520.0]).show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.label(RichText::new(crate::notes::TEXT).monospace().size(12.5));
+            egui::Window::new(t!("Notas: 16F887, chipdata.cid y velocidad", "Notes: 16F887, chipdata.cid and speed"))
+                .open(&mut open)
+                .default_size([640.0, 520.0])
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.label(RichText::new(crate::notes::text()).monospace().size(12.5));
+                    });
                 });
-            });
             self.show_notes = open;
         }
         if self.show_protocol {
             let mut open = true;
-            egui::Window::new("Protocolo").open(&mut open).collapsible(false).show(ctx, |ui| {
-                ui.label("Protocolo serie P18A del firmware K150 (8N1, reinicio por DTR).");
-                ui.label("Al reiniciar la placa envía 'B' y el tipo de firmware (3 = K150).");
-                ui.label("Cada operación: 'P' › 'P', configurar chip (3) › 'I', voltajes (4) › 'V',");
-                ui.label("comando, voltajes apagados (5) › 'v' y salir (1) › 'Q'.");
-                ui.label(format!("Programador elegido: {}  •  {} a {} baudios", self.s.programmer, self.s.port, self.s.baud));
+            egui::Window::new(t!("Protocolo", "Protocol")).open(&mut open).collapsible(false).show(ctx, |ui| {
+                ui.label(t!(
+                    "Protocolo serie P18A del firmware K150 (8N1, reinicio por DTR).",
+                    "P18A serial protocol of the K150 firmware (8N1, DTR reset)."
+                ));
+                ui.label(t!(
+                    "Al reiniciar la placa envía 'B' y el tipo de firmware (3 = K150).",
+                    "On reset the board sends 'B' and the firmware type (3 = K150)."
+                ));
+                ui.label(t!(
+                    "Cada operación: 'P' › 'P', configurar chip (3) › 'I', voltajes (4) › 'V',",
+                    "Each operation: 'P' › 'P', configure chip (3) › 'I', voltages on (4) › 'V',"
+                ));
+                ui.label(t!(
+                    "comando, voltajes apagados (5) › 'v' y salir (1) › 'Q'.",
+                    "command, voltages off (5) › 'v' and quit (1) › 'Q'."
+                ));
+                ui.label(tf!(
+                    "Programador elegido: {}  •  {} a {} baudios",
+                    "Selected programmer: {}  •  {} at {} baud",
+                    self.s.programmer,
+                    self.s.port,
+                    self.s.baud
+                ));
             });
             self.show_protocol = open;
         }
         if self.show_about {
             let mut open = true;
-            egui::Window::new("Acerca de").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            egui::Window::new(t!("Acerca de", "About")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
                 ui.label(RichText::new(format!("PicBrnCraft {}", env!("CARGO_PKG_VERSION"))).size(20.0).strong());
-                ui.label("Programador de microcontroladores PIC para placas K150 y compatibles.");
-                ui.label("Habla directo con la placa (protocolo P18A); no necesita MicroBrn.");
-                ui.label(format!("Lista de chips propia: {}", crate::chipdb::own_db_path().display()));
-                ui.label("También se usa desde la línea de comandos: PicBrnCraft cli help");
+                ui.label(t!(
+                    "Programador de microcontroladores PIC para placas K150 y compatibles.",
+                    "PIC microcontroller programmer for K150 and compatible boards."
+                ));
+                ui.label(t!(
+                    "Habla directo con la placa (protocolo P18A); no necesita MicroBrn.",
+                    "Talks to the board directly (P18A protocol); MicroBrn is not needed."
+                ));
+                ui.label(tf!("Lista de chips propia: {}", "App chip list: {}", crate::chipdb::own_db_path().display()));
+                ui.label(t!(
+                    "También se usa desde la línea de comandos: PicBrnCraft cli help",
+                    "It also works from the command line: PicBrnCraft cli help"
+                ));
             });
             self.show_about = open;
         }
@@ -2171,26 +2510,26 @@ impl App {
     fn power_dialog(&mut self, ctx: &egui::Context, chip: &Chip) {
         let mut open = true;
         let mut go = None;
-        egui::Window::new("Voltajes y tiempos").open(&mut open).collapsible(false).default_width(480.0).show(ctx, |ui| {
+        egui::Window::new(t!("Voltajes y tiempos", "Voltages and timing")).open(&mut open).collapsible(false).default_width(480.0).show(ctx, |ui| {
             ui.label(
-                RichText::new(format!("{}: del chip {} y ProgramDelay {}", chip.name, chip.power_sequence, chip.program_delay)).strong(),
+                RichText::new(tf!("{}: del chip {} y ProgramDelay {}", "{}: chip default {} and ProgramDelay {}", chip.name, chip.power_sequence, chip.program_delay)).strong(),
             );
-            ui.label("Los cambios valen para este chip y esta sesión; chipdata.cid no se toca.");
+            ui.label(t!("Los cambios valen para este chip y esta sesión; chipdata.cid no se toca.", "Changes apply to this chip and this session; chipdata.cid is not modified."));
             ui.add_space(4.0);
-            let from_chip = format!("Del chip ({})", chip.power_sequence);
+            let from_chip = tf!("Del chip ({})", "Chip default ({})", chip.power_sequence);
             let current = if self.s.power_override.is_empty() { from_chip.clone() } else { self.s.power_override.clone() };
             ui.horizontal(|ui| {
-                ui.label("Secuencia de encendido");
+                ui.label(t!("Secuencia de encendido", "Power-up sequence"));
                 egui::ComboBox::from_id_salt("power").width(250.0).selected_text(current).show_ui(ui, |ui| {
                     if ui.selectable_label(self.s.power_override.is_empty(), &from_chip).clicked() {
                         self.s.power_override = String::new();
                     }
                     for (name, what) in [
-                        ("Vcc", "solo VCC"),
-                        ("VccVpp1", "VCC, 8,2 ms, VPP1"),
-                        ("VccVpp2", "VCC, 8,2 ms, VPP2"),
-                        ("Vpp1Vcc", "VPP1, 8,2 ms, VCC (VPP primero)"),
-                        ("Vpp2Vcc", "VPP2, 8,2 ms, VCC (VPP primero)"),
+                        ("Vcc", t!("solo VCC", "VCC only")),
+                        ("VccVpp1", t!("VCC, 8,2 ms, VPP1", "VCC, 8.2 ms, VPP1")),
+                        ("VccVpp2", t!("VCC, 8,2 ms, VPP2", "VCC, 8.2 ms, VPP2")),
+                        ("Vpp1Vcc", t!("VPP1, 8,2 ms, VCC (VPP primero)", "VPP1, 8.2 ms, VCC (VPP first)")),
+                        ("Vpp2Vcc", t!("VPP2, 8,2 ms, VCC (VPP primero)", "VPP2, 8.2 ms, VCC (VPP first)")),
                         ("VccFastVpp1", "VCC, 16 µs, VPP1"),
                         ("VccFastVpp2", "VCC, 16 µs, VPP2"),
                         ("Vpp1FastVcc", "VPP1, 16 µs, VCC"),
@@ -2203,7 +2542,7 @@ impl App {
                 });
             });
             ui.label(
-                RichText::new("VPP1 = pin 1 del zócalo (MCLR de 28/40 pines). VPP2 = MCLR de los chips de 8/14/18 pines (inferido).")
+                RichText::new(t!("VPP1 = pin 1 del zócalo (MCLR de 28/40 pines). VPP2 = MCLR de los chips de 8/14/18 pines (inferido).", "VPP1 = socket pin 1 (MCLR of 28/40-pin chips). VPP2 = MCLR of 8/14/18-pin chips (inferred)."))
                     .color(GRAY)
                     .size(12.0),
             );
@@ -2213,26 +2552,26 @@ impl App {
                 if ui.add(egui::DragValue::new(&mut d).range(1..=255)).changed() {
                     self.s.delay_override = if d == chip.program_delay { 0 } else { d };
                 }
-                ui.label(format!("≈ {:.1} ms por escritura (unidad ≈ 0,1 ms)", d as f32 * 0.0987));
-                if ui.button("Del chip").clicked() {
+                ui.label(tf!("≈ {:.1} ms por escritura (unidad ≈ 0,1 ms)", "≈ {:.1} ms per write (unit ≈ 0.1 ms)", d as f32 * 0.0987));
+                if ui.button(t!("Del chip", "Chip default")).clicked() {
                     self.s.delay_override = 0;
                 }
             });
             ui.separator();
-            ui.label(RichText::new("Prueba de voltajes").strong());
+            ui.label(RichText::new(t!("Prueba de voltajes", "Voltage test")).strong());
             ui.label(
-                RichText::new("SAQUE EL CHIP DEL ZÓCALO. Enciende VCC y VPP con la secuencia elegida y los deja encendidos para medirlos.")
+                RichText::new(t!("SAQUE EL CHIP DEL ZÓCALO. Enciende VCC y VPP con la secuencia elegida y los deja encendidos para medirlos.", "REMOVE THE CHIP FROM THE SOCKET. Turns VCC and VPP on with the chosen sequence and leaves them on so you can measure."))
                     .color(BAD),
             );
             ui.horizontal(|ui| {
-                ui.label("Segundos");
+                ui.label(t!("Segundos", "Seconds"));
                 ui.add(egui::DragValue::new(&mut self.s.vtest_secs).range(1..=120));
-                if ui.add_enabled(self.busy.is_none(), egui::Button::new("Encender y medir")).clicked() {
+                if ui.add_enabled(self.busy.is_none(), egui::Button::new(t!("Encender y medir", "Turn on and measure"))).clicked() {
                     go = Some(Op::VoltageTest(self.s.vtest_secs));
                 }
             });
             ui.add_space(4.0);
-            if ui.button("Cerrar").clicked() {
+            if ui.button(t!("Cerrar", "Close")).clicked() {
                 self.show_power = false;
             }
         });
@@ -2273,13 +2612,13 @@ impl App {
                 let _ = std::fs::create_dir_all(dir);
             }
             match image::save_buffer(&shot.path, &buf, w as u32, h as u32, image::ExtendedColorType::Rgba8) {
-                Ok(()) => eprintln!("Captura guardada en {}", shot.path.display()),
-                Err(e) => eprintln!("No se pudo guardar la captura: {e}"),
+                Ok(()) => eprintln!("{}", tf!("Captura guardada en {}", "Screenshot saved to {}", shot.path.display())),
+                Err(e) => eprintln!("{}", tf!("No se pudo guardar la captura: {e}", "Could not save the screenshot: {e}")),
             }
             std::process::exit(0);
         }
         if shot.frames > 900 {
-            eprintln!("No llegó la captura");
+            eprintln!("{}", t!("No llegó la captura", "The screenshot never arrived"));
             std::process::exit(2);
         }
     }
@@ -2361,7 +2700,7 @@ impl eframe::App for App {
             |ui| {
                 ui.horizontal(|ui| {
                     let port_txt = if self.s.simulate {
-                        "SIMULADOR".to_string()
+                        t!("SIMULADOR", "SIMULATOR").to_string()
                     } else if self.s.usb_direct {
                         "USB PL2303".to_string()
                     } else {
@@ -2371,12 +2710,16 @@ impl eframe::App for App {
                         egui::Label::new(RichText::new(format!(" {port_txt} ")).monospace().background_color(PANEL))
                             .sense(egui::Sense::click()),
                     );
-                    if r.on_hover_text("Doble clic para cambiar el puerto").double_clicked() {
+                    if r.on_hover_text(t!("Doble clic para cambiar el puerto", "Double-click to change the port")).double_clicked() {
                         self.ports = protocol::list_ports_detailed();
                         self.show_port = true;
                     }
                     ui.label(RichText::new(format!(" {} ", self.s.programmer)).monospace().background_color(PANEL));
-                    ui.label(RichText::new(if self.icsp_mode { " ICSP " } else { " ZÓCALO " }).monospace().background_color(PANEL));
+                    ui.label(
+                        RichText::new(if self.icsp_mode { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
+                            .monospace()
+                            .background_color(PANEL),
+                    );
                     let bar = (ui.available_width() * 0.25).clamp(100.0, 220.0);
                     ui.add(egui::ProgressBar::new(self.progress).desired_width(bar).show_percentage());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2473,7 +2816,7 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
             p.text(
                 rect.center_bottom() - Vec2::new(0.0, 16.0),
                 egui::Align2::CENTER_CENTER,
-                "Este chip solo se programa por ICSP",
+                t!("Este chip solo se programa por ICSP", "This chip is programmed through ICSP only"),
                 egui::FontId::proportional(12.0),
                 Color32::from_rgb(0xFF, 0xE0, 0x80),
             );
@@ -2498,7 +2841,7 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
     p.text(
         egui::pos2(cx, rect.top() + 13.0),
         egui::Align2::CENTER_CENTER,
-        "Zócalo ZIF 40 pines",
+        t!("Zócalo ZIF 40 pines", "40-pin ZIF socket"),
         egui::FontId::proportional(13.0),
         Color32::WHITE,
     );
@@ -2574,7 +2917,7 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
     p.text(
         egui::pos2(cx, rect.bottom() - 12.0),
         egui::Align2::CENTER_CENTER,
-        format!("Pin 1 del chip en el pin {pin1} del zócalo"),
+        tf!("Pin 1 del chip en el pin {pin1} del zócalo", "Chip pin 1 at socket pin {pin1}"),
         egui::FontId::proportional(12.0),
         yellow,
     );

@@ -19,7 +19,7 @@ pub(super) fn wire_color(s: Signal) -> Color32 {
 fn join(v: &[u32]) -> String {
     let t: Vec<String> = v.iter().map(u32::to_string).collect();
     match t.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} y {last}", rest.join(", ")),
+        Some((last, rest)) if !rest.is_empty() => tf!("{} y {last}", "{} and {last}", rest.join(", ")),
         _ => t.join(""),
     }
 }
@@ -27,9 +27,9 @@ fn join(v: &[u32]) -> String {
 /// Resumen para el panel del chip: "sí", "sin pines", "no".
 pub(super) fn summary(chip: &Chip) -> &'static str {
     match icsp::support(chip) {
-        Support::Yes(p) if p.known => "sí",
-        Support::Yes(_) => "sí (pines por confirmar)",
-        Support::NoPins(_) => "sí (sin pines)",
+        Support::Yes(p) if p.known => t!("sí", "yes"),
+        Support::Yes(_) => t!("sí (pines por confirmar)", "yes (pins unconfirmed)"),
+        Support::NoPins(_) => t!("sí (sin pines)", "yes (no pins)"),
         Support::No(_) => "no",
     }
 }
@@ -43,7 +43,7 @@ pub(super) fn draw_connector(p: &egui::Painter, rect: Rect, chip: &Chip) {
     p.text(
         rect.center_top() + Vec2::new(0.0, 18.0),
         Align2::CENTER_CENTER,
-        "Conector ICSP › pata del PIC",
+        t!("Conector ICSP › pata del PIC", "ICSP header › PIC pin"),
         FontId::proportional(14.0),
         Color32::WHITE,
     );
@@ -61,10 +61,10 @@ pub(super) fn draw_connector(p: &egui::Painter, rect: Rect, chip: &Chip) {
         p.text(c, Align2::CENTER_CENTER, (i + 1).to_string(), FontId::monospace(12.0), Color32::WHITE);
         p.text(pos2(c.x + 20.0, y), Align2::LEFT_CENTER, s.name(), FontId::monospace(14.0), Color32::WHITE);
         let target = match (&pins, s) {
-            (_, Signal::Nc) => "no se conecta".to_string(),
+            (_, Signal::Nc) => t!("no se conecta", "not connected").to_string(),
             (Some(p), _) => {
                 let v = p.of(*s);
-                format!("pata{} {}", if v.len() == 1 { "" } else { "s" }, join(&v))
+                tf!("pata{} {}", "pin{} {}", if v.len() == 1 { "" } else { "s" }, join(&v))
             }
             (None, _) => "—".to_string(),
         };
@@ -98,8 +98,20 @@ fn draw_wiring(ui: &mut egui::Ui, chip: &Chip, pins: &Pins, size: Vec2) {
     let narrow = size.x < 690.0;
     let scale = if narrow { scale.min((size.y - 46.0 - 145.0) / icsp_board::CORNER_H).max(0.6) } else { scale };
     let board = Rect::from_min_size(rect.min + Vec2::new(8.0, 38.0), icsp_board::corner_size(scale));
-    p.text(rect.min + Vec2::new(9.0, 6.0), Align2::LEFT_TOP, "Placa vista desde arriba", FontId::proportional(12.5), DARK);
-    p.text(rect.min + Vec2::new(9.0, 21.0), Align2::LEFT_TOP, "zócalo arriba, USB a la izquierda", FontId::proportional(11.0), GRAY);
+    p.text(
+        rect.min + Vec2::new(9.0, 6.0),
+        Align2::LEFT_TOP,
+        t!("Placa vista desde arriba", "Board seen from above"),
+        FontId::proportional(12.5),
+        DARK,
+    );
+    p.text(
+        rect.min + Vec2::new(9.0, 21.0),
+        Align2::LEFT_TOP,
+        t!("zócalo arriba, USB a la izquierda", "socket on top, USB to the left"),
+        FontId::proportional(11.0),
+        GRAY,
+    );
     icsp_board::draw_corner(&p, board.min, scale, background);
     let points = icsp_board::contacts(board.min, scale);
     let contact = |s: Signal| -> Pos2 { points[CONNECTOR.iter().position(|c| *c == s).unwrap_or(0)] };
@@ -127,13 +139,24 @@ fn draw_wiring(ui: &mut egui::Ui, chip: &Chip, pins: &Pins, size: Vec2) {
     if mini_w >= 110.0 {
         let mini = Rect::from_min_size(pos2(mini_x, rect.bottom() - mini_h - 10.0), Vec2::new(mini_w, mini_h));
         icsp_board::draw_overview(&p, mini);
-        p.text(mini.left_top() - Vec2::new(0.0, 5.0), Align2::LEFT_BOTTOM, "En rojo: la parte que se ve", FontId::proportional(11.5), BAD);
+        p.text(
+            mini.left_top() - Vec2::new(0.0, 5.0),
+            Align2::LEFT_BOTTOM,
+            t!("En rojo: la parte que se ve", "In red: the part shown"),
+            FontId::proportional(11.5),
+            BAD,
+        );
     }
     if !pins.is_dip() {
         p.text(
             pos2(wires_x + (rect.right() - wires_x) / 2.0, cy),
             Align2::CENTER_CENTER,
-            format!("{} en {}:\nuse la tabla de la derecha\n(no se dibuja este encapsulado)", chip.name, pins.package),
+            tf!(
+                "{} en {}:\nuse la tabla de la derecha\n(no se dibuja este encapsulado)",
+                "{} in {}:\nuse the table on the right\n(this package is not drawn)",
+                chip.name,
+                pins.package
+            ),
             FontId::proportional(14.0),
             DARK,
         );
@@ -186,7 +209,7 @@ fn draw_wiring(ui: &mut egui::Ui, chip: &Chip, pins: &Pins, size: Vec2) {
     p.text(
         pos2(cx, rect.bottom() - 13.0),
         Align2::CENTER_CENTER,
-        format!("{} visto desde arriba", pins.package),
+        tf!("{} visto desde arriba", "{} seen from above", pins.package),
         FontId::proportional(12.0),
         GRAY,
     );
@@ -259,7 +282,10 @@ fn draw_wiring(ui: &mut egui::Ui, chip: &Chip, pins: &Pins, size: Vec2) {
 
 /// Aviso de PGM que acompaña al dibujo.
 fn pgm_text(n: u32) -> String {
-    format!("PGM (pata {n}) no está en el conector. Si LVP está activo, llévela a GND con 10\u{a0}k.")
+    tf!(
+        "PGM (pata {n}) no está en el conector. Si LVP está activo, llévela a GND con 10\u{a0}k.",
+        "PGM (pin {n}) is not on the header. If LVP is on, tie it to GND with 10\u{a0}k."
+    )
 }
 
 impl App {
@@ -278,12 +304,14 @@ impl App {
         let modal = egui::Modal::new(egui::Id::new("icsp_modal")).show(ctx, |ui| {
             ui.set_width(width);
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Conexión ICSP — {}", chip.name)).size(19.0).strong().color(NAVY));
+                ui.label(RichText::new(tf!("Conexión ICSP — {}", "ICSP wiring — {}", chip.name)).size(19.0).strong().color(NAVY));
                 let (text, color) = match &support {
-                    Support::Yes(p) if p.known => ("✔ Admite ICSP", OKGREEN),
-                    Support::Yes(_) => ("⚠ Chip propio: pines supuestos por su encapsulado", EDITED),
-                    Support::NoPins(_) => ("⚠ Admite ICSP, sin pines en la app", EDITED),
-                    Support::No(_) => ("✖ No admite ICSP", BAD),
+                    Support::Yes(p) if p.known => (t!("✔ Admite ICSP", "✔ Supports ICSP"), OKGREEN),
+                    Support::Yes(_) => {
+                        (t!("⚠ Chip propio: pines supuestos por su encapsulado", "⚠ Custom chip: pins assumed from its package"), EDITED)
+                    }
+                    Support::NoPins(_) => (t!("⚠ Admite ICSP, sin pines en la app", "⚠ Supports ICSP, no pins in the app"), EDITED),
+                    Support::No(_) => (t!("✖ No admite ICSP", "✖ No ICSP support"), BAD),
                 };
                 ui.label(RichText::new(text).strong().color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -293,9 +321,12 @@ impl App {
                 });
             });
             ui.label(
-                RichText::new("ICSP (programación serie en circuito): graba el PIC sin sacarlo de su placa, con 5 cables.")
-                    .size(12.5)
-                    .color(GRAY),
+                RichText::new(t!(
+                    "ICSP (programación serie en circuito): graba el PIC sin sacarlo de su placa, con 5 cables.",
+                    "ICSP (in-circuit serial programming): programs the PIC on its own board, with 5 wires."
+                ))
+                .size(12.5)
+                .color(GRAY),
             );
             ui.separator();
             match &support {
@@ -320,13 +351,23 @@ impl App {
             }
             ui.separator();
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.icsp_mode, "Modo ICSP (muestra el conector en vez del zócalo)")
-                    .on_hover_text("Solo cambia el dibujo y los avisos: la app envía a la placa las mismas órdenes en ambos modos");
+                ui.checkbox(
+                    &mut self.icsp_mode,
+                    t!("Modo ICSP (muestra el conector en vez del zócalo)", "ICSP mode (shows the header instead of the socket)"),
+                )
+                .on_hover_text(t!(
+                    "Solo cambia el dibujo y los avisos: la app envía a la placa las mismas órdenes en ambos modos",
+                    "Only the drawing and warnings change: the app sends the board the same commands in both modes"
+                ));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Cerrar").clicked() {
+                    if ui.button(t!("Cerrar", "Close")).clicked() {
                         close = true;
                     }
-                    if ui.button("Voltajes y tiempos...").on_hover_text("Para medir VPP antes de conectar el PIC").clicked() {
+                    if ui
+                        .button(t!("Voltajes y tiempos...", "Voltages and timing..."))
+                        .on_hover_text(t!("Para medir VPP antes de conectar el PIC", "To measure VPP before connecting the PIC"))
+                        .clicked()
+                    {
                         self.show_power = true;
                     }
                 });
@@ -340,7 +381,7 @@ impl App {
 
 fn connection_table(ui: &mut egui::Ui, pins: &Pins) {
     egui::Grid::new("icsp_table").striped(true).num_columns(3).spacing([10.0, 4.0]).show(ui, |ui| {
-        for t in ["K150", "Pata del PIC", "Qué es"] {
+        for t in ["K150", t!("Pata del PIC", "PIC pin"), t!("Qué es", "What it is")] {
             ui.label(RichText::new(t).color(GRAY));
         }
         ui.end_row();
@@ -364,31 +405,73 @@ fn notes(ui: &mut egui::Ui, pins: &Pins, line: Option<&str>) {
         para(ui, &format!("⚠ {n}"), EDITED);
     }
     if !pins.known {
-        para(ui, "⚠ Este chip no está en la tabla de la app. Confirme cada pata en su hoja de datos antes de conectar.", BAD);
-    }
-    if let Some(l) = line {
         para(
             ui,
-            &format!(
-                "⚠ Sin confirmar en su placa: para este chip el programa enciende {l}, y el conector tiene un solo VPP. \
-                 Antes de la primera vez, sin PIC ni circuito conectado, use «Voltajes y tiempos» y mida entre VPP y GND \
-                 del conector: deben salir unos 13 V. Si no salen, no grabe por ICSP."
+            t!(
+                "⚠ Este chip no está en la tabla de la app. Confirme cada pata en su hoja de datos antes de conectar.",
+                "⚠ This chip is not in the app's table. Confirm every pin in its datasheet before connecting."
             ),
             BAD,
         );
     }
-    ui.label(RichText::new("Antes de conectar").strong());
-    para(ui, "1. Deje vacío el zócalo: comparte señales con el conector.", DARK);
-    para(ui, "2. Conecte primero GND. Si el PIC tiene varias patas VDD o GND, conéctelas todas.", DARK);
-    para(ui, "3. Alimente el circuito solo desde el K150 (5 V), sin otra fuente a la vez. No lo use con circuitos de 3,3 V.", DARK);
-    para(ui, "4. En MCLR, 10 k a VDD con un diodo: los 13 V no deben llegar al resto del circuito. Quite condensadores de esa pata.", DARK);
-    para(ui, "5. Nada que cargue PGD y PGC (LED, condensadores, otros chips). Cables cortos, menos de 20 cm.", DARK);
+    if let Some(l) = line {
+        para(
+            ui,
+            &tf!(
+                "⚠ Sin confirmar en su placa: para este chip el programa enciende {l}, y el conector tiene un solo VPP. \
+                 Antes de la primera vez, sin PIC ni circuito conectado, use «Voltajes y tiempos» y mida entre VPP y GND \
+                 del conector: deben salir unos 13 V. Si no salen, no grabe por ICSP.",
+                "⚠ Not confirmed on your board: for this chip the program turns on {l}, and the header has a single VPP. \
+                 Before the first time, with no PIC or circuit connected, use “Voltages and timing” and measure between VPP and GND \
+                 on the header: you should read about 13 V. If you do not, do not program over ICSP."
+            ),
+            BAD,
+        );
+    }
+    ui.label(RichText::new(t!("Antes de conectar", "Before connecting")).strong());
+    para(
+        ui,
+        t!("1. Deje vacío el zócalo: comparte señales con el conector.", "1. Leave the socket empty: it shares signals with the header."),
+        DARK,
+    );
+    para(
+        ui,
+        t!(
+            "2. Conecte primero GND. Si el PIC tiene varias patas VDD o GND, conéctelas todas.",
+            "2. Connect GND first. If the PIC has several VDD or GND pins, connect them all."
+        ),
+        DARK,
+    );
+    para(
+        ui,
+        t!(
+            "3. Alimente el circuito solo desde el K150 (5 V), sin otra fuente a la vez. No lo use con circuitos de 3,3 V.",
+            "3. Power the circuit only from the K150 (5 V), with no other supply at the same time. Do not use it with 3.3 V circuits."
+        ),
+        DARK,
+    );
+    para(
+        ui,
+        t!(
+            "4. En MCLR, 10 k a VDD con un diodo: los 13 V no deben llegar al resto del circuito. Quite condensadores de esa pata.",
+            "4. On MCLR use 10 k to VDD with a diode: the 13 V must not reach the rest of the circuit. Remove capacitors from that pin."
+        ),
+        DARK,
+    );
+    para(
+        ui,
+        t!(
+            "5. Nada que cargue PGD y PGC (LED, condensadores, otros chips). Cables cortos, menos de 20 cm.",
+            "5. Nothing loading PGD and PGC (LEDs, capacitors, other chips). Short wires, under 20 cm."
+        ),
+        DARK,
+    );
     if let Some(n) = pins.pgm {
         para(ui, &format!("6. {}", pgm_text(n)), DARK);
     }
     para(
         ui,
-        "El orden del conector se leyó en la foto de su placa. Las patas del PIC son las de su hoja de datos y no se han probado en la placa: compárelas antes de aplicar voltaje.",
+        t!("El orden del conector se leyó en la foto de su placa. Las patas del PIC son las de su hoja de datos y no se han probado en la placa: compárelas antes de aplicar voltaje.", "The header order was read from a photo of the board. The PIC pins come from its datasheet and have not been tested on the board: check them before applying voltage."),
         GRAY,
     );
 }

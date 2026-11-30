@@ -58,8 +58,8 @@ impl Prober {
         if cfg.simulate {
             return Presence {
                 present: true,
-                label: "programador simulado".into(),
-                driver: "ninguno (simulador interno)".into(),
+                label: t!("programador simulado", "simulated programmer").into(),
+                driver: t!("ninguno (simulador interno)", "none (built-in simulator)").into(),
                 driver_note: String::new(),
                 adapter: None,
             };
@@ -73,18 +73,26 @@ impl Prober {
                     Presence {
                         present: true,
                         label: format!("USB {:04X}:{:04X} {}", d.vid, d.pid, d.product),
-                        driver: if winusb { "WinUSB + driver propio de PicBrnCraft".into() } else { self.describe(&d.driver) },
+                        driver: if winusb {
+                            t!("WinUSB + driver propio de PicBrnCraft", "WinUSB + PicBrnCraft built-in driver").into()
+                        } else {
+                            self.describe(&d.driver)
+                        },
                         driver_note: if winusb {
                             String::new()
                         } else {
-                            "Windows usa el driver del fabricante: use \"Usar puerto COM\" o instale WinUSB".into()
+                            t!(
+                                "Windows usa el driver del fabricante: use \"Usar puerto COM\" o instale WinUSB",
+                                "Windows uses the vendor driver: use \"Use COM port\" or install WinUSB"
+                            )
+                            .into()
                         },
                         adapter: None,
                     }
                 }
                 None => Presence {
                     present: false,
-                    label: "no hay ningún PL2303 conectado".into(),
+                    label: t!("no hay ningún PL2303 conectado", "no PL2303 is connected").into(),
                     driver: "—".into(),
                     driver_note: String::new(),
                     adapter: None,
@@ -95,7 +103,7 @@ impl Prober {
         let Some(p) = ports.iter().find(|p| p.port_name.eq_ignore_ascii_case(&cfg.port)) else {
             return Presence {
                 present: false,
-                label: format!("{} no está conectado", cfg.port),
+                label: tf!("{} no está conectado", "{} is not connected", cfg.port),
                 driver: "—".into(),
                 driver_note: String::new(),
                 adapter: None,
@@ -113,22 +121,22 @@ impl Prober {
                     .copied();
                 let driver = match dev {
                     Some(d) if !d.driver.is_empty() => self.describe(&d.driver),
-                    _ => "desconocido".into(),
+                    _ => t!("desconocido", "unknown").into(),
                 };
                 Presence { present: true, label: format!("{} · {chip}", p.port_name), driver, driver_note: String::new(), adapter: None }
             }
             serialport::SerialPortType::PciPort => Presence {
                 present: true,
-                label: format!("{} · puerto serie de la placa base", p.port_name),
+                label: tf!("{} · puerto serie de la placa base", "{} · motherboard serial port", p.port_name),
                 driver: self.describe("Serial"),
                 driver_note: String::new(),
                 adapter: None,
             },
             _ => Presence {
                 present: true,
-                label: format!("{} · no USB (Bluetooth o virtual)", p.port_name),
+                label: tf!("{} · no USB (Bluetooth o virtual)", "{} · not USB (Bluetooth or virtual)", p.port_name),
                 driver: "—".into(),
-                driver_note: "este puerto probablemente no es el programador".into(),
+                driver_note: t!("este puerto probablemente no es el programador", "this port is probably not the programmer").into(),
                 adapter: None,
             },
         }
@@ -137,7 +145,7 @@ impl Prober {
     /// "Ser2pl" → "Ser2pl (ser2pl64.sys 3.3.11.152)".
     fn describe(&mut self, service: &str) -> String {
         if service.is_empty() {
-            return "desconocido".into();
+            return t!("desconocido", "unknown").into();
         }
         let key = service.to_ascii_lowercase();
         if let Some(v) = self.versions.get(&key) {

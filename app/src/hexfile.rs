@@ -64,23 +64,23 @@ pub fn parse_intel_hex(text: &str) -> Result<ByteMap, String> {
             continue;
         }
         let Some(hex) = line.strip_prefix(':') else {
-            return Err(format!("Línea {}: no empieza con ':'", n + 1));
+            return Err(tf!("Línea {}: no empieza con ':'", "Line {}: does not start with ':'", n + 1));
         };
         if hex.len() < 10 || hex.len() % 2 != 0 {
-            return Err(format!("Línea {}: longitud inválida", n + 1));
+            return Err(tf!("Línea {}: longitud inválida", "Line {}: invalid length", n + 1));
         }
         let bytes: Vec<u8> = (0..hex.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
             .collect::<Result<_, _>>()
-            .map_err(|_| format!("Línea {}: caracteres no hexadecimales", n + 1))?;
+            .map_err(|_| tf!("Línea {}: caracteres no hexadecimales", "Line {}: non-hexadecimal characters", n + 1))?;
         let len = bytes[0] as usize;
         if bytes.len() != len + 5 {
-            return Err(format!("Línea {}: el largo no coincide", n + 1));
+            return Err(tf!("Línea {}: el largo no coincide", "Line {}: length mismatch", n + 1));
         }
         let sum: u8 = bytes.iter().fold(0u8, |a, b| a.wrapping_add(*b));
         if sum != 0 {
-            return Err(format!("Línea {}: checksum incorrecto", n + 1));
+            return Err(tf!("Línea {}: checksum incorrecto", "Line {}: bad checksum", n + 1));
         }
         let addr = ((bytes[1] as u32) << 8) | bytes[2] as u32;
         let kind = bytes[3];
@@ -294,7 +294,7 @@ pub fn map_from_image(chip: &Chip, img: &Image, full: bool) -> ByteMap {
 }
 
 pub fn load_file(chip: &Chip, path: &std::path::Path) -> Result<(Image, LoadReport, ByteMap), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(|e| tf!("No se pudo leer {}: {e}", "Could not read {}: {e}", path.display()))?;
     let map = parse_intel_hex(&text)?;
     let (img, rep) = image_from_map(chip, &map);
     Ok((img, rep, map))

@@ -59,15 +59,15 @@ pub enum Op {
 impl Op {
     pub fn name(&self) -> &'static str {
         match self {
-            Op::Program(..) => "Programar",
-            Op::Read => "Leer",
-            Op::Verify(_) => "Verificar",
-            Op::Erase => "Borrar",
+            Op::Program(..) => t!("Programar", "Program"),
+            Op::Read => t!("Leer", "Read"),
+            Op::Verify(_) => t!("Verificar", "Verify"),
+            Op::Erase => t!("Borrar", "Erase"),
             Op::Blank => "Blank",
-            Op::Info => "Info del chip",
-            Op::WriteCal(_) => "Calibración",
-            Op::VoltageTest(_) => "Prueba de voltajes",
-            Op::Ping => "Probar conexión",
+            Op::Info => t!("Info del chip", "Chip info"),
+            Op::WriteCal(_) => t!("Calibración", "Calibration"),
+            Op::VoltageTest(_) => t!("Prueba de voltajes", "Voltage test"),
+            Op::Ping => t!("Probar conexión", "Test connection"),
         }
     }
 }
@@ -91,11 +91,15 @@ pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op:
         let link = SimLink::new(sim);
         run_on(K150::new(link), conn, chip, op, rep)
     } else if conn.usb_direct {
-        rep.log(&format!("Abriendo el PL2303 directo por USB (WinUSB) a {} baudios", conn.baud));
+        rep.log(&tf!(
+            "Abriendo el PL2303 directo por USB (WinUSB) a {} baudios",
+            "Opening the PL2303 over direct USB (WinUSB) at {} baud",
+            conn.baud
+        ));
         let link = crate::pl2303::Pl2303Link::open(conn.baud)?;
         run_on(K150::new(link), conn, chip, op, rep)
     } else {
-        rep.log(&format!("Abriendo {} a {} baudios", conn.port, conn.baud));
+        rep.log(&tf!("Abriendo {} a {} baudios", "Opening {} at {} baud", conn.port, conn.baud));
         let link = SerialLink::open(&conn.port, conn.baud)?;
         run_on(K150::new(link), conn, chip, op, rep)
     }
@@ -108,21 +112,25 @@ fn pad16(words: &mut Vec<u16>, blank: u16) {
 }
 
 fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep: &mut dyn Reporter) -> Res<Outcome> {
-    rep.progress(0.0, "Reiniciando programador");
+    rep.progress(0.0, t!("Reiniciando programador", "Resetting the programmer"));
     let fw = k.reset(conn.dtr_positive)?;
     let fw_name = firmware_name(fw).to_string();
-    rep.log(&format!("Programador listo: firmware {fw_name} (código {fw})"));
+    rep.log(&tf!("Programador listo: firmware {fw_name} (código {fw})", "Programmer ready: firmware {fw_name} (code {fw})"));
     k.start(crate::protocol::cmd::NOP)?;
     if let Op::Ping = op {
         let ver = k.version()?;
         let proto = k.protocol()?;
         let _ = k.end();
-        let message = format!("Conexión correcta: placa {} (tipo {fw}), versión {ver}, protocolo {proto}", fw_name);
+        let message = tf!(
+            "Conexión correcta: placa {} (tipo {fw}), versión {ver}, protocolo {proto}",
+            "Connection OK: board {} (type {fw}), version {ver}, protocol {proto}",
+            fw_name
+        );
         rep.progress(1.0, &message);
         return Ok(Outcome { message, image: None, firmware: Some(fw_name), chip_id: None });
     }
     k.init_vars(chip)?;
-    rep.log(&format!("Chip configurado: {}", chip.description()));
+    rep.log(&tf!("Chip configurado: {}", "Chip configured: {}", chip.description()));
     k.vpp_on()?;
     let result = do_op(&mut k, chip, op, rep);
     // Apagar voltajes y salir aunque algo haya fallado.
@@ -137,15 +145,17 @@ fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep:
 fn read_all<L: Link>(k: &mut K150<L>, chip: &Chip, rep: &mut dyn Reporter) -> Res<(Image, u16)> {
     let fam = chip.family();
     let rom_n = chip.rom_size as usize;
-    let rom = k.read_rom(rom_n, &mut |d, t| rep.progress(0.05 + 0.75 * d as f32 / t.max(1) as f32, "Leyendo ROM"))?;
+    let rom = k.read_rom(rom_n, &mut |d, t| rep.progress(0.05 + 0.75 * d as f32 / t.max(1) as f32, t!("Leyendo ROM", "Reading ROM")))?;
     let mask = fam.word_mask();
     let rom: Vec<u16> = rom.into_iter().map(|w| w & mask).collect();
     let eeprom = if chip.eeprom_size > 0 {
-        k.read_eeprom(chip.eeprom_size as usize, &mut |d, t| rep.progress(0.8 + 0.15 * d as f32 / t.max(1) as f32, "Leyendo EEPROM"))?
+        k.read_eeprom(chip.eeprom_size as usize, &mut |d, t| {
+            rep.progress(0.8 + 0.15 * d as f32 / t.max(1) as f32, t!("Leyendo EEPROM", "Reading EEPROM"))
+        })?
     } else {
         vec![]
     };
-    rep.progress(0.96, "Leyendo configuración");
+    rep.progress(0.96, t!("Leyendo configuración", "Reading configuration"));
     let cfg = k.read_config()?;
     let n = chip.fuse_count();
     let idn = crate::hexfile::id_len(fam);
@@ -179,7 +189,12 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
                 continue;
             }
             if want.rom[i] != got.rom[i] {
-                errs.push(format!("ROM {i:04X}: esperado {:04X}, leído {:04X}", want.rom[i], got.rom[i]));
+                errs.push(tf!(
+                    "ROM {i:04X}: esperado {:04X}, leído {:04X}",
+                    "ROM {i:04X}: expected {:04X}, read {:04X}",
+                    want.rom[i],
+                    got.rom[i]
+                ));
                 if errs.len() >= 8 {
                     return errs;
                 }
@@ -189,7 +204,12 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
     if check_ee {
         for i in 0..want.used_eeprom_bytes().min(got.eeprom.len()) {
             if want.eeprom[i] != got.eeprom[i] {
-                errs.push(format!("EEPROM {i:02X}: esperado {:02X}, leído {:02X}", want.eeprom[i], got.eeprom[i]));
+                errs.push(tf!(
+                    "EEPROM {i:02X}: esperado {:02X}, leído {:02X}",
+                    "EEPROM {i:02X}: expected {:02X}, read {:02X}",
+                    want.eeprom[i],
+                    got.eeprom[i]
+                ));
                 if errs.len() >= 8 {
                     return errs;
                 }
@@ -202,7 +222,11 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
             if (a ^ b) & m != 0 {
                 let diffs = crate::chipdb::fuse_differences(chip, k, a, b);
                 let detail = if diffs.is_empty() { String::new() } else { format!(" ({})", diffs.join("; ")) };
-                errs.push(format!("Fusible {}: esperado {a:04X}, leído {b:04X}{detail}", k + 1));
+                errs.push(tf!(
+                    "Fusible {}: esperado {a:04X}, leído {b:04X}{detail}",
+                    "Fuse {}: expected {a:04X}, read {b:04X}{detail}",
+                    k + 1
+                ));
             }
         }
     }
@@ -214,33 +238,35 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
     let blank = fam.word_mask();
     let mut out = Outcome { message: String::new(), image: None, firmware: None, chip_id: None };
     match op {
-        Op::Ping => out.message = "Conexión correcta".into(),
+        Op::Ping => out.message = t!("Conexión correcta", "Connection OK").into(),
         Op::Info => {
             let cfg = k.read_config()?;
             let ver = k.version().ok();
             let proto = k.protocol().ok();
             out.chip_id = Some(cfg.chip_id);
             let id_txt = if !chip.has_chip_id() {
-                "este chip no tiene ID de dispositivo".to_string()
+                t!("este chip no tiene ID de dispositivo", "this chip has no device ID").to_string()
             } else if chip.id_matches(cfg.chip_id) {
-                format!("coincide con {} (revisión {})", chip.name, cfg.chip_id & 0x1F)
+                tf!("coincide con {} (revisión {})", "matches {} (revision {})", chip.name, cfg.chip_id & 0x1F)
             } else {
-                format!("NO coincide con {} (se esperaba {:04X})", chip.name, chip.chip_id)
+                tf!("NO coincide con {} (se esperaba {:04X})", "does NOT match {} (expected {:04X})", chip.name, chip.chip_id)
             };
-            rep.log(&format!(
+            rep.log(&tf!(
                 "ID leído {:04X}: {id_txt}. Fusibles {}. Calibración {:04X}. Versión {:?}, protocolo {:?}",
+                "ID read {:04X}: {id_txt}. Fuses {}. Calibration {:04X}. Version {:?}, protocol {:?}",
                 cfg.chip_id,
                 cfg.fuses[..chip.fuse_count().min(7)].iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "),
                 cfg.cal,
                 ver,
                 proto
             ));
-            out.message = format!("ID del chip {:04X}: {id_txt}", cfg.chip_id);
+            out.message = tf!("ID del chip {:04X}: {id_txt}", "Chip ID {:04X}: {id_txt}", cfg.chip_id);
         }
         Op::Read => {
             let (img, id) = read_all(k, chip, rep)?;
             out.chip_id = Some(id);
-            out.message = format!("Lectura completa: {} palabras de ROM con datos", img.used_rom_words(chip));
+            out.message =
+                tf!("Lectura completa: {} palabras de ROM con datos", "Read complete: {} ROM words with data", img.used_rom_words(chip));
             out.image = Some(img);
         }
         Op::Verify(want) => {
@@ -250,47 +276,57 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 rep.log(e);
             }
             if errs.is_empty() {
-                out.message = "Verificación correcta: el chip coincide con el archivo".into();
+                out.message =
+                    t!("Verificación correcta: el chip coincide con el archivo", "Verification OK: the chip matches the file").into();
             } else {
-                return Err(format!("La verificación falló: {}", errs[0]));
+                return Err(tf!("La verificación falló: {}", "Verification failed: {}", errs[0]));
             }
         }
         Op::Erase => {
             if !chip.flash {
-                return Err(format!("{} no es Flash: no se puede borrar eléctricamente", chip.name));
+                return Err(tf!(
+                    "{} no es Flash: no se puede borrar eléctricamente",
+                    "{} is not Flash: it cannot be erased electrically",
+                    chip.name
+                ));
             }
-            rep.progress(0.3, "Borrando");
+            rep.progress(0.3, t!("Borrando", "Erasing"));
             k.erase()?;
-            out.message = "Chip borrado".into();
+            out.message = t!("Chip borrado", "Chip erased").into();
         }
         Op::Blank => {
-            rep.progress(0.2, "Comprobando ROM en blanco");
+            rep.progress(0.2, t!("Comprobando ROM en blanco", "Checking that ROM is blank"));
             let rom = k.rom_blank(chip)?;
             let ee = if chip.eeprom_size > 0 { Some(k.eeprom_blank()?) } else { None };
             out.message = match (rom, ee) {
-                (Ok(()), None | Some(true)) => "El chip está en blanco".into(),
-                (Err(c), _) => format!("La ROM NO está en blanco (respuesta {c})"),
-                (Ok(()), Some(false)) => "La ROM está en blanco pero la EEPROM no".into(),
+                (Ok(()), None | Some(true)) => t!("El chip está en blanco", "The chip is blank").into(),
+                (Err(c), _) => tf!("La ROM NO está en blanco (respuesta {c})", "ROM is NOT blank (reply {c})"),
+                (Ok(()), Some(false)) => t!("La ROM está en blanco pero la EEPROM no", "ROM is blank but EEPROM is not").into(),
             };
         }
         Op::VoltageTest(secs) => {
             let (seq, fast) = chip.power_code();
-            rep.log(&format!(
+            rep.log(&tf!(
                 "Voltajes encendidos con {} (secuencia {seq}{}): mida ahora en el zócalo",
+                "Voltages on with {} (sequence {seq}{}): measure at the socket now",
                 chip.power_sequence,
-                if fast { ", rápida" } else { "" }
+                if fast { t!(", rápida", ", fast") } else { "" }
             ));
             let total = (*secs).clamp(1, 120) * 10;
             for i in 0..total {
                 std::thread::sleep(std::time::Duration::from_millis(100));
-                rep.progress(i as f32 / total as f32, "Voltajes encendidos");
+                rep.progress(i as f32 / total as f32, t!("Voltajes encendidos", "Voltages on"));
             }
-            out.message = format!("Prueba terminada: voltajes encendidos {} s y apagados", total / 10);
+            out.message = tf!(
+                "Prueba terminada: voltajes encendidos {} s y apagados",
+                "Test finished: voltages were on for {} s and are now off",
+                total / 10
+            );
         }
         Op::WriteCal(cal) => {
             let fuse = chip.blank_fuses()[0];
             k.program_cal(*cal, fuse)?;
-            out.message = format!("Calibración {cal:04X} programada");
+            out.message = tf!("Calibración {cal:04X} programada", "Calibration {cal:04X} written");
         }
         Op::Program(img, opts) => {
             let mut img = img.clone();
@@ -300,18 +336,21 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 if fam != CoreFamily::Bit16 && chip.rom_size > 0 && cfg.cal != blank && cfg.cal != 0 {
                     let last = chip.rom_size as usize - 1;
                     img.rom[last] = cfg.cal & blank;
-                    rep.log(&format!("Se conserva la calibración original {:04X}", cfg.cal));
+                    rep.log(&tf!("Se conserva la calibración original {:04X}", "Keeping the original calibration {:04X}", cfg.cal));
                 }
             }
             if chip.flash && opts.erase_first {
-                rep.progress(0.03, "Borrando");
+                rep.progress(0.03, t!("Borrando", "Erasing"));
                 k.erase()?;
                 k.vpp_cycle()?;
-                rep.log("Chip borrado");
+                rep.log(t!("Chip borrado", "Chip erased"));
             } else if !opts.ignore_blank {
-                rep.progress(0.03, "Comprobando que esté en blanco");
+                rep.progress(0.03, t!("Comprobando que esté en blanco", "Checking that it is blank"));
                 if let Err(c) = k.rom_blank(chip)? {
-                    return Err(format!("El chip no está en blanco (respuesta {c}). Bórrelo o active 'Ignorar blank check'"));
+                    return Err(tf!(
+                        "El chip no está en blanco (respuesta {c}). Bórrelo o active 'Ignorar blank check'",
+                        "The chip is not blank (reply {c}). Erase it or enable 'Skip blank check'"
+                    ));
                 }
                 k.vpp_cycle()?;
             }
@@ -324,43 +363,48 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                     let mut words: Vec<u16> = img.rom[..used].to_vec();
                     pad16(&mut words, blank);
                     words.truncate(chip.rom_size as usize);
-                    rep.log(&format!("Programando {} palabras de ROM", words.len()));
-                    k.program_rom(&words, &mut |d, t| rep.progress(0.05 + 0.6 * d as f32 / t.max(1) as f32, "Programando ROM"))?;
+                    rep.log(&tf!("Programando {} palabras de ROM", "Writing {} ROM words", words.len()));
+                    k.program_rom(&words, &mut |d, t| {
+                        rep.progress(0.05 + 0.6 * d as f32 / t.max(1) as f32, t!("Programando ROM", "Writing ROM"))
+                    })?;
                     k.vpp_cycle()?;
                 }
             }
             if opts.eeprom && chip.eeprom_size > 0 {
                 let used = img.used_eeprom_bytes();
                 if used > 0 {
-                    rep.log(&format!("Programando {used} bytes de EEPROM"));
+                    rep.log(&tf!("Programando {used} bytes de EEPROM", "Writing {used} EEPROM bytes"));
                     k.program_eeprom(&img.eeprom[..used], &mut |d, t| {
-                        rep.progress(0.65 + 0.15 * d as f32 / t.max(1) as f32, "Programando EEPROM")
+                        rep.progress(0.65 + 0.15 * d as f32 / t.max(1) as f32, t!("Programando EEPROM", "Writing EEPROM"))
                     })?;
                     k.vpp_cycle()?;
                 }
             }
             if opts.fuses && chip.is_16f88x() {
-                rep.log("Aviso: el firmware P18A solo escribe CONFIG1 (0x2007); CONFIG2 (0x2008) queda en 3FFF tras el borrado");
+                rep.log(t!(
+                    "Aviso: el firmware P18A solo escribe CONFIG1 (0x2007); CONFIG2 (0x2008) queda en 3FFF tras el borrado",
+                    "Warning: P18A firmware only writes CONFIG1 (0x2007); CONFIG2 (0x2008) stays 3FFF after erasing"
+                ));
             }
             if opts.fuses {
-                rep.progress(0.82, "Programando ID y fusibles");
+                rep.progress(0.82, t!("Programando ID y fusibles", "Writing ID and fuses"));
                 k.program_id_fuses(chip, &img.id, &img.fuses)?;
-                rep.log(&format!("Fusibles: {}", img.fuses.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" ")));
+                rep.log(&tf!("Fusibles: {}", "Fuses: {}", img.fuses.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" ")));
                 k.vpp_cycle()?;
             }
             if opts.verify_after {
-                rep.log("Verificando");
+                rep.log(t!("Verificando", "Verifying"));
                 let (got, _) = read_all(k, chip, rep)?;
                 let errs = compare(chip, &img, &got, opts.rom, opts.eeprom && chip.eeprom_size > 0, opts.fuses);
                 for e in &errs {
                     rep.log(e);
                 }
                 if !errs.is_empty() {
-                    return Err(format!("Programado, pero la verificación falló: {}", errs[0]));
+                    return Err(tf!("Programado, pero la verificación falló: {}", "Programmed, but verification failed: {}", errs[0]));
                 }
-                out.message = "Chip programado y verificado".into();
+                out.message = t!("Chip programado y verificado", "Chip programmed and verified").into();
             } else {
-                out.message = "Chip programado".into();
+                out.message = t!("Chip programado", "Chip programmed").into();
             }
         }
     }

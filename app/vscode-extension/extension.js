@@ -5,6 +5,7 @@ const cp = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const pyxpic = require('./pyxpic');
+const { t, setLanguage, language } = require('./i18n');
 const { fusesHtml } = require('./fuses');
 
 let fusesPanel;
@@ -34,6 +35,11 @@ function commonArgs(chip) {
   return args;
 }
 
+/** La CLI habla en el mismo idioma que VS Code. */
+function cliOptions(extra) {
+  return { windowsHide: true, env: { ...process.env, PICBRNCRAFT_LANG: language() }, ...extra };
+}
+
 /** Guarda en el área de trabajo; sin carpeta abierta, en los ajustes de usuario. */
 function saveSetting(key, value) {
   const target = vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
@@ -47,8 +53,8 @@ function chipFrom(options) {
 
 function updateStatus() {
   const c = cfg();
-  status.text = `$(circuit-board) ${c.get('chip')} @ ${c.get('simulate') ? 'SIM' : (c.get('port') || 'puerto app')}`;
-  status.tooltip = 'PicBrnCraft: clic para programar el HEX actual';
+  status.text = `$(circuit-board) ${c.get('chip')} @ ${c.get('simulate') ? 'SIM' : (c.get('port') || t('puerto app', 'app port'))}`;
+  status.tooltip = t('PicBrnCraft: clic para programar el HEX actual', 'PicBrnCraft: click to program the current HEX');
   status.command = 'k150.program';
   status.show();
 }
@@ -60,7 +66,7 @@ function runCli(args, title) {
     (progress, token) =>
       new Promise((resolve) => {
         output.appendLine(`> ${exePath()} cli ${args.join(' ')}`);
-        const child = cp.spawn(exePath(), ['cli', ...args], { windowsHide: true });
+        const child = cp.spawn(exePath(), ['cli', ...args], cliOptions());
         token.onCancellationRequested(() => child.kill());
         let last = 0;
         let result = null;
@@ -86,17 +92,17 @@ function runCli(args, title) {
         });
         child.stderr.on('data', (d) => output.append(d.toString()));
         child.on('error', (e) => {
-          resolve({ ok: false, message: `No se pudo ejecutar ${exePath()}: ${e.message}. Configure k150.executablePath.` });
+          resolve({ ok: false, message: t(`No se pudo ejecutar ${exePath()}: ${e.message}. Configure k150.executablePath.`, `Could not run ${exePath()}: ${e.message}. Set k150.executablePath.`) });
         });
-        child.on('close', () => resolve(result || { ok: false, message: 'La orden terminó sin resultado' }));
+        child.on('close', () => resolve(result || { ok: false, message: t('La orden terminó sin resultado', 'The command ended without a result') }));
       })
   );
 }
 
 function report(res) {
   if (res.ok) {
-    output.appendLine(`✔ ${res.message || 'listo'}`);
-    vscode.window.showInformationMessage(`PicBrnCraft: ${res.message || 'listo'}`);
+    output.appendLine(`✔ ${res.message || t('listo', 'done')}`);
+    vscode.window.showInformationMessage(`PicBrnCraft: ${res.message || t('listo', 'done')}`);
   } else {
     output.appendLine(`✖ ${res.message}`);
     output.show(true);
@@ -119,7 +125,7 @@ async function findHex(uri) {
     const hexes = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /\.hex$/i.test(n)) : [];
     if (hexes.length === 1) return path.join(dir, hexes[0]);
   }
-  const pick = await vscode.window.showOpenDialog({ filters: { 'Archivo HEX': ['hex', 'HEX'] }, canSelectMany: false });
+  const pick = await vscode.window.showOpenDialog({ filters: { [t('Archivo HEX', 'HEX file')]: ['hex', 'HEX'] }, canSelectMany: false });
   return pick && pick[0] ? pick[0].fsPath : undefined;
 }
 
@@ -132,7 +138,7 @@ async function programHex(hex, chip) {
   const args = commonArgs(chip);
   if (!cfg().get('verifyAfterProgram')) args.push('--no-verify');
   if (!cfg().get('eraseBeforeProgram')) args.push('--no-erase');
-  report(await runCli(['program', ...args, hex], `PicBrnCraft: programando ${path.basename(hex)}`));
+  report(await runCli(['program', ...args, hex], t(`PicBrnCraft: programando ${path.basename(hex)}`, `PicBrnCraft: programming ${path.basename(hex)}`)));
 }
 
 /** Lo llama PyxPic: graba el .hex compilado del programa (`options.hex` o el que se encuentre) en su PIC, con confirmación. */
@@ -142,7 +148,7 @@ async function programPyxPic(uri, options) {
   // para C y ensamblador no se busca el .hex: hay que recibirlo
   const given = typeof options?.hex === 'string';
   if (!source || !(/\.(py|bas)$/i.test(source) || (given && /\.(c|s|asm)$/i.test(source)))) {
-    vscode.window.showErrorMessage('PicBrnCraft: abra el programa PyxPic (.py o .bas); para C o ensamblador, compile y grabe el .hex.');
+    vscode.window.showErrorMessage(t('PicBrnCraft: abra el programa PyxPic (.py o .bas); para C o ensamblador, compile y grabe el .hex.', 'PicBrnCraft: open the PyxPic program (.py or .bas); for C or assembly, build and program the .hex.'));
     return;
   }
   const document = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === source);
@@ -150,39 +156,43 @@ async function programPyxPic(uri, options) {
   const asked = typeof options?.hex === 'string' && fs.existsSync(options.hex);
   const found = asked ? [{ hex: options.hex, chip: chipFrom(options) }] : pyxpic.candidates(source);
   if (!found.length) {
-    vscode.window.showErrorMessage('PicBrnCraft: no hay un .hex compilado de este programa. Use antes «PyxPic: Compilar».');
+    vscode.window.showErrorMessage(t('PicBrnCraft: no hay un .hex compilado de este programa. Use antes «PyxPic: Compilar».', 'PicBrnCraft: there is no compiled .hex for this program. Run “PyxPic: Build” first.'));
     return;
   }
   let pick = found[0];
   if (found.length > 1) {
     const items = found.map((c) => ({ label: c.target, description: c.chip, detail: c.hex, candidate: c }));
-    const chosen = await vscode.window.showQuickPick(items, { placeHolder: '¿Qué perfil se graba?' });
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: t('¿Qué perfil se graba?', 'Which target should be programmed?') });
     if (!chosen) return;
     pick = chosen.candidate;
   }
   const chip = chipFrom(options) || pick.chip || cfg().get('chip') || '16F887';
-  const where = cfg().get('simulate') ? 'el programador simulado' : `la placa (${cfg().get('port') || 'conexión guardada en la app'})`;
+  const where = cfg().get('simulate')
+    ? t('el programador simulado', 'the simulated programmer')
+    : t(`la placa (${cfg().get('port') || 'conexión guardada en la app'})`, `the board (${cfg().get('port') || 'connection saved in the app'})`);
   const stale = pyxpic.isStale(source, pick.hex)
-    ? '\n\nATENCIÓN: el código cambió después de generar este .hex. Compile de nuevo si quiere grabar los cambios.'
+    ? t('\n\nATENCIÓN: el código cambió después de generar este .hex. Compile de nuevo si quiere grabar los cambios.',
+      '\n\nWARNING: the code changed after this .hex was built. Build again if you want the changes.')
     : '';
+  const write = t('Grabar', 'Program');
   const ok = await vscode.window.showWarningMessage(
-    `¿Grabar ${path.basename(pick.hex)} en un PIC${chip}?`,
-    { modal: true, detail: `${pick.hex}\nDestino: ${where}.${stale}` },
-    'Grabar'
+    t(`¿Grabar ${path.basename(pick.hex)} en un PIC${chip}?`, `Program ${path.basename(pick.hex)} into a PIC${chip}?`),
+    { modal: true, detail: `${pick.hex}\n${t('Destino', 'Target')}: ${where}.${stale}` },
+    write
   );
-  if (ok === 'Grabar') await programHex(pick.hex, chip);
+  if (ok === write) await programHex(pick.hex, chip);
 }
 
 async function verify(uri, options) {
   const hex = await findHex(uri);
   if (!hex) return;
-  report(await runCli(['verify', ...commonArgs(chipFrom(options)), hex], `PicBrnCraft: verificando ${path.basename(hex)}`));
+  report(await runCli(['verify', ...commonArgs(chipFrom(options)), hex], t(`PicBrnCraft: verificando ${path.basename(hex)}`, `PicBrnCraft: verifying ${path.basename(hex)}`)));
 }
 
 async function read(_uri, options) {
-  const target = await vscode.window.showSaveDialog({ filters: { 'Archivo HEX': ['hex'] }, saveLabel: 'Guardar lectura' });
+  const target = await vscode.window.showSaveDialog({ filters: { [t('Archivo HEX', 'HEX file')]: ['hex'] }, saveLabel: t('Guardar lectura', 'Save dump') });
   if (!target) return;
-  const res = await runCli(['read', ...commonArgs(chipFrom(options)), target.fsPath], 'PicBrnCraft: leyendo chip');
+  const res = await runCli(['read', ...commonArgs(chipFrom(options)), target.fsPath], t('PicBrnCraft: leyendo chip', 'PicBrnCraft: reading chip'));
   report(res);
   if (res.ok) vscode.window.showTextDocument(target);
 }
@@ -193,15 +203,17 @@ function simple(order, title) {
 
 async function erase(_uri, options) {
   const chip = chipFrom(options) || cfg().get('chip') || '16F887';
-  const ok = await vscode.window.showWarningMessage(`¿Borrar el PIC${chip}? Se pierde lo que tenga grabado.`, { modal: true }, 'Borrar');
-  if (ok === 'Borrar') await simple('erase', 'PicBrnCraft: borrando chip')(undefined, { chip });
+  const remove = t('Borrar', 'Erase');
+  const question = t(`¿Borrar el PIC${chip}? Se pierde lo que tenga grabado.`, `Erase the PIC${chip}? Whatever it holds is lost.`);
+  const ok = await vscode.window.showWarningMessage(question, { modal: true }, remove);
+  if (ok === remove) await simple('erase', t('PicBrnCraft: borrando chip', 'PicBrnCraft: erasing chip'))(undefined, { chip });
 }
 
 function runJson(args) {
   return new Promise((resolve) => {
-    cp.execFile(exePath(), ['cli', ...args, '--json'], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+    cp.execFile(exePath(), ['cli', ...args, '--json'], cliOptions({ maxBuffer: 16 * 1024 * 1024 }), (err, stdout) => {
       const line = (stdout || '').trim().split('\n').pop();
-      try { resolve(JSON.parse(line)); } catch { resolve({ ok: false, message: err ? err.message : 'sin respuesta' }); }
+      try { resolve(JSON.parse(line)); } catch { resolve({ ok: false, message: err ? err.message : t('sin respuesta', 'no reply') }); }
     });
   });
 }
@@ -213,9 +225,9 @@ async function selectChip() {
   const items = res.chips.map((c) => ({
     label: c.name,
     description: `ROM ${c.rom} · EEPROM ${c.eeprom} · ${c.core}`,
-    detail: c.socket === '0pin' ? 'solo ICSP' : `zócalo ${c.socket}${c.flash ? '' : ' · OTP'}`,
+    detail: c.socket === '0pin' ? t('solo ICSP', 'ICSP only') : `${t('zócalo', 'socket')} ${c.socket}${c.flash ? '' : ' · OTP'}`,
   }));
-  const pick = await vscode.window.showQuickPick(items, { placeHolder: `Chip (${res.chips.length} desde ${res.source})`, matchOnDescription: true });
+  const pick = await vscode.window.showQuickPick(items, { placeHolder: t(`Chip (${res.chips.length} desde ${res.source})`, `Chip (${res.chips.length} from ${res.source})`), matchOnDescription: true });
   if (pick) {
     await saveSetting('chip', pick.label);
     updateStatus();
@@ -226,10 +238,11 @@ async function selectPort() {
   const res = await runJson(['ports']);
   const details = res.details || (res.ports || []).map((p) => ({ port: p, chip: '', advice: '' }));
   const ports = details.map((p) => ({ label: p.port, description: p.chip, detail: p.advice }));
-  ports.push({ label: 'SIMULADOR', description: 'sin placa' });
-  const pick = await vscode.window.showQuickPick(ports, { placeHolder: 'Puerto del K150' });
+  const simulator = t('SIMULADOR', 'SIMULATOR');
+  ports.push({ label: simulator, description: t('sin placa', 'no board') });
+  const pick = await vscode.window.showQuickPick(ports, { placeHolder: t('Puerto del K150', 'K150 port') });
   if (!pick) return;
-  if (pick.label === 'SIMULADOR') {
+  if (pick.label === simulator) {
     await saveSetting('simulate', true);
   } else {
     await saveSetting('simulate', false);
@@ -244,11 +257,11 @@ async function showFuses(_uri, options) {
   if (!res.ok) return report(res);
   // una sola pestaña: pedir otro chip la actualiza
   if (!fusesPanel) {
-    fusesPanel = vscode.window.createWebviewPanel('k150.fuses', 'Fusibles', vscode.ViewColumn.Beside, {});
+    fusesPanel = vscode.window.createWebviewPanel('k150.fuses', t('Fusibles', 'Fuses'), vscode.ViewColumn.Beside, {});
     fusesPanel.onDidDispose(() => { fusesPanel = undefined; });
   }
-  fusesPanel.title = `Fusibles PIC${res.name}`;
-  fusesPanel.webview.html = fusesHtml(res);
+  fusesPanel.title = `${t('Fusibles', 'Fuses')} PIC${res.name}`;
+  fusesPanel.webview.html = fusesHtml(res, language());
   fusesPanel.reveal(undefined, true);
 }
 
@@ -257,6 +270,7 @@ function openApp() {
 }
 
 function activate(context) {
+  setLanguage(vscode.env.language);
   bundled = path.join(context.extensionPath, 'bin', 'PicBrnCraft.exe');
   output = vscode.window.createOutputChannel('PicBrnCraft');
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
@@ -267,11 +281,14 @@ function activate(context) {
   reg('k150.verify', verify);
   reg('k150.read', read);
   reg('k150.erase', erase);
-  reg('k150.blank', simple('blank', 'PicBrnCraft: comprobando blanco'));
-  reg('k150.info', simple('info', 'PicBrnCraft: leyendo ID'));
+  reg('k150.blank', simple('blank', t('PicBrnCraft: comprobando blanco', 'PicBrnCraft: blank check')));
+  reg('k150.info', simple('info', t('PicBrnCraft: leyendo ID', 'PicBrnCraft: reading ID')));
   reg('k150.voltageTest', async (_uri, options) => {
-    const ok = await vscode.window.showWarningMessage('Saque el chip del zócalo: se encenderán VCC y VPP 10 s para medirlos.', { modal: true }, 'Encender');
-    if (ok) report(await runCli(['vtest', ...commonArgs(chipFrom(options)), '--seconds', '10'], 'PicBrnCraft: voltajes encendidos (mida ahora)'));
+    const turnOn = t('Encender', 'Turn on');
+    const warning = t('Saque el chip del zócalo: se encenderán VCC y VPP 10 s para medirlos.', 'Remove the chip from the socket: VCC and VPP will be on for 10 s so you can measure them.');
+    const ok = await vscode.window.showWarningMessage(warning, { modal: true }, turnOn);
+    const title = t('PicBrnCraft: voltajes encendidos (mida ahora)', 'PicBrnCraft: voltages on (measure now)');
+    if (ok === turnOn) report(await runCli(['vtest', ...commonArgs(chipFrom(options)), '--seconds', '10'], title));
   });
   reg('k150.selectChip', selectChip);
   reg('k150.selectPort', selectPort);

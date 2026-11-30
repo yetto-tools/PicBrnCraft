@@ -332,7 +332,7 @@ impl Link for SimLink {
     }
     fn read_byte(&mut self, _timeout: Duration) -> Res<u8> {
         let mut c = self.chip.lock().unwrap();
-        c.out.pop_front().ok_or_else(|| "El programador simulado no respondió".to_string())
+        c.out.pop_front().ok_or_else(|| t!("El programador simulado no respondió", "The simulated programmer did not answer").to_string())
     }
     fn set_dtr(&mut self, on: bool) -> Res<()> {
         if self.dtr.is_some() && self.dtr != Some(on) {

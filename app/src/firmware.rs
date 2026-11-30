@@ -108,33 +108,48 @@ pub fn analyze(map: &ByteMap) -> FirmwareReport {
 
     let mut lines = vec![];
     lines.push(match &known {
-        Some(n) => format!("Firmware reconocido: {n}"),
-        None => "Firmware no reconocido (no coincide con ningún epk*.hex conocido)".into(),
+        Some(n) => tf!("Firmware reconocido: {n}", "Known firmware: {n}"),
+        None => t!(
+            "Firmware no reconocido (no coincide con ningún epk*.hex conocido)",
+            "Firmware not recognized (does not match any known epk*.hex)"
+        )
+        .into(),
     });
-    lines.push(format!("Huella SHA-256 del contenido: {digest}"));
-    lines.push(format!("Memoria de programa usada: {used} de 2048 palabras (PIC16F628A)"));
+    lines.push(tf!("Huella SHA-256 del contenido: {digest}", "SHA-256 of the content: {digest}"));
+    lines.push(tf!(
+        "Memoria de programa usada: {used} de 2048 palabras (PIC16F628A)",
+        "Program memory used: {used} of 2048 words (PIC16F628A)"
+    ));
     lines.push(match type_code {
-        Some(t) => format!("Al reiniciar envía 'B' y el tipo {t} → {}", crate::protocol::firmware_name(t)),
-        None => "No se encontró la rutina de arranque ('B' + tipo)".into(),
+        Some(t) => {
+            tf!("Al reiniciar envía 'B' y el tipo {t} → {}", "On reset it sends 'B' and type {t} → {}", crate::protocol::firmware_name(t))
+        }
+        None => t!("No se encontró la rutina de arranque ('B' + tipo)", "Start-up routine not found ('B' + type)").into(),
     });
     lines.push(match &protocol {
-        Some(p) => format!("Protocolo que responde: {p}"),
-        None => "No se encontró la cadena de protocolo".into(),
+        Some(p) => tf!("Protocolo que responde: {p}", "Protocol it answers: {p}"),
+        None => t!("No se encontró la cadena de protocolo", "Protocol string not found").into(),
     });
     if let Some(n) = max_command {
-        lines.push(format!("Acepta comandos 0 a {n}; los mayores responden 'Q'"));
+        lines.push(tf!("Acepta comandos 0 a {n}; los mayores responden 'Q'", "Accepts commands 0 to {n}; higher ones answer 'Q'"));
     }
     match config {
         Some(c) => {
-            lines.push(format!("Configuración 0x2007 = {c:04X}"));
+            lines.push(tf!("Configuración 0x2007 = {c:04X}", "Configuration 0x2007 = {c:04X}"));
             lines.extend(decode_628a_config(c).into_iter().map(|s| format!("   {s}")));
         }
-        None => lines.push("El HEX no trae palabra de configuración".into()),
+        None => lines.push(t!("El HEX no trae palabra de configuración", "The HEX has no configuration word").into()),
     }
     if !eeprom_text.is_empty() {
-        lines.push(format!("Texto en la EEPROM: {}", eeprom_text.trim_end_matches('·')));
+        lines.push(tf!("Texto en la EEPROM: {}", "Text in EEPROM: {}", eeprom_text.trim_end_matches('·')));
     }
-    lines.push("Se graba en un PIC16F628A con otro programador; la placa no puede grabar su propio chip.".into());
+    lines.push(
+        t!(
+            "Se graba en un PIC16F628A con otro programador; la placa no puede grabar su propio chip.",
+            "It is written to a PIC16F628A with another programmer; the board cannot program its own chip."
+        )
+        .into(),
+    );
     FirmwareReport { digest, known, words: used, type_code, protocol, max_command, config, eeprom_text, lines }
 }
 
@@ -144,25 +159,30 @@ pub fn decode_628a_config(c: u16) -> Vec<String> {
     let osc = match fosc {
         0 => "LP",
         1 => "XT",
-        2 => "HS (cristal de alta velocidad)",
+        2 => t!("HS (cristal de alta velocidad)", "HS (high-speed crystal)"),
         3 => "EC",
-        4 => "INTOSC, RA6 E/S",
+        4 => t!("INTOSC, RA6 E/S", "INTOSC, RA6 I/O"),
         5 => "INTOSC, RA6 CLKOUT",
-        6 => "RC, RA6 E/S",
+        6 => t!("RC, RA6 E/S", "RC, RA6 I/O"),
         _ => "RC, RA6 CLKOUT",
     };
-    let on = |b: bool| if b { "activado" } else { "desactivado" };
+    let on = |b: bool| if b { t!("activado", "enabled") } else { t!("desactivado", "disabled") };
     vec![
-        format!("Oscilador: {osc}"),
-        format!("Watchdog: {}", on(c & (1 << 2) != 0)),
-        format!("Power-up timer: {}", on(c & (1 << 3) == 0)),
-        format!("MCLR: {}", on(c & (1 << 5) != 0)),
-        format!("Brown-out: {}", on(c & (1 << 6) != 0)),
-        format!("Programación a bajo voltaje (LVP): {}", on(c & (1 << 7) != 0)),
-        format!("Protección de EEPROM (CPD): {}", on(c & (1 << 8) == 0)),
-        format!(
+        tf!("Oscilador: {osc}", "Oscillator: {osc}"),
+        tf!("Watchdog: {}", "Watchdog: {}", on(c & (1 << 2) != 0)),
+        tf!("Power-up timer: {}", "Power-up timer: {}", on(c & (1 << 3) == 0)),
+        tf!("MCLR: {}", "MCLR: {}", on(c & (1 << 5) != 0)),
+        tf!("Brown-out: {}", "Brown-out: {}", on(c & (1 << 6) != 0)),
+        tf!("Programación a bajo voltaje (LVP): {}", "Low-voltage programming (LVP): {}", on(c & (1 << 7) != 0)),
+        tf!("Protección de EEPROM (CPD): {}", "EEPROM protection (CPD): {}", on(c & (1 << 8) == 0)),
+        tf!(
             "Protección de código (CP): {}",
-            if c & (1 << 13) == 0 { "ACTIVADA: el chip grabado no se puede leer de vuelta" } else { "desactivada" }
+            "Code protection (CP): {}",
+            if c & (1 << 13) == 0 {
+                t!("ACTIVADA: el chip grabado no se puede leer de vuelta", "ENABLED: the written chip cannot be read back")
+            } else {
+                t!("desactivada", "disabled")
+            }
         ),
     ]
 }
@@ -202,8 +222,12 @@ pub fn fix_file(input: &std::path::Path, output: &std::path::Path) -> Result<Str
     let odd = odd_records(&text);
     let map = hexfile::parse_intel_hex(&text)?;
     let (fixed, filled) = fix_hex(&map);
-    std::fs::write(output, hexfile::write_intel_hex(&fixed)).map_err(|e| format!("No se pudo guardar: {e}"))?;
-    Ok(format!("{odd} líneas impares o desalineadas; {filled} bytes rellenados con FF; guardado {}", output.display()))
+    std::fs::write(output, hexfile::write_intel_hex(&fixed)).map_err(|e| tf!("No se pudo guardar: {e}", "Could not save: {e}"))?;
+    Ok(tf!(
+        "{odd} líneas impares o desalineadas; {filled} bytes rellenados con FF; guardado {}",
+        "{odd} odd or misaligned lines; {filled} bytes padded with FF; saved {}",
+        output.display()
+    ))
 }
 
 #[cfg(test)]

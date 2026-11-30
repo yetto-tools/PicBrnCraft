@@ -140,7 +140,11 @@ impl CodeEditor {
     /// Escribe una lista de valores seguidos desde una dirección (en la copia de trabajo).
     fn write_bulk(&mut self, mask: u16) {
         let Ok(start) = usize::from_str_radix(self.bulk_addr.trim(), 16) else {
-            self.message = "Escritura en bloque: la dirección debe ser hexadecimal (ej. 0010)".into();
+            self.message = t!(
+                "Escritura en bloque: la dirección debe ser hexadecimal (ej. 0010)",
+                "Block write: the address must be hexadecimal (e.g. 0010)"
+            )
+            .into();
             return;
         };
         let vals: Vec<&str> = self.bulk_vals.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|s| !s.is_empty()).collect();
@@ -149,11 +153,11 @@ impl CodeEditor {
         for (k, v) in vals.iter().enumerate() {
             let v = v.trim_start_matches("0x").trim_start_matches("0X");
             let Ok(x) = u32::from_str_radix(v, 16) else {
-                self.message = format!("Escritura en bloque: «{v}» no es hexadecimal");
+                self.message = tf!("Escritura en bloque: «{v}» no es hexadecimal", "Block write: “{v}” is not hexadecimal");
                 return;
             };
             if x > max {
-                self.message = format!("Escritura en bloque: {v} no cabe (máximo {max:X})");
+                self.message = tf!("Escritura en bloque: {v} no cabe (máximo {max:X})", "Block write: {v} does not fit (maximum {max:X})");
                 return;
             }
             let Some(cell) = cells.get_mut(start + k) else { break };
@@ -184,22 +188,26 @@ impl App {
             ui.set_width(720.0);
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(format!("Editor de código — {}", chip.name))
+                    RichText::new(tf!("Editor de código — {}", "Code editor — {}", chip.name))
                         .size(19.0)
                         .strong()
                         .color(Color32::from_rgb(0x24, 0x57, 0xA6)),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✖").size(15.0)).frame(false)).on_hover_text("Cancelar").clicked() {
+                    if ui
+                        .add(egui::Button::new(RichText::new("✖").size(15.0)).frame(false))
+                        .on_hover_text(t!("Cancelar", "Cancel"))
+                        .clicked()
+                    {
                         close = true;
                     }
                     self.ro_rw_toggle(ui, false);
                 });
             });
             ui.horizontal(|ui| {
-                ui.label("Ir a la dirección (hex):");
+                ui.label(t!("Ir a la dirección (hex):", "Go to address (hex):"));
                 let r = ui.add(egui::TextEdit::singleline(&mut ed.goto).desired_width(70.0).font(egui::TextStyle::Monospace));
-                let go = (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) || ui.button("Ir").clicked();
+                let go = (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) || ui.button(t!("Ir", "Go")).clicked();
                 if go {
                     if let Ok(a) = usize::from_str_radix(ed.goto.trim(), 16) {
                         ed.scroll_rom = Some(a.min(ed.rom.len().saturating_sub(1)));
@@ -210,16 +218,18 @@ impl App {
                         }
                     }
                 }
-                ui.checkbox(&mut ed.auto_advance, "Avanzar solo al completar")
-                    .on_hover_text("Al escribir los 4 dígitos (ROM) o 2 (EEPROM) pasa a la fila siguiente");
+                ui.checkbox(&mut ed.auto_advance, t!("Avanzar solo al completar", "Auto-advance when full")).on_hover_text(t!(
+                    "Al escribir los 4 dígitos (ROM) o 2 (EEPROM) pasa a la fila siguiente",
+                    "Typing 4 digits (ROM) or 2 (EEPROM) moves to the next row"
+                ));
             });
             let editable = self.edit_hex;
             ui.add_enabled_ui(editable, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Escribir en bloque:");
+                    ui.label(t!("Escribir en bloque:", "Block write:"));
                     ui.selectable_value(&mut ed.bulk_rom, true, "ROM");
                     ui.selectable_value(&mut ed.bulk_rom, false, "EEPROM");
-                    ui.label("desde");
+                    ui.label(t!("desde", "from"));
                     ui.add(
                         egui::TextEdit::singleline(&mut ed.bulk_addr)
                             .hint_text("0000")
@@ -228,14 +238,17 @@ impl App {
                     );
                     let r = ui.add(
                         egui::TextEdit::singleline(&mut ed.bulk_vals)
-                            .hint_text("valores: 2805 3FFF 0009 …")
+                            .hint_text(t!("valores: 2805 3FFF 0009 …", "values: 2805 3FFF 0009 …"))
                             .desired_width(250.0)
                             .font(egui::TextStyle::Monospace),
                     );
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if (ui
-                        .button("Escribir")
-                        .on_hover_text("Pone los valores seguidos desde esa dirección (separados por espacio o coma)")
+                        .button(t!("Escribir", "Write"))
+                        .on_hover_text(t!(
+                            "Pone los valores seguidos desde esa dirección (separados por espacio o coma)",
+                            "Writes the values in a row from that address (separated by spaces or commas)"
+                        ))
                         .clicked()
                         || enter)
                         && !ed.bulk_vals.trim().is_empty()
@@ -246,9 +259,12 @@ impl App {
             });
             ui.label(
                 RichText::new(if editable {
-                    "Teclado: escriba el valor (reemplaza al actual) · Enter o ↓ siguiente · ↑ anterior · Aceptar aplica todo"
+                    t!(
+                        "Teclado: escriba el valor (reemplaza al actual) · Enter o ↓ siguiente · ↑ anterior · Aceptar aplica todo",
+                        "Keyboard: type the value (replaces the current one) · Enter or ↓ next · ↑ previous · OK applies all"
+                    )
                 } else {
-                    "Solo lectura: pase a «Edición» para cambiar valores"
+                    t!("Solo lectura: pase a «Edición» para cambiar valores", "Read only: switch to “Editing” to change values")
                 })
                 .size(12.0)
                 .color(GRAY),
@@ -262,8 +278,8 @@ impl App {
                 let ui = &mut cols[0];
                 ui.vertical_centered(|ui| ui.label(RichText::new("ROM").strong()));
                 ui.horizontal(|ui| {
-                    ui.add_sized([120.0, 18.0], egui::Label::new(RichText::new("Dirección").strong()));
-                    ui.label(RichText::new("Código").strong());
+                    ui.add_sized([120.0, 18.0], egui::Label::new(RichText::new(t!("Dirección", "Address")).strong()));
+                    ui.label(RichText::new(t!("Código", "Code")).strong());
                 });
                 let mut sa = egui::ScrollArea::vertical().id_salt("ce_rom").max_height(380.0).auto_shrink([false, false]);
                 if let Some(a) = ed.scroll_rom.take() {
@@ -305,12 +321,12 @@ impl App {
                 let ui = &mut cols[1];
                 ui.vertical_centered(|ui| ui.label(RichText::new("EEPROM").strong()));
                 if ed.ee.is_empty() {
-                    ui.label(RichText::new("Este chip no tiene EEPROM").color(GRAY));
+                    ui.label(RichText::new(t!("Este chip no tiene EEPROM", "This chip has no EEPROM")).color(GRAY));
                     return;
                 }
                 ui.horizontal(|ui| {
-                    ui.add_sized([120.0, 18.0], egui::Label::new(RichText::new("Dirección").strong()));
-                    ui.label(RichText::new("Dato").strong());
+                    ui.add_sized([120.0, 18.0], egui::Label::new(RichText::new(t!("Dirección", "Address")).strong()));
+                    ui.label(RichText::new(t!("Dato", "Data")).strong());
                 });
                 let mut sa = egui::ScrollArea::vertical().id_salt("ce_ee").max_height(380.0).auto_shrink([false, false]);
                 if let Some(a) = ed.scroll_ee.take() {
@@ -363,12 +379,17 @@ impl App {
                             .enumerate()
                             .filter(|(i, s)| u8::from_str_radix(s.trim(), 16).ok() != Some(self.image.eeprom[*i]))
                             .count();
-                ui.label(RichText::new(format!("{changes} valor(es) cambiado(s)")).color(if changes > 0 { EDITED } else { GRAY }));
+                ui.label(RichText::new(tf!("{changes} valor(es) cambiado(s)", "{changes} value(s) changed")).color(if changes > 0 {
+                    EDITED
+                } else {
+                    GRAY
+                }));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("✖ Cancelar").clicked() {
+                    if ui.button(t!("✖ Cancelar", "✖ Cancel")).clicked() {
                         close = true;
                     }
-                    if ui.add_enabled(editable && changes > 0, egui::Button::new(RichText::new("✔ Aceptar").strong())).clicked() {
+                    if ui.add_enabled(editable && changes > 0, egui::Button::new(RichText::new(t!("✔ Aceptar", "✔ OK")).strong())).clicked()
+                    {
                         apply = true;
                     }
                 });
@@ -384,7 +405,10 @@ impl App {
                 match u16::from_str_radix(s.trim(), 16) {
                     Ok(w) if w & !mask == 0 => rom.push(w),
                     _ => {
-                        ed.message = format!("ROM {i:04X}: «{s}» no es válido (hex de hasta {mask:04X})");
+                        ed.message = tf!(
+                            "ROM {i:04X}: «{s}» no es válido (hex de hasta {mask:04X})",
+                            "ROM {i:04X}: “{s}” is not valid (hex up to {mask:04X})"
+                        );
                         ed.scroll_rom = Some(i);
                         self.code_editor = Some(ed);
                         return;
@@ -396,7 +420,8 @@ impl App {
                 match u8::from_str_radix(s.trim(), 16) {
                     Ok(b) => ee.push(b),
                     Err(_) => {
-                        ed.message = format!("EEPROM {i:04X}: «{s}» no es válido (hex 00–FF)");
+                        ed.message =
+                            tf!("EEPROM {i:04X}: «{s}» no es válido (hex 00–FF)", "EEPROM {i:04X}: “{s}” is not valid (hex 00–FF)");
                         ed.scroll_ee = Some(i);
                         self.code_editor = Some(ed);
                         return;
@@ -418,7 +443,13 @@ impl App {
                     n += 1;
                 }
             }
-            self.push_log(format!("Editor de código: {n} valor(es) cambiado(s) en memoria (aún no grabados en el chip)"), EDITED);
+            self.push_log(
+                tf!(
+                    "Editor de código: {n} valor(es) cambiado(s) en memoria (aún no grabados en el chip)",
+                    "Code editor: {n} value(s) changed in memory (not yet written to the chip)"
+                ),
+                EDITED,
+            );
             return;
         }
         if !close {
@@ -430,15 +461,15 @@ impl App {
     pub(super) fn ro_rw_toggle(&mut self, ui: &mut egui::Ui, compact: bool) {
         let (text, fill, hint) = if self.edit_hex {
             (
-                if compact { "✏ RW" } else { "✏ Edición (RW)" },
+                if compact { "✏ RW" } else { t!("✏ Edición (RW)", "✏ Editing (RW)") },
                 Color32::from_rgb(0xE0, 0x80, 0x10),
-                "Se pueden cambiar valores. Clic para volver a solo lectura",
+                t!("Se pueden cambiar valores. Clic para volver a solo lectura", "Values can be changed. Click to go back to read only"),
             )
         } else {
             (
-                if compact { "🔒 RO" } else { "🔒 Solo lectura (RO)" },
+                if compact { "🔒 RO" } else { t!("🔒 Solo lectura (RO)", "🔒 Read only (RO)") },
                 Color32::from_rgb(0x50, 0x70, 0x90),
-                "Clic para permitir editar los valores",
+                t!("Clic para permitir editar los valores", "Click to allow editing values"),
             )
         };
         let b = egui::Button::new(RichText::new(text).strong().color(Color32::WHITE)).fill(fill).corner_radius(10.0);
