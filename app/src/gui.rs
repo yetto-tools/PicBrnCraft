@@ -1834,29 +1834,34 @@ impl App {
                                     self.fuse_info_button(ui, li, &l.name);
                                 });
                                 let text = sel.map(|i| l.options[i].name.clone()).unwrap_or_else(|| "(otro)".into());
-                                ui.vertical(|ui| {
-                                    egui::ComboBox::from_id_salt(("fl", li)).width(220.0).selected_text(text.clone()).show_ui(ui, |ui| {
-                                        for (oi, o) in l.options.iter().enumerate() {
-                                            let r = ui.selectable_label(sel == Some(oi), &o.name);
-                                            let meaning = crate::fusehelp::option_meaning(&l.name, &o.name);
-                                            let warning = crate::fusehelp::option_warning(&l.name, &o.name);
-                                            let r = match (meaning, warning) {
-                                                (Some(m), Some(w)) => r.on_hover_text(format!("{m}\n⚠ {w}")),
-                                                (Some(m), None) => r.on_hover_text(m),
-                                                (None, Some(w)) => r.on_hover_text(format!("⚠ {w}")),
-                                                (None, None) => r,
-                                            };
-                                            if r.clicked() {
-                                                self.image.fuses[l.fuse] = l.apply(word, oi);
-                                                self.fuse_text[l.fuse] = format!("{:04X}", self.image.fuses[l.fuse]);
-                                            }
+                                egui::ComboBox::from_id_salt(("fl", li)).width(220.0).selected_text(text.clone()).show_ui(ui, |ui| {
+                                    for (oi, o) in l.options.iter().enumerate() {
+                                        let r = ui.selectable_label(sel == Some(oi), &o.name);
+                                        let meaning = crate::fusehelp::option_meaning(&l.name, &o.name);
+                                        let warning = crate::fusehelp::option_warning(&l.name, &o.name);
+                                        let r = match (meaning, warning) {
+                                            (Some(m), Some(w)) => r.on_hover_text(format!("{m}\n⚠ {w}")),
+                                            (Some(m), None) => r.on_hover_text(m),
+                                            (None, Some(w)) => r.on_hover_text(format!("⚠ {w}")),
+                                            (None, None) => r,
+                                        };
+                                        if r.clicked() {
+                                            self.image.fuses[l.fuse] = l.apply(word, oi);
+                                            self.fuse_text[l.fuse] = format!("{:04X}", self.image.fuses[l.fuse]);
                                         }
-                                    });
-                                    if let Some(w) = crate::fusehelp::option_warning(&l.name, &text) {
-                                        ui.label(RichText::new(format!("⚠ {w}")).size(11.5).color(EDITED));
                                     }
                                 });
                                 ui.end_row();
+                                // El aviso va en su propia fila, bajo el desplegable: así el nombre del fusible no
+                                // queda centrado en una fila alta, lejos de su desplegable.
+                                if let Some(w) = crate::fusehelp::option_warning(&l.name, &text) {
+                                    ui.label("");
+                                    ui.vertical(|ui| {
+                                        ui.set_max_width(260.0);
+                                        ui.label(RichText::new(format!("⚠ {w}")).size(11.5).color(EDITED));
+                                    });
+                                    ui.end_row();
+                                }
                             }
                         });
                     });
