@@ -2,6 +2,10 @@
 
 Recorrido con capturas. Están hechas con el **programador simulado** (sin placa), con un programa de parpadeo para el 16F887.
 
+## Al arrancar
+
+![Pantalla de bienvenida](img/splash.png)
+
 ## El K150 y cómo se conecta
 
 ![Cadena de conexión: PC, adaptador USB-serie, placa K150 y PIC](img/k150-conexion.svg)
@@ -21,6 +25,12 @@ El programa dibuja la posición según el chip elegido. El punto amarillo marca 
 | ![16F876A: pin 1 en el pin 1 del zócalo](img/zocalo-16F876A.png) | ![16F887: pin 1 en el pin 1 del zócalo](img/zocalo-16F887.png) |
 
 > Un chip al revés o desplazado se puede dañar al encender los voltajes.
+
+## Grabar sin sacar el PIC (ICSP)
+
+![Conector ICSP de la placa y patas del PIC](img/icsp.png)
+
+Lea los avisos de [La ventana](La-ventana.md#conexión-icsp): todavía no está confirmado en hardware.
 
 ## Primer uso
 

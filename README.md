@@ -6,6 +6,26 @@ Programador de microcontroladores PIC para placas **K150** y compatibles (protoc
 Es una alternativa a `microbrn.exe`, escrita en Rust: un solo ejecutable con ventana y línea de
 comandos, más una extensión de VS Code.
 
+![Ventana principal de PicBrnCraft con un programa cargado para el 16F887](wiki/img/principal.png)
+
+## Capturas
+
+Hechas con el programador simulado, sin placa.
+
+| Conexión ICSP | Selector de chip con favoritos |
+|---|---|
+| ![Conector ICSP de la placa y patas del 16F887, con los avisos antes de conectar](wiki/img/icsp.png) | ![Selector de chip con el grupo Favoritos y las familias de PIC](wiki/img/selector-chip.png) |
+
+| Configuración y fusibles | Editar fusibles |
+|---|---|
+| ![Pestaña Configuración con el significado de cada fusible](wiki/img/configuracion.png) | ![Ventana Editar fusibles con avisos sobre las opciones problemáticas](wiki/img/fusibles.png) |
+
+| Dónde va el PIC en el zócalo | Al arrancar |
+|---|---|
+| ![Posición de un PIC de 18 pines en el zócalo](wiki/img/zocalo-16F628A.png) | ![Pantalla de bienvenida de PicBrnCraft](wiki/img/splash.png) |
+
+Hay más en la [guía visual](wiki/Guía-visual.md).
+
 ## Estado
 
 El driver USB propio para el PL2303 se probó en una placa K150 real: **programar, leer y borrar**
@@ -26,7 +46,8 @@ que algo pase en el simulador no garantiza que funcione igual con otras placas o
 - Cambio del driver de Windows del adaptador desde la app (pide permisos de administrador).
 - Asistentes para configurar el K150 y grabar un PIC, e indicadores de estado de la placa.
 - Editor para añadir chips o corregir los de la lista base.
-- Selector de chip con búsqueda y grupos por familia.
+- Selector de chip con búsqueda, grupos por familia y **favoritos** (★).
+- Vista **Conexión ICSP**: el conector de la placa, el color de cada cable y la pata del PIC donde va.
 - Edición de ROM y EEPROM en el visor o en un editor de código con escritura en bloque.
 - Explicación de cada fusible, con avisos sobre las opciones que suelen dar problemas.
 - Análisis del firmware de la placa (`epk*.hex`) y corrección de líneas HEX impares.
@@ -35,7 +56,13 @@ que algo pase en el simulador no garantiza que funcione igual con otras placas o
 ## Descargar
 
 En [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest) están el instalador para Windows, la versión
-portátil (`.zip`) y la extensión de VS Code (`.vsix`).
+portátil (`.zip`) y la extensión de VS Code (`.vsix`). Ninguno lleva firma digital, así que Windows puede avisar al abrirlo.
+
+La extensión incluye el programa; se instala desde una terminal (con doble clic se abre el instalador de Visual Studio):
+
+```powershell
+code --install-extension picbrncraft-x.y.z.vsix
+```
 
 ## Compilar
 
@@ -63,11 +90,15 @@ La configuración y la lista de chips se guardan en `%APPDATA%\PicBrnCraft`.
 
 ## Extensión de VS Code
 
-Permite programar y verificar un `.hex` desde el editor. La instalación se explica en
+Programa, verifica, lee y borra desde el editor, muestra los fusibles del chip en una tabla y es la que usa
+[PyxPic](https://github.com/yetto-tools/PyxPic) para grabar. Detalles en
 [app/vscode-extension/README.md](app/vscode-extension/README.md).
 
 ## Limitaciones conocidas
 
+- **ICSP sin confirmar en la placa:** el orden del conector se leyó de la serigrafía de una K150 y las patas de cada
+  PIC se escribieron a mano desde las hojas de datos. No está confirmado qué línea de VPP llega al conector: mídala
+  antes de la primera grabación, como indica la propia ventana.
 - En los 16F88x (`bit14_B`) el firmware de la placa nunca escribe la segunda palabra de
   configuración (`0x2008`). La aplicación solo avisa.
 - Algunos detalles del protocolo son estimaciones. Están marcados en

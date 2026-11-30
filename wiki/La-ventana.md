@@ -23,7 +23,17 @@ Asistente, Programar, Leer, Verificar, Borrar, Blank, Cargar, Guardar, CALIB, Fu
 
 El botón con el nombre del chip abre un panel con búsqueda y grupos por familia (los chips propios primero). Los chips ocultos (`INCLUDE=N`) salen en gris y se pueden filtrar con **Mostrar ocultos**. **Enter** elige el primer resultado; **Escape** o un clic fuera cierran el panel.
 
-![Selector de chip abierto](img/selector-chip.png)
+La estrella de cada chip lo marca como **favorito**: los marcados salen arriba, en el grupo **★ Favoritos**, y se guardan en `%APPDATA%\PicBrnCraft\favoritos.txt`.
+
+![Selector de chip abierto, con el grupo Favoritos](img/selector-chip.png)
+
+## Conexión ICSP
+
+El botón **ICSP** (o **Ver conexión ICSP**, bajo el selector) muestra, si el chip lo admite, cómo grabarlo sin sacarlo de su placa: el conector del K150, el color de cada cable, las patas del PIC y los pasos antes de conectar. **Modo ICSP** cambia el dibujo del zócalo por el del conector; no cambia las órdenes que se envían a la placa.
+
+![Vista de conexión ICSP para el 16F887](img/icsp.png)
+
+> **Sin confirmar en hardware.** Antes de la primera grabación por ICSP, sin PIC ni circuito conectado, use **Voltajes y tiempos** y mida unos 13 V entre VPP y GND del conector. Compare las patas con la hoja de datos de su PIC.
 
 ## Editar la memoria
 
