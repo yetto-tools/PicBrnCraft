@@ -65,10 +65,13 @@ actual = la que coincide con la palabra bajo esa máscara.
 
 **Los 11 bytes del comando 3** (variables 0x20–0x2A): ROM (2, alto primero), EEPROM (2),
 núcleo, banderas, ProgramDelay, secuencia de encendido, EraseMode, intentos (ProgramFlag2), PanelSizing.
+El documento del protocolo P18A que reproduce picpro (Salamek/picpro, `doc/`, GPL-2.0: solo se consultó, no se copió)
+llama a los dos últimos bytes «Program Tries» y «Over Program». El firmware epk150 no los lee (ver más abajo).
 
 * Banderas: bit0 = CALword, bit1 = BandGap, bit2 = 18F acceso a panel único (bit16_A),
   bit3 = retardo Vcc/Vpp (secuencias "Fast"). bit0 usado en 0x441/0x457 (blank check
-  salta la calibración); los demás **estimados**.
+  salta la calibración); los demás **estimados**. El documento de picpro confirma los nombres de los bits 0 a 3 y no
+  define ningún otro: el bit 4 que esta app pone con listas FUSE2 (el firmware lo lee en 0x307) no tiene respaldo documentado.
 * Secuencia de encendido: tabla de 5 entradas en 0x0BA → Vcc=0, VccVpp1=1, VccVpp2=2,
   Vpp1Vcc=3, Vpp2Vcc=4; "VccFastVpp1/2" = 1/2 con bit3.
 * EraseMode: tabla de 8 entradas en 0x0AC (0–7).
@@ -77,11 +80,15 @@ núcleo, banderas, ProgramDelay, secuencia de encendido, EraseMode, intentos (Pr
   bit14_F=10, bit12_B=11, NewF12B=12. Derivado: 0–2 usan la lectura de 16 bits (0x359);
   las EEPROM solo existen en 0–3, 6, 9, 10 (= los CoreType con EEPROM en chipdata.cid);
   3 (16F87/88) y 10 (16F818/819) comparten rutina de programación 0x226.
-  El orden exacto dentro de 0–2 es **estimado**.
+  El orden exacto dentro de 0–2 es **estimado**: el documento de picpro da la familia de cada número (0 = 18F6x2x,
+  1 = 18Fx230x330, 2 = 18Fxx2xx8) y los demás coinciden con esta tabla, pero falta cruzar qué nombre `bit16_A/B/C`
+  de `chipdata.cid` usa cada chip para cerrar el orden.
 
 **Respuesta del comando 13** (buffer 0x55–0x6E): ID del chip (2, little-endian),
 ID de usuario (8; en 14 bits solo los 4 primeros, byte bajo de cada palabra),
-7 fusibles (little-endian), calibración (2, little-endian).
+7 fusibles (little-endian), calibración (2, little-endian). Según el documento de picpro, Fuse2 y Fuse3 pueden ser
+CONFIG2 (0x2008) y la calibración de fábrica (0x2009) del 16F88x; la ventana los muestra como solo lectura (`Image::config2`
+y `Image::cal2009`, solo después de Leer). Microchip dice que el borrado en bloque no toca 0x2009.
 
 **Cuerpo de 24 bytes de los comandos 9/17**: `"00"`, 8 bytes de ID (4 en 12/14 bits,
 relleno 0xFF), 7 palabras de fusibles little-endian (relleno 0xFFFF).

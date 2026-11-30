@@ -6,7 +6,31 @@ use super::*;
 impl App {
     /// Fila de solo lectura de la pestaña Configuración: el CONFIG2 de la memoria (del HEX o leído del chip), ya traducido.
     pub(super) fn config2_row(&self, ui: &mut egui::Ui, chip: &Chip) {
-        let Some(c2) = self.image.config2.filter(|_| chip.is_16f88x()) else { return };
+        if !chip.is_16f88x() {
+            return;
+        }
+        if let Some(cal) = self.image.cal2009 {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(tf!(
+                    "Calibración de fábrica (0x2009): {cal:04X} · solo lectura",
+                    "Factory calibration (0x2009): {cal:04X} · read only",
+                    cal = cal
+                ))
+                .monospace()
+                .size(15.0)
+                .color(NAVY),
+            );
+            ui.label(
+                RichText::new(t!(
+                    "Calibración del oscilador interno, POR y BOR. Según Microchip el borrado en bloque no la toca; conviene anotarla.",
+                    "Calibration of the internal oscillator, POR and BOR. Microchip says bulk erase does not touch it; worth writing down."
+                ))
+                .size(12.0)
+                .color(GRAY),
+            );
+        }
+        let Some(c2) = self.image.config2 else { return };
         ui.add_space(6.0);
         ui.label(
             RichText::new(tf!("CONFIG2 (0x2008): {c2:04X} · solo lectura", "CONFIG2 (0x2008): {c2:04X} · read only", c2 = c2))

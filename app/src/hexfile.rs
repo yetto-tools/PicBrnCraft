@@ -20,6 +20,8 @@ pub struct Image {
     pub cal: Option<u16>,
     /// CONFIG2 (0x2008) de un 16F88x, del HEX o leída del chip. Solo informativa: la placa no la graba ni se compara.
     pub config2: Option<u16>,
+    /// Palabra de calibración de fábrica (0x2009) de un 16F88x leída del chip (oscilador interno, POR y BOR). Solo informativa.
+    pub cal2009: Option<u16>,
 }
 
 impl Image {
@@ -32,6 +34,7 @@ impl Image {
             fuses: chip.blank_fuses(),
             cal: None,
             config2: None,
+            cal2009: None,
         }
     }
 

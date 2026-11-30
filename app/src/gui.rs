@@ -298,6 +298,10 @@ impl App {
         if let Some(c2) = std::env::var("PICBRNCRAFT_CONFIG2").ok().and_then(|v| u16::from_str_radix(v.trim(), 16).ok()) {
             app.image.config2 = Some(c2);
         }
+        // PICBRNCRAFT_CAL2009=2578: lo mismo con la calibración de fábrica (0x2009).
+        if let Some(c) = std::env::var("PICBRNCRAFT_CAL2009").ok().and_then(|v| u16::from_str_radix(v.trim(), 16).ok()) {
+            app.image.cal2009 = Some(c);
+        }
         match std::env::var("PICBRNCRAFT_WIZARD").as_deref() {
             // Abre el aviso de CONFIG2 de «Programar» (PICBRNCRAFT_CONFIG2 elige el valor; por defecto 3EFF).
             Ok("config2") => {

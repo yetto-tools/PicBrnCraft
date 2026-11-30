@@ -33,9 +33,13 @@ Hay más en la [guía visual](wiki/Guía-visual.md).
 
 ## Estado
 
-El driver USB propio para el PL2303 se probó en una placa K150 real: **programar, leer y borrar**
-funcionan. Las pruebas automáticas, en cambio, se ejecutan contra un **programador simulado**;
-que algo pase en el simulador no garantiza que funcione igual con otras placas o chips.
+Probado a mano en una placa K150 real, con el PL2303 por USB directo (driver propio), en cuatro chips:
+**PIC16F887, PIC16F876A, PIC16F628A y PIC12F675**. En ellos funcionaron **programar, verificar, leer, borrar y
+ajustar los fusibles**. Es una sola placa y una sola persona probando; otras placas y otros chips
+no tienen una comprobación registrada. En el 16F887 se usa la secuencia `VccVpp1`; `Vpp1Vcc` no se ha probado.
+
+Las pruebas automáticas, en cambio, se ejecutan contra un **programador simulado**; que algo pase en el
+simulador no garantiza que funcione igual con otras placas o chips.
 
 > [!WARNING]
 > `program`, `erase` y `vtest` sin `--sim` actúan sobre el chip y los voltajes reales.
