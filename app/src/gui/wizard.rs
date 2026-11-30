@@ -352,7 +352,7 @@ impl App {
                     ok_line(
                         ui,
                         true,
-                        &tf!("La placa respondió: firmware {fw}, protocolo P18A", "The board answered: firmware {fw}, P18A protocol"),
+                        &tf!("La placa respondió: firmware {fw}, protocolo P18A", "The board answered: firmware {fw}, P18A protocol", fw = fw),
                     );
                 } else {
                     ok_line(ui, false, t!("La placa no respondió", "The board did not answer"));
@@ -474,7 +474,7 @@ impl App {
                     ui.label(RichText::new(t!("Placa", "Board")).color(GRAY));
                     ui.label(match &self.board {
                         Some((fw, at)) => {
-                            tf!("respondió (firmware {fw}) el {}", "answered (firmware {fw}) on {}", crate::status::fmt_time(*at))
+                            tf!("respondió (firmware {fw}) el {}", "answered (firmware {fw}) on {}", crate::status::fmt_time(*at), fw = fw)
                         }
                         None => t!("sin comprobar", "not checked").into(),
                     });
@@ -643,7 +643,7 @@ impl App {
                     });
                     false
                 } else if let Some((fw, _)) = &self.board {
-                    ok_line(ui, true, &tf!("La placa respondió: firmware {fw}", "The board answered: firmware {fw}"));
+                    ok_line(ui, true, &tf!("La placa respondió: firmware {fw}", "The board answered: firmware {fw}", fw = fw));
                     true
                 } else {
                     ok_line(ui, false, t!("La placa no respondió", "The board did not answer"));
@@ -661,7 +661,7 @@ impl App {
                 let (ok, status) = self.driver_status();
                 ok_line(ui, ok, &status);
                 if let Some((fw, at)) = &self.board {
-                    ok_line(ui, true, &tf!("Placa {fw} respondió el {}", "Board {fw} answered on {}", crate::status::fmt_time(*at)));
+                    ok_line(ui, true, &tf!("Placa {fw} respondió el {}", "Board {fw} answered on {}", crate::status::fmt_time(*at), fw = fw));
                 }
                 ui.add_space(6.0);
                 hint(
@@ -751,7 +751,7 @@ impl App {
                         "   {used} of {} program words · {} EEPROM bytes · fuses {}",
                         chip.rom_size,
                         self.image.used_eeprom_bytes(),
-                        self.image.fuses.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" ")
+                        self.image.fuses.iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "), used = used
                     ));
                     if used == 0 {
                         ok_line(
@@ -768,7 +768,7 @@ impl App {
                         .iter()
                         .filter_map(|l| {
                             let w = *self.image.fuses.get(l.fuse)?;
-                            l.selected(w).map(|i| format!("{}: {}", l.name, l.options[i].name))
+                            l.selected(w).map(|i| format!("{}: {}", crate::i18n::label(&l.name), crate::i18n::label(&l.options[i].name)))
                         })
                         .collect();
                     if !meaning.is_empty() {

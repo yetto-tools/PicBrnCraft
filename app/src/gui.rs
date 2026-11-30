@@ -262,7 +262,7 @@ impl App {
                 "PicBrnCraft {}: {} chips de la {source}",
                 "PicBrnCraft {}: {} chips from the {source}",
                 env!("CARGO_PKG_VERSION"),
-                app.chips.len()
+                app.chips.len(), source = source
             ),
             DARK,
         );
@@ -422,8 +422,7 @@ impl App {
                     self.push_log(
                         tf!(
                             "El HEX trae CONFIG2 (0x2008) = {c2:04X}: el firmware P18A no la graba; queda en 3FFF",
-                            "The HEX has CONFIG2 (0x2008) = {c2:04X}: P18A firmware does not write it; it stays 3FFF"
-                        ),
+                            "The HEX has CONFIG2 (0x2008) = {c2:04X}: P18A firmware does not write it; it stays 3FFF", c2 = c2),
                         color,
                     );
                 }
@@ -456,7 +455,7 @@ impl App {
                     self.push_log(tf!("Guardado {}", "Saved {}", path.display()), OKGREEN);
                     self.file = Some(path);
                 }
-                Err(e) => self.push_log(tf!("No se pudo guardar: {e}", "Could not save: {e}"), BAD),
+                Err(e) => self.push_log(tf!("No se pudo guardar: {e}", "Could not save: {e}", e = e), BAD),
             }
         }
     }
@@ -615,7 +614,7 @@ impl App {
                                     t!(" (reemplaza al de la lista base)", " (replaces the one in the base list)")
                                 } else {
                                     ""
-                                }
+                                }, name = name
                             ),
                             OKGREEN,
                         );
@@ -630,7 +629,7 @@ impl App {
                 user.retain(|c| !c.name.eq_ignore_ascii_case(&name));
                 match chipdb::save_user(&user) {
                     Ok(()) => {
-                        self.push_log(tf!("Chip propio {name} eliminado", "Custom chip {name} removed"), NAVY);
+                        self.push_log(tf!("Chip propio {name} eliminado", "Custom chip {name} removed", name = name), NAVY);
                         let keep = self.chip().name.clone();
                         self.reload_chips(&keep);
                         self.chip_editor = None;
@@ -672,7 +671,7 @@ impl App {
         let found = port.is_some();
         match port {
             Some(name) => {
-                self.push_log(tf!("Conexión: Windows (puerto COM) en {name}", "Connection: Windows (COM port) on {name}"), OKGREEN);
+                self.push_log(tf!("Conexión: Windows (puerto COM) en {name}", "Connection: Windows (COM port) on {name}", name = name), OKGREEN);
                 self.s.port = name;
             }
             None => self.push_log(
@@ -739,7 +738,7 @@ impl App {
                 );
             }
             Err(e) => {
-                self.push_log(tf!("No se cambió el driver: {e}", "The driver was not changed: {e}"), BAD);
+                self.push_log(tf!("No se cambió el driver: {e}", "The driver was not changed: {e}", e = e), BAD);
                 if winusb {
                     self.push_log(
                         t!(
@@ -781,7 +780,7 @@ impl App {
                     RichText::new(tf!(
                         "Adaptador {hwid} · driver actual: {}",
                         "Adapter {hwid} · current driver: {}",
-                        if current.is_empty() { t!("ninguno", "none") } else { &current }
+                        if current.is_empty() { t!("ninguno", "none") } else { &current }, hwid = hwid
                     ))
                     .strong(),
                 );
@@ -878,7 +877,7 @@ impl App {
             tf!(
                 "Instalando driver {} para {hwid}... (acepte el aviso de Windows)",
                 "Installing driver {} for {hwid}... (accept the Windows prompt)",
-                opt.label
+                opt.label, hwid = hwid
             ),
             NAVY,
         );
@@ -910,8 +909,7 @@ impl App {
                 false,
                 tf!(
                     "La app usa USB directo, pero Windows tiene {svc} (hace falta WinUSB)",
-                    "The app uses direct USB, but Windows has {svc} (WinUSB is required)"
-                ),
+                    "The app uses direct USB, but Windows has {svc} (WinUSB is required)", svc = svc),
             ),
             (false, true) => (
                 false,
@@ -922,7 +920,7 @@ impl App {
                 .into(),
             ),
             (false, false) if self.presence.present => {
-                (true, tf!("Puerto {} con el driver {svc}: correcto", "Port {} with the {svc} driver: OK", self.s.port))
+                (true, tf!("Puerto {} con el driver {svc}: correcto", "Port {} with the {svc} driver: OK", self.s.port, svc = svc))
             }
             (false, false) => {
                 (false, tf!("No se encuentra {} (elija el puerto del adaptador)", "{} not found (choose the adapter port)", self.s.port))
@@ -989,7 +987,7 @@ impl App {
                         if let Some((fw, at)) = &self.board {
                             let at = crate::status::fmt_time(*at);
                             line(ui, format!("Firmware {fw} · {at}"), 11.5, GRAY)
-                                .on_hover_text(tf!("Firmware {fw}, respondió {at}", "Firmware {fw}, answered {at}"));
+                                .on_hover_text(tf!("Firmware {fw}, respondió {at}", "Firmware {fw}, answered {at}", fw = fw, at = at));
                         }
                     });
                     if ui
@@ -1022,7 +1020,7 @@ impl App {
                     };
                     let (ok, text) = self.driver_status();
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(tf!("Conexión: {mode}", "Connection: {mode}")).size(12.0).color(DARK));
+                        ui.label(RichText::new(tf!("Conexión: {mode}", "Connection: {mode}", mode = mode)).size(12.0).color(DARK));
                         let (mark, color) = if ok { ("✔", OKGREEN) } else { ("✖", BAD) };
                         ui.label(RichText::new(mark).color(color)).on_hover_text(&text);
                         let installing = self.driver_rx.is_some();
@@ -1065,7 +1063,7 @@ impl App {
                                 .map(|t| tf!(" (archivo del {})", " (file from {})", crate::status::fmt_time(t)))
                                 .unwrap_or_default();
                             // La fecha del archivo no cabe siempre: va en la ayuda.
-                            let text = tf!("Cargado: {name} · {}", "Loaded: {name} · {}", crate::status::fmt_time(l.at));
+                            let text = tf!("Cargado: {name} · {}", "Loaded: {name} · {}", crate::status::fmt_time(l.at), name = name);
                             let hint = format!("{text}{modified}\n{}", l.path);
                             line(ui, text, 11.5, DARK).on_hover_text(hint);
                         }
@@ -1084,7 +1082,7 @@ impl App {
                                 "Grabado: {mark} {name} en {} · {}",
                                 "Written: {mark} {name} to {} · {}",
                                 p.chip,
-                                crate::status::fmt_time(p.at)
+                                crate::status::fmt_time(p.at), mark = mark, name = name
                             );
                             let hint = format!("{text}\n{}", p.message);
                             line(ui, text, 11.5, color).on_hover_text(hint);
@@ -1458,16 +1456,30 @@ impl App {
     fn language_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         use crate::i18n::Lang;
         ui.menu_button("🌐 Idioma · Language", |ui| {
-            let current = crate::i18n::choice();
+            let pack = crate::i18n::active_pack();
+            let current = if pack.is_some() { None } else { crate::i18n::choice() };
             let options = [
                 (t!("Automático (el de Windows)", "Automatic (Windows language)"), None),
                 ("Español (es-GT)", Some(Lang::Es)),
                 ("English (en-US)", Some(Lang::En)),
             ];
             for (label, value) in options {
-                if ui.radio(current == value, label).clicked() {
+                if ui.radio(pack.is_none() && current == value, label).clicked() {
                     ui.close_menu();
                     if let Err(e) = crate::i18n::choose(value) {
+                        self.push_log(tf!("No se pudo guardar el idioma: {e}", "Could not save the language: {e}", e = e), BAD);
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title().into()));
+                    if self.busy.is_none() {
+                        self.status = t!("Listo", "Ready").into();
+                    }
+                }
+            }
+            // Idiomas extra: archivos .json en `lang\` junto al programa o en %APPDATA%\PicBrnCraft\idiomas
+            for p in crate::i18n::packs() {
+                if ui.radio(pack == Some(p.code.as_str()), format!("{} ({})", p.name, p.code)).clicked() {
+                    ui.close_menu();
+                    if let Err(e) = crate::i18n::choose_pack(&p.code) {
                         self.push_log(tf!("No se pudo guardar el idioma: {e}", "Could not save the language: {e}"), BAD);
                     }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title().into()));
@@ -1735,7 +1747,7 @@ impl App {
             // En una captura no se toca el archivo de la persona.
             let saved = if self.shot.is_some() { Ok(()) } else { self.favs.save() };
             if let Err(e) = saved {
-                self.push_log(tf!("No se pudieron guardar los favoritos: {e}", "Could not save the favorites: {e}"), BAD);
+                self.push_log(tf!("No se pudieron guardar los favoritos: {e}", "Could not save the favorites: {e}", e = e), BAD);
             }
             ctx.request_repaint();
         }
@@ -1892,7 +1904,7 @@ impl App {
         ui.horizontal(|ui| {
             let edits = self.edited_rom.len() + self.edited_ee.len();
             if edits > 0 {
-                ui.label(RichText::new(tf!("{edits} cambio(s) sin grabar", "{edits} unwritten change(s)")).color(EDITED)).on_hover_text(
+                ui.label(RichText::new(tf!("{edits} cambio(s) sin grabar", "{edits} unwritten change(s)", edits = edits)).color(EDITED)).on_hover_text(
                     t!(
                         "Valores cambiados a mano (en naranja). Se graban con Programar o se guardan con Guardar.",
                         "Values changed by hand (orange). Write them with Program or keep them with Save."
@@ -2032,7 +2044,7 @@ impl App {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.label(RichText::new(t!("Palabras de fusibles", "Fuse words")).strong());
                     for (k, f) in self.image.fuses.iter().enumerate() {
-                        ui.label(RichText::new(tf!("Fusible {}: {f:04X}", "Fuse {}: {f:04X}", k + 1)).monospace().size(15.0).color(NAVY));
+                        ui.label(RichText::new(tf!("Fusible {}: {f:04X}", "Fuse {}: {f:04X}", k + 1, f = f)).monospace().size(15.0).color(NAVY));
                     }
                     ui.add_space(6.0);
                     ui.label(
@@ -2043,7 +2055,7 @@ impl App {
                         .monospace(),
                     );
                     if let Some(c) = self.image.cal {
-                        ui.label(RichText::new(tf!("Calibración leída: {c:04X}", "Calibration read: {c:04X}")).monospace());
+                        ui.label(RichText::new(tf!("Calibración leída: {c:04X}", "Calibration read: {c:04X}", c = c)).monospace());
                     }
                     ui.add_space(8.0);
                     ui.label(RichText::new(t!("Significado de los fusibles", "What the fuses mean")).strong());
@@ -2054,10 +2066,10 @@ impl App {
                             let sel = l.selected(word).map(|i| l.options[i].name.clone()).unwrap_or_else(|| t!("(valor no listado)", "(value not listed)").into());
                             ui.label(RichText::new(format!("F{}", l.fuse + 1)).color(GRAY));
                             ui.horizontal(|ui| {
-                                ui.label(&l.name).on_hover_text(crate::fusehelp::tooltip(&l.name));
+                                ui.label(crate::i18n::label(&l.name)).on_hover_text(crate::fusehelp::tooltip(&l.name));
                                 self.fuse_info_button(ui, li, &l.name);
                             });
-                            ui.label(RichText::new(&sel).color(NAVY));
+                            ui.label(RichText::new(crate::i18n::label(&sel)).color(NAVY));
                             match crate::fusehelp::option_warning(&l.name, &sel) {
                                 Some(w) => {
                                     ui.label(RichText::new("⚠").color(EDITED)).on_hover_text(w);
@@ -2099,13 +2111,13 @@ impl App {
                                 let word = self.image.fuses[l.fuse];
                                 let sel = l.selected(word);
                                 ui.horizontal(|ui| {
-                                    ui.label(format!("{} (F{})", l.name, l.fuse + 1)).on_hover_text(crate::fusehelp::tooltip(&l.name));
+                                    ui.label(format!("{} (F{})", crate::i18n::label(&l.name), l.fuse + 1)).on_hover_text(crate::fusehelp::tooltip(&l.name));
                                     self.fuse_info_button(ui, li, &l.name);
                                 });
-                                let text = sel.map(|i| l.options[i].name.clone()).unwrap_or_else(|| t!("(otro)", "(other)").into());
+                                let text = sel.map(|i| crate::i18n::label(&l.options[i].name).into_owned()).unwrap_or_else(|| t!("(otro)", "(other)").into());
                                 egui::ComboBox::from_id_salt(("fl", li)).width(220.0).selected_text(text.clone()).show_ui(ui, |ui| {
                                     for (oi, o) in l.options.iter().enumerate() {
-                                        let r = ui.selectable_label(sel == Some(oi), &o.name);
+                                        let r = ui.selectable_label(sel == Some(oi), crate::i18n::label(&o.name));
                                         let meaning = crate::fusehelp::option_meaning(&l.name, &o.name);
                                         let warning = crate::fusehelp::option_warning(&l.name, &o.name);
                                         let r = match (meaning, warning) {
@@ -2334,7 +2346,7 @@ impl App {
                         );
                     }
                     if let Some(c) = self.image.cal {
-                        ui.label(RichText::new(tf!("Último valor leído: {c:04X}", "Last value read: {c:04X}")).monospace());
+                        ui.label(RichText::new(tf!("Último valor leído: {c:04X}", "Last value read: {c:04X}", c = c)).monospace());
                     }
                     ui.horizontal(|ui| {
                         ui.label(t!("Valor OSCAL (hex)", "OSCAL value (hex)"));
@@ -2613,7 +2625,7 @@ impl App {
             }
             match image::save_buffer(&shot.path, &buf, w as u32, h as u32, image::ExtendedColorType::Rgba8) {
                 Ok(()) => eprintln!("{}", tf!("Captura guardada en {}", "Screenshot saved to {}", shot.path.display())),
-                Err(e) => eprintln!("{}", tf!("No se pudo guardar la captura: {e}", "Could not save the screenshot: {e}")),
+                Err(e) => eprintln!("{}", tf!("No se pudo guardar la captura: {e}", "Could not save the screenshot: {e}", e = e)),
             }
             std::process::exit(0);
         }
@@ -2917,7 +2929,7 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
     p.text(
         egui::pos2(cx, rect.bottom() - 12.0),
         egui::Align2::CENTER_CENTER,
-        tf!("Pin 1 del chip en el pin {pin1} del zócalo", "Chip pin 1 at socket pin {pin1}"),
+        tf!("Pin 1 del chip en el pin {pin1} del zócalo", "Chip pin 1 at socket pin {pin1}", pin1 = pin1),
         egui::FontId::proportional(12.0),
         yellow,
     );

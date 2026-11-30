@@ -19,7 +19,7 @@ pub(super) fn wire_color(s: Signal) -> Color32 {
 fn join(v: &[u32]) -> String {
     let t: Vec<String> = v.iter().map(u32::to_string).collect();
     match t.split_last() {
-        Some((last, rest)) if !rest.is_empty() => tf!("{} y {last}", "{} and {last}", rest.join(", ")),
+        Some((last, rest)) if !rest.is_empty() => tf!("{} y {last}", "{} and {last}", rest.join(", "), last = last),
         _ => t.join(""),
     }
 }
@@ -284,8 +284,7 @@ fn draw_wiring(ui: &mut egui::Ui, chip: &Chip, pins: &Pins, size: Vec2) {
 fn pgm_text(n: u32) -> String {
     tf!(
         "PGM (pata {n}) no está en el conector. Si LVP está activo, llévela a GND con 10\u{a0}k.",
-        "PGM (pin {n}) is not on the header. If LVP is on, tie it to GND with 10\u{a0}k."
-    )
+        "PGM (pin {n}) is not on the header. If LVP is on, tie it to GND with 10\u{a0}k.", n = n)
 }
 
 impl App {
@@ -423,8 +422,7 @@ fn notes(ui: &mut egui::Ui, pins: &Pins, line: Option<&str>) {
                  del conector: deben salir unos 13 V. Si no salen, no grabe por ICSP.",
                 "⚠ Not confirmed on your board: for this chip the program turns on {l}, and the header has a single VPP. \
                  Before the first time, with no PIC or circuit connected, use “Voltages and timing” and measure between VPP and GND \
-                 on the header: you should read about 13 V. If you do not, do not program over ICSP."
-            ),
+                 on the header: you should read about 13 V. If you do not, do not program over ICSP.", l = l),
             BAD,
         );
     }

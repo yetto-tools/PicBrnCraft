@@ -115,7 +115,7 @@ fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep:
     rep.progress(0.0, t!("Reiniciando programador", "Resetting the programmer"));
     let fw = k.reset(conn.dtr_positive)?;
     let fw_name = firmware_name(fw).to_string();
-    rep.log(&tf!("Programador listo: firmware {fw_name} (código {fw})", "Programmer ready: firmware {fw_name} (code {fw})"));
+    rep.log(&tf!("Programador listo: firmware {fw_name} (código {fw})", "Programmer ready: firmware {fw_name} (code {fw})", fw_name = fw_name, fw = fw));
     k.start(crate::protocol::cmd::NOP)?;
     if let Op::Ping = op {
         let ver = k.version()?;
@@ -124,7 +124,7 @@ fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep:
         let message = tf!(
             "Conexión correcta: placa {} (tipo {fw}), versión {ver}, protocolo {proto}",
             "Connection OK: board {} (type {fw}), version {ver}, protocol {proto}",
-            fw_name
+            fw_name, fw = fw, ver = ver, proto = proto
         );
         rep.progress(1.0, &message);
         return Ok(Outcome { message, image: None, firmware: Some(fw_name), chip_id: None });
@@ -193,7 +193,7 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
                     "ROM {i:04X}: esperado {:04X}, leído {:04X}",
                     "ROM {i:04X}: expected {:04X}, read {:04X}",
                     want.rom[i],
-                    got.rom[i]
+                    got.rom[i], i = i
                 ));
                 if errs.len() >= 8 {
                     return errs;
@@ -208,7 +208,7 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
                     "EEPROM {i:02X}: esperado {:02X}, leído {:02X}",
                     "EEPROM {i:02X}: expected {:02X}, read {:02X}",
                     want.eeprom[i],
-                    got.eeprom[i]
+                    got.eeprom[i], i = i
                 ));
                 if errs.len() >= 8 {
                     return errs;
@@ -225,7 +225,7 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
                 errs.push(tf!(
                     "Fusible {}: esperado {a:04X}, leído {b:04X}{detail}",
                     "Fuse {}: expected {a:04X}, read {b:04X}{detail}",
-                    k + 1
+                    k + 1, a = a, b = b, detail = detail
                 ));
             }
         }
@@ -258,9 +258,9 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 cfg.fuses[..chip.fuse_count().min(7)].iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "),
                 cfg.cal,
                 ver,
-                proto
+                proto, id_txt = id_txt
             ));
-            out.message = tf!("ID del chip {:04X}: {id_txt}", "Chip ID {:04X}: {id_txt}", cfg.chip_id);
+            out.message = tf!("ID del chip {:04X}: {id_txt}", "Chip ID {:04X}: {id_txt}", cfg.chip_id, id_txt = id_txt);
         }
         Op::Read => {
             let (img, id) = read_all(k, chip, rep)?;
@@ -300,7 +300,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             let ee = if chip.eeprom_size > 0 { Some(k.eeprom_blank()?) } else { None };
             out.message = match (rom, ee) {
                 (Ok(()), None | Some(true)) => t!("El chip está en blanco", "The chip is blank").into(),
-                (Err(c), _) => tf!("La ROM NO está en blanco (respuesta {c})", "ROM is NOT blank (reply {c})"),
+                (Err(c), _) => tf!("La ROM NO está en blanco (respuesta {c})", "ROM is NOT blank (reply {c})", c = c),
                 (Ok(()), Some(false)) => t!("La ROM está en blanco pero la EEPROM no", "ROM is blank but EEPROM is not").into(),
             };
         }
@@ -310,7 +310,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 "Voltajes encendidos con {} (secuencia {seq}{}): mida ahora en el zócalo",
                 "Voltages on with {} (sequence {seq}{}): measure at the socket now",
                 chip.power_sequence,
-                if fast { t!(", rápida", ", fast") } else { "" }
+                if fast { t!(", rápida", ", fast") } else { "" }, seq = seq
             ));
             let total = (*secs).clamp(1, 120) * 10;
             for i in 0..total {
@@ -326,7 +326,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
         Op::WriteCal(cal) => {
             let fuse = chip.blank_fuses()[0];
             k.program_cal(*cal, fuse)?;
-            out.message = tf!("Calibración {cal:04X} programada", "Calibration {cal:04X} written");
+            out.message = tf!("Calibración {cal:04X} programada", "Calibration {cal:04X} written", cal = cal);
         }
         Op::Program(img, opts) => {
             let mut img = img.clone();
@@ -349,8 +349,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 if let Err(c) = k.rom_blank(chip)? {
                     return Err(tf!(
                         "El chip no está en blanco (respuesta {c}). Bórrelo o active 'Ignorar blank check'",
-                        "The chip is not blank (reply {c}). Erase it or enable 'Skip blank check'"
-                    ));
+                        "The chip is not blank (reply {c}). Erase it or enable 'Skip blank check'", c = c));
                 }
                 k.vpp_cycle()?;
             }
@@ -373,7 +372,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             if opts.eeprom && chip.eeprom_size > 0 {
                 let used = img.used_eeprom_bytes();
                 if used > 0 {
-                    rep.log(&tf!("Programando {used} bytes de EEPROM", "Writing {used} EEPROM bytes"));
+                    rep.log(&tf!("Programando {used} bytes de EEPROM", "Writing {used} EEPROM bytes", used = used));
                     k.program_eeprom(&img.eeprom[..used], &mut |d, t| {
                         rep.progress(0.65 + 0.15 * d as f32 / t.max(1) as f32, t!("Programando EEPROM", "Writing EEPROM"))
                     })?;

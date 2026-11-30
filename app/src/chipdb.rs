@@ -347,7 +347,7 @@ pub fn parse(text: &str) -> Vec<Chip> {
 }
 
 pub fn load(path: &Path) -> Result<Vec<Chip>, String> {
-    let bytes = std::fs::read(path).map_err(|e| tf!("No se pudo leer {}: {e}", "Could not read {}: {e}", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|e| tf!("No se pudo leer {}: {e}", "Could not read {}: {e}", path.display(), e = e))?;
     let text = String::from_utf8_lossy(&bytes);
     let chips = parse(&text);
     if chips.is_empty() {
@@ -367,9 +367,9 @@ pub fn import(from: &Path) -> Result<Vec<Chip>, String> {
     let chips = load(from)?;
     let to = own_db_path();
     if let Some(dir) = to.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| tf!("No se pudo crear {}: {e}", "Could not create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| tf!("No se pudo crear {}: {e}", "Could not create {}: {e}", dir.display(), e = e))?;
     }
-    let bytes = std::fs::read(from).map_err(|e| tf!("No se pudo leer {}: {e}", "Could not read {}: {e}", from.display()))?;
+    let bytes = std::fs::read(from).map_err(|e| tf!("No se pudo leer {}: {e}", "Could not read {}: {e}", from.display(), e = e))?;
     let header = format!(
         "; Lista de chips de PicBrnCraft. Importada de {} ({} chips).\r\n; Se puede editar: un bloque CHIPname=... por chip.\r\n\r\n",
         from.display(),
@@ -377,7 +377,7 @@ pub fn import(from: &Path) -> Result<Vec<Chip>, String> {
     );
     let mut out = header.into_bytes();
     out.extend_from_slice(&bytes);
-    std::fs::write(&to, out).map_err(|e| tf!("No se pudo guardar {}: {e}", "Could not save {}: {e}", to.display()))?;
+    std::fs::write(&to, out).map_err(|e| tf!("No se pudo guardar {}: {e}", "Could not save {}: {e}", to.display(), e = e))?;
     Ok(chips)
 }
 
@@ -439,7 +439,7 @@ pub fn load_user() -> Vec<Chip> {
 pub fn save_user(chips: &[Chip]) -> Result<(), String> {
     let path = user_db_path();
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| tf!("No se pudo crear {}: {e}", "Could not create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| tf!("No se pudo crear {}: {e}", "Could not create {}: {e}", dir.display(), e = e))?;
     }
     let mut text = String::from(
         "; Chips propios de PicBrnCraft (los que la lista base no tiene o que se corrigieron).\r\n\
@@ -449,7 +449,7 @@ pub fn save_user(chips: &[Chip]) -> Result<(), String> {
         text.push_str(&c.to_cid_block().replace('\n', "\r\n"));
         text.push_str("\r\n");
     }
-    std::fs::write(&path, text).map_err(|e| tf!("No se pudo guardar {}: {e}", "Could not save {}: {e}", path.display()))
+    std::fs::write(&path, text).map_err(|e| tf!("No se pudo guardar {}: {e}", "Could not save {}: {e}", path.display(), e = e))
 }
 
 /// Une la lista base con los chips propios (los propios reemplazan a los de igual nombre).

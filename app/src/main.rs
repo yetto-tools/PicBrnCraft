@@ -82,7 +82,7 @@ fn main() {
         ..Default::default()
     };
     if let Err(e) = eframe::run_native("PicBrnCraft", options, Box::new(move |cc| Ok(Box::new(gui::App::new(cc, screenshot))))) {
-        eprintln!("{}", tf!("No se pudo abrir la ventana: {e}", "Could not open the window: {e}"));
+        eprintln!("{}", tf!("No se pudo abrir la ventana: {e}", "Could not open the window: {e}", e = e));
         std::process::exit(1);
     }
 }

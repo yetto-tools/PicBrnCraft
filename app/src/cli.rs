@@ -31,6 +31,7 @@ Commands:
   fw-info  file.hex              Identify a programmer firmware (epk*.hex)
   fixhex   input.hex output.hex  Fix odd lines (like fixhex2)
   notes                          Answers about the 16F887, chipdata.cid and speed
+  lang-template CODE [NAME]      Print a translation file to add another language (see wiki)
 
 Options:
   --port COM3        Serial port (defaults to the one saved by the app)
@@ -49,7 +50,7 @@ Options:
   --save-full        When reading, also save blank areas
   --json             Output as JSON lines
 
-Language: follows Windows; set PICBRNCRAFT_LANG=es or en to force it.
+Language: follows Windows; set PICBRNCRAFT_LANG=es or en (or the code of a .json language file) to force it.
 ";
 
 const HELP: &str = "PicBrnCraft cli - programador PIC para placas K150 (protocolo P18A)
@@ -73,6 +74,7 @@ const HELP: &str = "PicBrnCraft cli - programador PIC para placas K150 (protocol
   fw-info  archivo.hex           Identifica un firmware del programador (epk*.hex)
   fixhex   entrada.hex salida.hex  Corrige líneas impares (como fixhex2)
   notes                          Respuestas sobre 16F887, chipdata.cid y velocidad
+  lang-template CODIGO [NOMBRE]  Imprime un archivo para traducir el programa a otro idioma (ver wiki)
 
 Opciones:
   --port COM3        Puerto serie (por defecto el guardado en la app)
@@ -91,7 +93,7 @@ Opciones:
   --save-full        Al leer, guarda también las zonas en blanco
   --json             Salida en líneas JSON
 
-Idioma: el de Windows; con PICBRNCRAFT_LANG=es o en se fuerza.
+Idioma: el de Windows; con PICBRNCRAFT_LANG=es o en (o el código de un archivo de idioma .json) se fuerza.
 ";
 
 struct Args {
@@ -159,7 +161,7 @@ pub fn load_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String)
         return (base, source);
     }
     let n = user.len();
-    (chipdb::merge(base, user), tf!("{source} + {n} chips propios", "{source} + {n} custom chips"))
+    (chipdb::merge(base, user), tf!("{source} + {n} chips propios", "{source} + {n} custom chips", source = source, n = n))
 }
 
 /// Lista de chips: la indicada con --cid; si no, la propia de PicBrnCraft. Si aún no existe,
@@ -214,6 +216,15 @@ pub fn main(args: &[String]) -> i32 {
     };
     if a.cmd.is_empty() || a.cmd == "help" || a.flags.contains_key("--help") {
         println!("{}", if crate::i18n::lang() == crate::i18n::Lang::En { HELP_EN } else { HELP });
+        return 0;
+    }
+    if a.cmd == "lang-template" {
+        // Archivo de partida para traducir el programa a otro idioma (sin recompilar).
+        let Some(code) = a.positional.first() else {
+            return fail(t!("Falta el código del idioma (ej. fr-FR)", "The language code is missing (e.g. fr-FR)"));
+        };
+        let name = a.positional.get(1).unwrap_or(code);
+        println!("{}", crate::i18n::template(code, name));
         return 0;
     }
     if a.cmd == "fw-info" || a.cmd == "fixhex" {
@@ -308,10 +319,10 @@ pub fn main(args: &[String]) -> i32 {
         let size = 256;
         return match image::save_buffer(&out, &crate::icon::render(size), size, size, image::ExtendedColorType::Rgba8) {
             Ok(()) => {
-                println!("{}", tf!("Ícono guardado en {out}", "Icon saved to {out}"));
+                println!("{}", tf!("Ícono guardado en {out}", "Icon saved to {out}", out = out));
                 0
             }
-            Err(e) => fail(&tf!("No se pudo guardar el ícono: {e}", "Could not save the icon: {e}")),
+            Err(e) => fail(&tf!("No se pudo guardar el ícono: {e}", "Could not save the icon: {e}", e = e)),
         };
     }
     if a.cmd == "driver-guide" {
@@ -404,7 +415,7 @@ pub fn main(args: &[String]) -> i32 {
                 .collect();
             println!("{}", json!({"type":"result","ok":true,"source":source,"chips":list}));
         } else {
-            println!("{}", tf!("# {} chips desde {source}", "# {} chips from {source}", chips.len()));
+            println!("{}", tf!("# {} chips desde {source}", "# {} chips from {source}", chips.len(), source = source));
             for c in &chips {
                 println!("{}", c.description());
             }
@@ -435,7 +446,7 @@ pub fn main(args: &[String]) -> i32 {
     }
     let chip_name = a.flags.get("--chip").cloned().unwrap_or(settings.chip.clone());
     let Some(mut chip) = find(&chip_name).cloned() else {
-        return fail(&tf!("Chip '{chip_name}' no está en {source}", "Chip '{chip_name}' is not in {source}"));
+        return fail(&tf!("Chip '{chip_name}' no está en {source}", "Chip '{chip_name}' is not in {source}", chip_name = chip_name, source = source));
     };
     if let Some(p) = a.flags.get("--power") {
         chip.power_sequence = p.clone();
@@ -479,7 +490,7 @@ pub fn main(args: &[String]) -> i32 {
                 Op::Program(img, opts)
             }
         }
-        other => return fail(&tf!("Orden desconocida '{other}'. Use 'help'.", "Unknown command '{other}'. Use 'help'.")),
+        other => return fail(&tf!("Orden desconocida '{other}'. Use 'help'.", "Unknown command '{other}'. Use 'help'.", other = other)),
     };
     let mut out = Out { json, last_pct: -1 };
     let sim = if conn.simulate {
@@ -505,7 +516,7 @@ pub fn main(args: &[String]) -> i32 {
             if let (Some(img), Some(f)) = (&res.image, &file) {
                 let text = hexfile::write_intel_hex(&hexfile::map_from_image(&chip, img, a.flags.contains_key("--save-full")));
                 if let Err(e) = std::fs::write(f, text) {
-                    return fail(&tf!("No se pudo guardar {f}: {e}", "Could not save {f}: {e}"));
+                    return fail(&tf!("No se pudo guardar {f}: {e}", "Could not save {f}: {e}", f = f, e = e));
                 }
             }
             if json {

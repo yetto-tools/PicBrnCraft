@@ -99,8 +99,7 @@ impl ChipEditor {
         if bad > 0 {
             return Err(tf!(
                 "{bad} línea(s) de fusibles no se entienden. Formato: LIST1 FUSE1 \"WDT\" \"Activado\"=3FFF \"Desactivado\"=3FF7",
-                "{bad} fuse line(s) not understood. Format: LIST1 FUSE1 \"WDT\" \"Enabled\"=3FFF \"Disabled\"=3FF7"
-            ));
+                "{bad} fuse line(s) not understood. Format: LIST1 FUSE1 \"WDT\" \"Enabled\"=3FFF \"Disabled\"=3FF7", bad = bad));
         }
         c.lists = lists;
         c.user = true;
@@ -111,8 +110,8 @@ impl ChipEditor {
         let mut action = Action::None;
         let mut open = true;
         let title = match (&self.original, &self.editing_base) {
-            (Some(n), _) => tf!("Chip propio: {n}", "Custom chip: {n}"),
-            (None, Some(n)) => tf!("Editar {n} (se guarda como versión propia)", "Edit {n} (saved as your own version)"),
+            (Some(n), _) => tf!("Chip propio: {n}", "Custom chip: {n}", n = n),
+            (None, Some(n)) => tf!("Editar {n} (se guarda como versión propia)", "Edit {n} (saved as your own version)", n = n),
             _ => t!("Nuevo chip propio", "New custom chip").to_string(),
         };
         egui::Window::new(title)
@@ -132,7 +131,7 @@ impl ChipEditor {
                              para volver a la original, abra el chip y use «Quitar cambios».",
                             "You are editing {n} from the base list{}. Saving under the same name replaces the original with your version; \
                              to get the original back, open the chip and use “Discard changes”.",
-                            if self.chip.include { "" } else { t!(" (oculto, INCLUDE=N)", " (hidden, INCLUDE=N)") }
+                            if self.chip.include { "" } else { t!(" (oculto, INCLUDE=N)", " (hidden, INCLUDE=N)") }, n = n
                         ))
                         .size(12.0)
                         .color(Color32::from_rgb(0x24, 0x57, 0xA6)),

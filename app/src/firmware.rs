@@ -108,34 +108,33 @@ pub fn analyze(map: &ByteMap) -> FirmwareReport {
 
     let mut lines = vec![];
     lines.push(match &known {
-        Some(n) => tf!("Firmware reconocido: {n}", "Known firmware: {n}"),
+        Some(n) => tf!("Firmware reconocido: {n}", "Known firmware: {n}", n = n),
         None => t!(
             "Firmware no reconocido (no coincide con ningún epk*.hex conocido)",
             "Firmware not recognized (does not match any known epk*.hex)"
         )
         .into(),
     });
-    lines.push(tf!("Huella SHA-256 del contenido: {digest}", "SHA-256 of the content: {digest}"));
+    lines.push(tf!("Huella SHA-256 del contenido: {digest}", "SHA-256 of the content: {digest}", digest = digest));
     lines.push(tf!(
         "Memoria de programa usada: {used} de 2048 palabras (PIC16F628A)",
-        "Program memory used: {used} of 2048 words (PIC16F628A)"
-    ));
+        "Program memory used: {used} of 2048 words (PIC16F628A)", used = used));
     lines.push(match type_code {
         Some(t) => {
-            tf!("Al reiniciar envía 'B' y el tipo {t} → {}", "On reset it sends 'B' and type {t} → {}", crate::protocol::firmware_name(t))
+            tf!("Al reiniciar envía 'B' y el tipo {t} → {}", "On reset it sends 'B' and type {t} → {}", crate::protocol::firmware_name(t), t = t)
         }
         None => t!("No se encontró la rutina de arranque ('B' + tipo)", "Start-up routine not found ('B' + type)").into(),
     });
     lines.push(match &protocol {
-        Some(p) => tf!("Protocolo que responde: {p}", "Protocol it answers: {p}"),
+        Some(p) => tf!("Protocolo que responde: {p}", "Protocol it answers: {p}", p = p),
         None => t!("No se encontró la cadena de protocolo", "Protocol string not found").into(),
     });
     if let Some(n) = max_command {
-        lines.push(tf!("Acepta comandos 0 a {n}; los mayores responden 'Q'", "Accepts commands 0 to {n}; higher ones answer 'Q'"));
+        lines.push(tf!("Acepta comandos 0 a {n}; los mayores responden 'Q'", "Accepts commands 0 to {n}; higher ones answer 'Q'", n = n));
     }
     match config {
         Some(c) => {
-            lines.push(tf!("Configuración 0x2007 = {c:04X}", "Configuration 0x2007 = {c:04X}"));
+            lines.push(tf!("Configuración 0x2007 = {c:04X}", "Configuration 0x2007 = {c:04X}", c = c));
             lines.extend(decode_628a_config(c).into_iter().map(|s| format!("   {s}")));
         }
         None => lines.push(t!("El HEX no trae palabra de configuración", "The HEX has no configuration word").into()),
@@ -168,7 +167,7 @@ pub fn decode_628a_config(c: u16) -> Vec<String> {
     };
     let on = |b: bool| if b { t!("activado", "enabled") } else { t!("desactivado", "disabled") };
     vec![
-        tf!("Oscilador: {osc}", "Oscillator: {osc}"),
+        tf!("Oscilador: {osc}", "Oscillator: {osc}", osc = osc),
         tf!("Watchdog: {}", "Watchdog: {}", on(c & (1 << 2) != 0)),
         tf!("Power-up timer: {}", "Power-up timer: {}", on(c & (1 << 3) == 0)),
         tf!("MCLR: {}", "MCLR: {}", on(c & (1 << 5) != 0)),
@@ -222,11 +221,11 @@ pub fn fix_file(input: &std::path::Path, output: &std::path::Path) -> Result<Str
     let odd = odd_records(&text);
     let map = hexfile::parse_intel_hex(&text)?;
     let (fixed, filled) = fix_hex(&map);
-    std::fs::write(output, hexfile::write_intel_hex(&fixed)).map_err(|e| tf!("No se pudo guardar: {e}", "Could not save: {e}"))?;
+    std::fs::write(output, hexfile::write_intel_hex(&fixed)).map_err(|e| tf!("No se pudo guardar: {e}", "Could not save: {e}", e = e))?;
     Ok(tf!(
         "{odd} líneas impares o desalineadas; {filled} bytes rellenados con FF; guardado {}",
         "{odd} odd or misaligned lines; {filled} bytes padded with FF; saved {}",
-        output.display()
+        output.display(), odd = odd, filled = filled
     ))
 }
 

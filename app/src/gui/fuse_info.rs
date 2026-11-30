@@ -45,7 +45,7 @@ impl App {
             ui.set_width(width);
             ui.horizontal(|ui| {
                 let title = help.as_ref().map(|h| h.title).unwrap_or(t!("Fusible", "Fuse"));
-                ui.label(RichText::new(format!("ℹ  {} — {}", list.name, title)).size(19.0).strong().color(blue));
+                ui.label(RichText::new(format!("ℹ  {} — {}", crate::i18n::label(&list.name), title)).size(19.0).strong().color(blue));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new(RichText::new("✖").size(15.0)).frame(false)).clicked() {
                         close = true;
@@ -61,7 +61,7 @@ impl App {
                     list.fuse + 1,
                     if bits.len() == 1 { "" } else { "s" },
                     if bits.is_empty() { "—".to_string() } else { bits.join(", ") },
-                    list.options.len(),
+                    list.options.len(), address = address
                 ))
                 .size(12.0)
                 .color(GRAY),
@@ -94,12 +94,12 @@ impl App {
                                 .corner_radius(4.0)
                                 .inner_margin(egui::Margin::symmetric(8, 6))
                                 .show(ui, |ui| {
-                                    ui.label(RichText::new(tf!("✔ Recomendado: {r}", "✔ Recommended: {r}")).color(OKGREEN));
+                                    ui.label(RichText::new(tf!("✔ Recomendado: {r}", "✔ Recommended: {r}", r = r)).color(OKGREEN));
                                 });
                             ui.add_space(6.0);
                         }
                         if let Some(w) = word {
-                            ui.label(RichText::new(tf!("Valor actual de la palabra FUSE{}: {w:04X}", "Current value of word FUSE{}: {w:04X}", list.fuse + 1)).monospace().color(GRAY));
+                            ui.label(RichText::new(tf!("Valor actual de la palabra FUSE{}: {w:04X}", "Current value of word FUSE{}: {w:04X}", list.fuse + 1, w = w)).monospace().color(GRAY));
                         }
                     });
                 });
@@ -117,7 +117,7 @@ impl App {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal(|ui| {
                                     let mark = if is_current { "▶ " } else { "    " };
-                                    ui.label(RichText::new(format!("{mark}{}", o.name)).strong().color(if is_current { blue } else { DARK }));
+                                    ui.label(RichText::new(format!("{mark}{}", crate::i18n::label(&o.name))).strong().color(if is_current { blue } else { DARK }));
                                     ui.label(RichText::new(format!("{:04X} · bits {:04X}", o.value, o.value & mask)).monospace().size(11.5).color(GRAY));
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                         if is_current {
@@ -154,7 +154,7 @@ impl App {
                 *w = list.apply(*w, oi);
             }
             self.sync_fuse_text();
-            self.push_log(tf!("Fusible {}: {}", "Fuse {}: {}", list.name, list.options[oi].name), EDITED);
+            self.push_log(tf!("Fusible {}: {}", "Fuse {}: {}", crate::i18n::label(&list.name), crate::i18n::label(&list.options[oi].name)), EDITED);
         }
         if close || modal.should_close() {
             self.fuse_info = None;

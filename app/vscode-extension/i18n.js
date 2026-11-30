@@ -18,4 +18,12 @@ function setLanguage(vscodeLanguage) {
 const language = () => lang;
 const t = (es, en) => (lang === 'en' ? en : es);
 
-module.exports = { fromCode, setLanguage, language, t };
+// Nombres de fusibles y opciones que vienen de los datos del chip (en español); solo cambian al mostrarlos en inglés.
+const LABELS = {
+  Oscilador: 'Oscillator', Activado: 'Enabled', Activada: 'Enabled', Activo: 'Enabled', Habilitado: 'Enabled',
+  Desactivado: 'Disabled', Desactivada: 'Disabled', Inactivo: 'Disabled', Deshabilitado: 'Disabled',
+  'Protección código': 'Code protection', 'Protección EEPROM': 'EEPROM protection',
+};
+const label = (name, code = lang) => (code === 'en' && Object.prototype.hasOwnProperty.call(LABELS, name) ? LABELS[name] : name);
+
+module.exports = { fromCode, setLanguage, language, t, label };

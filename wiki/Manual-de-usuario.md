@@ -8,6 +8,7 @@ Si prefiere verlo con capturas, empiece por la [Guía visual](Guía-visual.md).
 4. [La ventana](La-ventana.md)
 5. [Chips propios](Chips-propios.md)
 6. [Línea de comandos y VS Code](Línea-de-comandos-y-VS-Code.md)
-7. [Solución de problemas](Solución-de-problemas.md)
+7. [Idiomas](Idiomas.md)
+8. [Solución de problemas](Solución-de-problemas.md)
 
 **Necesita:** Windows, una placa K150 (o K128, K149, K182) con cable USB, el chip PIC y el archivo `.hex` que quiere grabar.

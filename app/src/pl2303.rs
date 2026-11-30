@@ -115,7 +115,7 @@ fn vendor_read(iface: &nusb::Interface, value: u16) -> Res<u8> {
             &mut b,
             TIMEOUT,
         )
-        .map_err(|e| tf!("PL2303: lectura de fabricante {value:04X} falló: {e}", "PL2303: vendor read {value:04X} failed: {e}"))?;
+        .map_err(|e| tf!("PL2303: lectura de fabricante {value:04X} falló: {e}", "PL2303: vendor read {value:04X} failed: {e}", value = value, e = e))?;
     Ok(b[0])
 }
 
@@ -127,13 +127,13 @@ fn vendor_write(iface: &nusb::Interface, value: u16, index: u16) -> Res<()> {
             TIMEOUT,
         )
         .map(|_| ())
-        .map_err(|e| tf!("PL2303: escritura de fabricante {value:04X} falló: {e}", "PL2303: vendor write {value:04X} failed: {e}"))
+        .map_err(|e| tf!("PL2303: escritura de fabricante {value:04X} falló: {e}", "PL2303: vendor write {value:04X} failed: {e}", value = value, e = e))
 }
 
 impl Pl2303Link {
     pub fn open(baud: u32) -> Res<Pl2303Link> {
         let info = nusb::list_devices()
-            .map_err(|e| tf!("No se pudo listar USB: {e}", "Could not list USB devices: {e}"))?
+            .map_err(|e| tf!("No se pudo listar USB: {e}", "Could not list USB devices: {e}", e = e))?
             .find(|d| d.vendor_id() == VID && PIDS.contains(&d.product_id()))
             .ok_or(t!(
                 "No se encontró ningún PL2303 con WinUSB. Conecte la placa y cambie su driver a WinUSB \
@@ -145,8 +145,7 @@ impl Pl2303Link {
         let device = info.open().map_err(|e| {
             tf!(
                 "No se pudo abrir el PL2303 ({e}). ¿Sigue con el driver de Prolific? Debe usar WinUSB.",
-                "Could not open the PL2303 ({e}). Is it still on the Prolific driver? It must use WinUSB."
-            )
+                "Could not open the PL2303 ({e}). Is it still on the Prolific driver? It must use WinUSB.", e = e)
         })?;
         let iface = device.claim_interface(0).map_err(|e| {
             let d = driver_of(&info);
@@ -155,10 +154,9 @@ impl Pl2303Link {
                     "El PL2303 está conectado pero usa el driver \"{d}\" (Prolific). Cámbielo a WinUSB \
                      siguiendo la Guía del driver propio y vuelva a probar.",
                     "The PL2303 is connected but uses the \"{d}\" driver (Prolific). Switch it to WinUSB \
-                     following the built-in driver guide and try again."
-                )
+                     following the built-in driver guide and try again.", d = d)
             } else {
-                tf!("No se pudo usar la interfaz del PL2303: {e}", "Could not use the PL2303 interface: {e}")
+                tf!("No se pudo usar la interfaz del PL2303: {e}", "Could not use the PL2303 interface: {e}", e = e)
             }
         })?;
 
@@ -186,7 +184,7 @@ impl Pl2303Link {
                 &[],
                 TIMEOUT,
             )
-            .map_err(|e| tf!("PL2303: CLEAR_FEATURE falló: {e}", "PL2303: CLEAR_FEATURE failed: {e}"))?;
+            .map_err(|e| tf!("PL2303: CLEAR_FEATURE falló: {e}", "PL2303: CLEAR_FEATURE failed: {e}", e = e))?;
         // 5) SET_LINE_CODING: velocidad (LE), 1 bit de parada, sin paridad, 8 bits (0x1AB0C).
         let b = baud.to_le_bytes();
         iface
@@ -195,7 +193,7 @@ impl Pl2303Link {
                 &[b[0], b[1], b[2], b[3], 0, 0, 8],
                 TIMEOUT,
             )
-            .map_err(|e| tf!("PL2303: no se pudo poner {baud} 8N1: {e}", "PL2303: could not set {baud} 8N1: {e}"))?;
+            .map_err(|e| tf!("PL2303: no se pudo poner {baud} 8N1: {e}", "PL2303: could not set {baud} 8N1: {e}", baud = baud, e = e))?;
         if !legacy {
             // 6) Escritura de fabricante 0x0B0B con índice 2 (0x1A27C, solo chips HX).
             vendor_write(&iface, 0x0B0B, 2)?;
@@ -223,13 +221,13 @@ impl Pl2303Link {
                 TIMEOUT,
             )
             .map(|_| ())
-            .map_err(|e| tf!("PL2303: no se pudo cambiar DTR: {e}", "PL2303: could not change DTR: {e}"))
+            .map_err(|e| tf!("PL2303: no se pudo cambiar DTR: {e}", "PL2303: could not change DTR: {e}", e = e))
     }
 
     /// Recoge lo que haya llegado por USB, sin esperar.
     fn pump(&mut self) -> Res<()> {
         while let Some(c) = future::block_on(future::poll_once(self.rx.next_complete())) {
-            let data = c.into_result().map_err(|e| tf!("PL2303: error al leer: {e}", "PL2303: read error: {e}"))?;
+            let data = c.into_result().map_err(|e| tf!("PL2303: error al leer: {e}", "PL2303: read error: {e}", e = e))?;
             self.buf.extend(data.iter().copied());
             self.rx.submit(RequestBuffer::reuse(data, 64));
         }
@@ -242,7 +240,7 @@ impl Link for Pl2303Link {
         for chunk in data.chunks(64) {
             future::block_on(self.iface.bulk_out(EP_OUT, chunk.to_vec()))
                 .into_result()
-                .map_err(|e| tf!("PL2303: error al escribir: {e}", "PL2303: write error: {e}"))?;
+                .map_err(|e| tf!("PL2303: error al escribir: {e}", "PL2303: write error: {e}", e = e))?;
         }
         Ok(())
     }

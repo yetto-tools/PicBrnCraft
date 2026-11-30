@@ -7,9 +7,140 @@ mod icon;
 use std::io::Write;
 use std::path::PathBuf;
 
+/// Todos los textos de `t!("español", "english")` y `tf!(...)` del código, para la plantilla de idiomas
+/// (`PicBrnCraft cli lang-template`). Se leen del código fuente, así la plantilla nunca se queda atrás.
+fn collect_strings(dir: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        if path.is_dir() {
+            collect_strings(&path, out);
+        } else if path.extension().is_some_and(|x| x == "rs") && path.file_name().is_some_and(|n| n != "i18n.rs") {
+            if let Ok(src) = std::fs::read_to_string(&path) {
+                scan_macros(&src, out);
+            }
+        }
+    }
+}
+
+fn scan_macros(src: &str, out: &mut std::collections::BTreeMap<String, String>) {
+    let b = src.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let start = if b[i..].starts_with(b"tf!(") {
+            4
+        } else if b[i..].starts_with(b"t!(") {
+            3
+        } else {
+            i += 1;
+            continue;
+        };
+        if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_') {
+            i += 1;
+            continue;
+        }
+        let mut j = i + start;
+        let parsed = (|| {
+            let (es, k) = literal(src, skip_ws(src, j))?;
+            let k = skip_ws(src, k);
+            if src.as_bytes().get(k) != Some(&b',') {
+                return None;
+            }
+            let (en, k) = literal(src, skip_ws(src, k + 1))?;
+            Some((es, en, k))
+        })();
+        if let Some((es, en, k)) = parsed {
+            out.entry(es).or_insert(en);
+            j = k;
+        }
+        i = j.max(i + 1);
+    }
+}
+
+fn skip_ws(src: &str, mut i: usize) -> usize {
+    while src.as_bytes().get(i).is_some_and(|c| c.is_ascii_whitespace()) {
+        i += 1;
+    }
+    i
+}
+
+/// Lee un literal de texto (normal o crudo) en `i`; devuelve su valor y dónde termina.
+fn literal(src: &str, i: usize) -> Option<(String, usize)> {
+    let b = src.as_bytes();
+    match *b.get(i)? {
+        b'r' => {
+            let mut j = i + 1;
+            let mut hashes = 0;
+            while b.get(j) == Some(&b'#') {
+                hashes += 1;
+                j += 1;
+            }
+            if b.get(j) != Some(&b'"') {
+                return None;
+            }
+            let close = format!("\"{}", "#".repeat(hashes));
+            let end = src[j + 1..].find(&close)? + j + 1;
+            Some((src[j + 1..end].to_string(), end + close.len()))
+        }
+        b'"' => {
+            let mut out = String::new();
+            let mut chars = src[i + 1..].char_indices();
+            while let Some((off, c)) = chars.next() {
+                match c {
+                    '"' => return Some((out, i + 1 + off + 1)),
+                    '\\' => match chars.next()?.1 {
+                        'n' => out.push('\n'),
+                        'r' => out.push('\r'),
+                        't' => out.push('\t'),
+                        '0' => out.push('\0'),
+                        '\\' => out.push('\\'),
+                        '"' => out.push('"'),
+                        '\'' => out.push('\''),
+                        'x' => {
+                            let h: String = [chars.next()?.1, chars.next()?.1].iter().collect();
+                            out.push(u8::from_str_radix(&h, 16).ok()? as char);
+                        }
+                        'u' => {
+                            chars.next()?; // {
+                            let mut h = String::new();
+                            loop {
+                                match chars.next()?.1 {
+                                    '}' => break,
+                                    '_' => {}
+                                    d => h.push(d),
+                                }
+                            }
+                            out.push(char::from_u32(u32::from_str_radix(&h, 16).ok()?)?);
+                        }
+                        '\n' | '\r' => {
+                            // «\» al final de la línea: sigue en la próxima sin los espacios de la sangría
+                            let mut rest = chars.clone().peekable();
+                            while rest.peek().is_some_and(|(_, c)| c.is_whitespace()) {
+                                rest.next();
+                                chars.next();
+                            }
+                        }
+                        _ => return None,
+                    },
+                    c => out.push(c),
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
 fn main() {
+    println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=src/icon.rs");
     println!("cargo:rerun-if-changed=build.rs");
+    {
+        let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+        let mut strings = std::collections::BTreeMap::new();
+        collect_strings(std::path::Path::new("src"), &mut strings);
+        std::fs::write(out.join("strings.json"), serde_json::to_string(&strings).unwrap()).expect("escribir strings.json");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

@@ -153,11 +153,11 @@ impl CodeEditor {
         for (k, v) in vals.iter().enumerate() {
             let v = v.trim_start_matches("0x").trim_start_matches("0X");
             let Ok(x) = u32::from_str_radix(v, 16) else {
-                self.message = tf!("Escritura en bloque: «{v}» no es hexadecimal", "Block write: “{v}” is not hexadecimal");
+                self.message = tf!("Escritura en bloque: «{v}» no es hexadecimal", "Block write: “{v}” is not hexadecimal", v = v);
                 return;
             };
             if x > max {
-                self.message = tf!("Escritura en bloque: {v} no cabe (máximo {max:X})", "Block write: {v} does not fit (maximum {max:X})");
+                self.message = tf!("Escritura en bloque: {v} no cabe (máximo {max:X})", "Block write: {v} does not fit (maximum {max:X})", v = v, max = max);
                 return;
             }
             let Some(cell) = cells.get_mut(start + k) else { break };
@@ -379,7 +379,7 @@ impl App {
                             .enumerate()
                             .filter(|(i, s)| u8::from_str_radix(s.trim(), 16).ok() != Some(self.image.eeprom[*i]))
                             .count();
-                ui.label(RichText::new(tf!("{changes} valor(es) cambiado(s)", "{changes} value(s) changed")).color(if changes > 0 {
+                ui.label(RichText::new(tf!("{changes} valor(es) cambiado(s)", "{changes} value(s) changed", changes = changes)).color(if changes > 0 {
                     EDITED
                 } else {
                     GRAY
@@ -407,8 +407,7 @@ impl App {
                     _ => {
                         ed.message = tf!(
                             "ROM {i:04X}: «{s}» no es válido (hex de hasta {mask:04X})",
-                            "ROM {i:04X}: “{s}” is not valid (hex up to {mask:04X})"
-                        );
+                            "ROM {i:04X}: “{s}” is not valid (hex up to {mask:04X})", i = i, s = s, mask = mask);
                         ed.scroll_rom = Some(i);
                         self.code_editor = Some(ed);
                         return;
@@ -421,7 +420,7 @@ impl App {
                     Ok(b) => ee.push(b),
                     Err(_) => {
                         ed.message =
-                            tf!("EEPROM {i:04X}: «{s}» no es válido (hex 00–FF)", "EEPROM {i:04X}: “{s}” is not valid (hex 00–FF)");
+                            tf!("EEPROM {i:04X}: «{s}» no es válido (hex 00–FF)", "EEPROM {i:04X}: “{s}” is not valid (hex 00–FF)", i = i, s = s);
                         ed.scroll_ee = Some(i);
                         self.code_editor = Some(ed);
                         return;
@@ -446,8 +445,7 @@ impl App {
             self.push_log(
                 tf!(
                     "Editor de código: {n} valor(es) cambiado(s) en memoria (aún no grabados en el chip)",
-                    "Code editor: {n} value(s) changed in memory (not yet written to the chip)"
-                ),
+                    "Code editor: {n} value(s) changed in memory (not yet written to the chip)", n = n),
                 EDITED,
             );
             return;

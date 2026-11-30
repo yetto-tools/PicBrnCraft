@@ -2,6 +2,8 @@
 // Sin dependencia de VS Code para poder probarla con `node --test`.
 'use strict';
 
+const { label } = require('./i18n');
+
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 /** `res` es `{ name, rom, eeprom, core, chip_id, fuse_blank: [], lists: [{ fuse, name, options: [{ name, value }] }] }`. */
@@ -22,9 +24,9 @@ function fusesHtml(res, lang = 'es') {
       const isBlank = option.value === blank;
       const head = i
         ? ''
-        : `<th scope="rowgroup" rowspan="${list.options.length}">${escape(list.name)}</th>` +
+        : `<th scope="rowgroup" rowspan="${list.options.length}">${escape(label(list.name, lang))}</th>` +
           (several ? `<td rowspan="${list.options.length}">${escape(list.fuse)}</td>` : '');
-      return `<tr${isBlank ? ' class="blank"' : ''}>${head}<td>${escape(option.name)}</td>` +
+      return `<tr${isBlank ? ' class="blank"' : ''}>${head}<td>${escape(label(option.name, lang))}</td>` +
         `<td class="value">${escape(option.value)}</td><td>${isBlank ? '●' : ''}</td></tr>`;
     });
     return `<tbody>${rows.join('')}</tbody>`;

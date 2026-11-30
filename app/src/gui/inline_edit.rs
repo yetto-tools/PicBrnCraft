@@ -109,7 +109,7 @@ impl App {
                 }
                 (Tab::Rom, _) => {
                     // Fuera de rango para este núcleo: se queda en la celda para corregirlo.
-                    self.status = tf!("{text} no cabe en una palabra de {mask:04X}", "{text} does not fit in a word of {mask:04X}");
+                    self.status = tf!("{text} no cabe en una palabra de {mask:04X}", "{text} does not fit in a word of {mask:04X}", text = text, mask = mask);
                     self.edit_cell = Some((tab, i, text));
                     self.edit_focus = true;
                     return;

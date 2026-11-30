@@ -107,7 +107,7 @@ fn winusb_inf_path() -> PathBuf {
 pub fn write_winusb_inf(vid: u16, pid: u16) -> Result<PathBuf, String> {
     let path = winusb_inf_path();
     if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d).map_err(|e| tf!("No se pudo crear {}: {e}", "Could not create {}: {e}", d.display()))?;
+        std::fs::create_dir_all(d).map_err(|e| tf!("No se pudo crear {}: {e}", "Could not create {}: {e}", d.display(), e = e))?;
     }
     let hwid = format!("USB\\VID_{vid:04X}&PID_{pid:04X}");
     let text = format!(
@@ -154,7 +154,7 @@ Desc = "K150 USB-serie (WinUSB, PicBrnCraft)"
     );
     // CRLF, como espera Windows.
     std::fs::write(&path, text.replace('\n', "\r\n"))
-        .map_err(|e| tf!("No se pudo escribir {}: {e}", "Could not write {}: {e}", path.display()))?;
+        .map_err(|e| tf!("No se pudo escribir {}: {e}", "Could not write {}: {e}", path.display(), e = e))?;
     Ok(path)
 }
 
@@ -190,8 +190,7 @@ pub fn install_now(hwid: &str, inf: &Path) -> Result<bool, String> {
         };
         Err(tf!(
             "Windows no pudo instalar el driver: {code} [0x{raw:08X}]{hint}",
-            "Windows could not install the driver: {code} [0x{raw:08X}]{hint}"
-        ))
+            "Windows could not install the driver: {code} [0x{raw:08X}]{hint}", code = code, raw = raw, hint = hint))
     }
 }
 
@@ -239,7 +238,7 @@ fn run_elevated(hwid: &str, inf: &Path) -> Result<String, String> {
     use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-    let exe = std::env::current_exe().map_err(|e| tf!("No se encontró el programa: {e}", "Program not found: {e}"))?;
+    let exe = std::env::current_exe().map_err(|e| tf!("No se encontró el programa: {e}", "Program not found: {e}", e = e))?;
     let result = std::env::temp_dir().join(format!("picbrncraft-driver-{}.txt", std::process::id()));
     let _ = std::fs::remove_file(&result);
     let params = format!("cli driver-install --hwid \"{hwid}\" --inf \"{}\" --result \"{}\"", inf.display(), result.display());
@@ -259,7 +258,7 @@ fn run_elevated(hwid: &str, inf: &Path) -> Result<String, String> {
         return Err(if e.raw_os_error() == Some(1223) {
             t!("Cancelado: no se dieron permisos de administrador", "Cancelled: administrator permission was not granted").into()
         } else {
-            tf!("No se pudo pedir permisos de administrador: {e}", "Could not request administrator permission: {e}")
+            tf!("No se pudo pedir permisos de administrador: {e}", "Could not request administrator permission: {e}", e = e)
         });
     }
     let mut code = 1u32;
@@ -274,7 +273,7 @@ fn run_elevated(hwid: &str, inf: &Path) -> Result<String, String> {
         Ok(if text.is_empty() { done_text(false) } else { text })
     } else {
         Err(if text.is_empty() {
-            tf!("La instalación terminó con el código {code}", "The installation ended with code {code}")
+            tf!("La instalación terminó con el código {code}", "The installation ended with code {code}", code = code)
         } else {
             text
         })

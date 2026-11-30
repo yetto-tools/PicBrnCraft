@@ -30,7 +30,7 @@ impl SerialLink {
             .flow_control(serialport::FlowControl::None)
             .timeout(Duration::from_millis(500))
             .open()
-            .map_err(|e| tf!("No se pudo abrir {name}: {e}", "Could not open {name}: {e}"))?;
+            .map_err(|e| tf!("No se pudo abrir {name}: {e}", "Could not open {name}: {e}", name = name, e = e))?;
         Ok(SerialLink { port })
     }
 }
@@ -38,8 +38,8 @@ impl SerialLink {
 impl Link for SerialLink {
     fn write_all(&mut self, data: &[u8]) -> Res<()> {
         use std::io::Write;
-        self.port.write_all(data).map_err(|e| tf!("Error al escribir en el puerto: {e}", "Error writing to the port: {e}"))?;
-        self.port.flush().map_err(|e| tf!("Error al vaciar el puerto: {e}", "Error flushing the port: {e}"))
+        self.port.write_all(data).map_err(|e| tf!("Error al escribir en el puerto: {e}", "Error writing to the port: {e}", e = e))?;
+        self.port.flush().map_err(|e| tf!("Error al vaciar el puerto: {e}", "Error flushing the port: {e}", e = e))
     }
     fn read_byte(&mut self, timeout: Duration) -> Res<u8> {
         use std::io::Read;
@@ -51,16 +51,16 @@ impl Link for SerialLink {
             Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
                 Err(t!("El programador no respondió (tiempo agotado)", "The programmer did not answer (timed out)").into())
             }
-            Err(e) => Err(tf!("Error al leer del puerto: {e}", "Error reading from the port: {e}")),
+            Err(e) => Err(tf!("Error al leer del puerto: {e}", "Error reading from the port: {e}", e = e)),
         }
     }
     fn set_dtr(&mut self, on: bool) -> Res<()> {
-        self.port.write_data_terminal_ready(on).map_err(|e| tf!("No se pudo cambiar DTR: {e}", "Could not change DTR: {e}"))
+        self.port.write_data_terminal_ready(on).map_err(|e| tf!("No se pudo cambiar DTR: {e}", "Could not change DTR: {e}", e = e))
     }
     fn clear_input(&mut self) -> Res<()> {
         self.port
             .clear(serialport::ClearBuffer::Input)
-            .map_err(|e| tf!("No se pudo limpiar el puerto: {e}", "Could not clear the port: {e}"))
+            .map_err(|e| tf!("No se pudo limpiar el puerto: {e}", "Could not clear the port: {e}", e = e))
     }
 }
 
@@ -207,7 +207,7 @@ impl<L: Link> K150<L> {
         if got == want {
             Ok(())
         } else {
-            Err(tf!("{what}: se esperaba '{}' y llegó {}", "{what}: expected '{}' and got {}", want as char, show_byte(got)))
+            Err(tf!("{what}: se esperaba '{}' y llegó {}", "{what}: expected '{}' and got {}", want as char, show_byte(got), what = what))
         }
     }
 
@@ -223,8 +223,7 @@ impl<L: Link> K150<L> {
             let b = self.link.read_byte(Duration::from_millis(1500)).map_err(|e| {
                 tf!(
                     "Reinicio: {e}. ¿Está conectada la placa y es el puerto correcto?",
-                    "Reset: {e}. Is the board plugged in and is this the right port?"
-                )
+                    "Reset: {e}. Is the board plugged in and is this the right port?", e = e)
             })?;
             if b == b'B' {
                 self.firmware = self.rd()?;
@@ -321,8 +320,7 @@ impl<L: Link> K150<L> {
                     let got = ((r[2] as u16) << 8) | r[3] as u16;
                     Err(tf!(
                         "Programar ROM falló en la dirección {addr:04X} (se leyó {got:04X})",
-                        "Writing ROM failed at address {addr:04X} (read {got:04X})"
-                    ))
+                        "Writing ROM failed at address {addr:04X} (read {got:04X})", addr = addr, got = got))
                 } else {
                     Err(t!("Programar ROM falló", "Writing ROM failed").into())
                 }
@@ -379,8 +377,8 @@ impl<L: Link> K150<L> {
         self.send(cmd::READ_ROM)?;
         let mut out = Vec::with_capacity(words);
         for i in 0..words {
-            let hi = self.rd().map_err(|e| tf!("Leer ROM: {e}", "Read ROM: {e}"))?;
-            let lo = self.rd().map_err(|e| tf!("Leer ROM: {e}", "Read ROM: {e}"))?;
+            let hi = self.rd().map_err(|e| tf!("Leer ROM: {e}", "Read ROM: {e}", e = e))?;
+            let lo = self.rd().map_err(|e| tf!("Leer ROM: {e}", "Read ROM: {e}", e = e))?;
             out.push(((hi as u16) << 8) | lo as u16);
             if i % 64 == 63 || i + 1 == words {
                 progress(i + 1, words);
@@ -393,7 +391,7 @@ impl<L: Link> K150<L> {
         self.send(cmd::READ_EEPROM)?;
         let mut out = Vec::with_capacity(size);
         for i in 0..size {
-            out.push(self.rd().map_err(|e| tf!("Leer EEPROM: {e}", "Read EEPROM: {e}"))?);
+            out.push(self.rd().map_err(|e| tf!("Leer EEPROM: {e}", "Read EEPROM: {e}", e = e))?);
             if i % 32 == 31 || i + 1 == size {
                 progress(i + 1, size);
             }
