@@ -1,6 +1,6 @@
 # Guía visual
 
-Recorrido con capturas. Están hechas con el **programador simulado** (sin placa), con un programa de parpadeo para el 16F887.
+Recorrido con capturas. Salvo las de **Con la placa conectada** y la del asistente de driver, están hechas con el **programador simulado** (sin placa), con un programa de parpadeo para el 16F887.
 
 ## Al arrancar
 
@@ -11,6 +11,12 @@ Recorrido con capturas. Están hechas con el **programador simulado** (sin placa
 ![Cadena de conexión: PC, adaptador USB-serie, placa K150 y PIC](img/k150-conexion.svg)
 
 El programa habla con la placa por un puerto serie (real o del adaptador USB) o, con un PL2303, directamente por USB. Vea [Conexión y drivers](Conexión-y-drivers.md).
+
+## Con la placa conectada
+
+Una K150 real en un PL2303, con el 16F887 en el zócalo. La tarjeta se pone en verde cuando la placa responde; esa comprobación no enciende voltajes ni lee el chip.
+
+![K150 conectado y listo en COM2](img/conectado.png)
 
 ## Dónde va cada PIC en el zócalo
 

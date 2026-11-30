@@ -10,7 +10,12 @@ comandos, más una extensión de VS Code.
 
 ## Capturas
 
-Hechas con el programador simulado, sin placa.
+Con una placa K150 real conectada por un PL2303 (16F887 en el zócalo). La app solo ha probado la conexión, que no
+enciende voltajes ni lee el chip:
+
+![K150 conectado y listo en COM2](wiki/img/conectado.png)
+
+Las demás están hechas con el programador simulado, sin placa.
 
 | Conexión ICSP | Selector de chip con favoritos |
 |---|---|
