@@ -193,7 +193,7 @@ impl App {
                     if ui.add(egui::Button::new(RichText::new("✖").size(15.0)).frame(false)).on_hover_text("Cancelar").clicked() {
                         close = true;
                     }
-                    self.ro_rw_toggle(ui);
+                    self.ro_rw_toggle(ui, false);
                 });
             });
             ui.horizontal(|ui| {
@@ -427,11 +427,19 @@ impl App {
     }
 
     /// Botón tipo interruptor: 🔒 Solo lectura (RO) / ✏ Edición (RW) del visor de memoria.
-    pub(super) fn ro_rw_toggle(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn ro_rw_toggle(&mut self, ui: &mut egui::Ui, compact: bool) {
         let (text, fill, hint) = if self.edit_hex {
-            ("✏ Edición (RW)", Color32::from_rgb(0xE0, 0x80, 0x10), "Se pueden cambiar valores. Clic para volver a solo lectura")
+            (
+                if compact { "✏ RW" } else { "✏ Edición (RW)" },
+                Color32::from_rgb(0xE0, 0x80, 0x10),
+                "Se pueden cambiar valores. Clic para volver a solo lectura",
+            )
         } else {
-            ("🔒 Solo lectura (RO)", Color32::from_rgb(0x50, 0x70, 0x90), "Clic para permitir editar los valores")
+            (
+                if compact { "🔒 RO" } else { "🔒 Solo lectura (RO)" },
+                Color32::from_rgb(0x50, 0x70, 0x90),
+                "Clic para permitir editar los valores",
+            )
         };
         let b = egui::Button::new(RichText::new(text).strong().color(Color32::WHITE)).fill(fill).corner_radius(10.0);
         if ui.add(b).on_hover_text(hint).clicked() {

@@ -175,3 +175,14 @@ Pin 1 del chip en el zócalo ZIF de 40: 40 y 28 pines → 1, 18 pines → 2, 8 y
 Fuente: los dibujos del original (recursos PIN40, PIN28N, PIN18, PIN813, PIN1413). Existe
 también una variante con 8/14 pines en el pin 11 (PIN811) para otro modelo de placa; cuál
 modelo la usa no se pudo leer del código empaquetado.
+
+## Conector ICSP
+
+* Orden (serigrafía de la placa de la persona usuaria, `attachments/picture-8.jpeg`), desde el
+  pad cuadrado: VPP, VDD, GND, PGD, PGC, -NC (con guion, así impreso). Ninguno está rotulado PGM.
+* Con el USB a la izquierda y el zócalo arriba, de arriba abajo queda -NC, PGC, PGD, GND, VDD, VPP
+  (deducido al cruzar las dos fotos: el pad VPP está a la altura de la fila interior del zócalo).
+* Patas de cada PIC (`src/icsp.rs`): escritas a mano según las hojas de datos; no salen de
+  `chipdata.cid` ni se probaron en hardware. El 16F59 se deja sin pines a propósito.
+* **Sin confirmar:** a qué línea del firmware (VPP1 = RB6 o VPP2 = RB7) está unido el VPP del
+  conector. El modo ICSP de la app no cambia ninguna orden: solo el dibujo y los avisos.

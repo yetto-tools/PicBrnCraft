@@ -122,7 +122,9 @@ impl ChipEditor {
                 }
                 ui.checkbox(&mut self.raw, "Ver como texto (bloque chipdata.cid)");
                 ui.separator();
-                egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
+                // El pie (avisos y botones) tiene que verse también en una ventana baja.
+                let body_h = (ctx.screen_rect().height() - 290.0).clamp(150.0, 460.0);
+                egui::ScrollArea::vertical().max_height(body_h).show(ui, |ui| {
                     if self.raw {
                         let text = match self.build() {
                             Ok(c) => c.to_cid_block(),
@@ -171,7 +173,7 @@ impl ChipEditor {
                         });
                         ui.end_row();
                         ui.label("Fusibles en blanco");
-                        ui.add(egui::TextEdit::singleline(&mut self.blank).desired_width(220.0).font(egui::TextStyle::Monospace));
+                        ui.add(egui::TextEdit::singleline(&mut self.blank).desired_width(320.0).font(egui::TextStyle::Monospace));
                         ui.end_row();
                         ui.label("Opciones");
                         ui.horizontal_wrapped(|ui| {

@@ -87,7 +87,7 @@ impl App {
     /// guía), el modal se oculta hasta que ese diálogo se cierre.
     pub(super) fn wizard_window(&mut self, ctx: &egui::Context) {
         let Some(mut wz) = self.wizard.take() else { return };
-        if self.show_fuses || self.chip_editor.is_some() || self.driver_confirm || self.show_driver_guide {
+        if self.show_icsp || self.show_fuses || self.chip_editor.is_some() || self.driver_confirm || self.show_driver_guide {
             self.wizard = Some(wz);
             return;
         }
@@ -555,11 +555,22 @@ impl App {
                 let mut pick = None;
                 egui::ScrollArea::vertical().max_height(170.0).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        for (i, c) in self.chips.iter().enumerate() {
+                        // Los favoritos primero, en el mismo orden que el resto.
+                        let mut order: Vec<usize> = (0..self.chips.len()).collect();
+                        order.sort_by_key(|i| !self.favs.has(&self.chips[*i].name));
+                        for i in order {
+                            let c = &self.chips[i];
                             if !f.is_empty() && !c.name.to_ascii_uppercase().contains(&f) {
                                 continue;
                             }
-                            let text = if c.user { format!("★{}", c.name) } else { c.name.clone() };
+                            let mark = if self.favs.has(&c.name) {
+                                "★"
+                            } else if c.user {
+                                "✏"
+                            } else {
+                                ""
+                            };
+                            let text = format!("{mark}{}", c.name);
                             if ui.selectable_label(i == self.chip_idx, RichText::new(text).monospace()).clicked() {
                                 pick = Some(i);
                             }
@@ -634,7 +645,10 @@ impl App {
                     ui.vertical(|ui| {
                         if chip.icsp_only || chip.socket_pin1().is_none() || self.icsp_mode {
                             ui.label("1. Conecte el cable ICSP a la placa con su circuito.");
-                            ui.label("2. Revise VPP, VDD, VSS, PGD y PGC como en el dibujo.");
+                            ui.label("2. Conecte VPP, VDD, GND, PGD y PGC como en el dibujo.");
+                            if ui.button("Ver dónde va cada cable...").clicked() {
+                                self.show_icsp = true;
+                            }
                         } else {
                             ui.label("1. Levante la palanca del zócalo.");
                             ui.label(format!(

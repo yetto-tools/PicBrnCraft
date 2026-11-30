@@ -64,6 +64,7 @@
     {"name": "14-bit EEPROM address", "group": "hex", "value": "0x2100", "source": "Microchip HEX convention"},
     {"name": "socket pin 1 for 8/14-pin chips", "group": "socket", "value": 13, "source": "microbrn.exe resources PIN813 / PIN1413 (variant PIN811 exists for another board)"},
     {"name": "socket pin 1 for 18-pin chips", "group": "socket", "value": 2, "source": "microbrn.exe resource PIN18"},
-    {"name": "socket pin 1 for 28/40-pin chips", "group": "socket", "value": 1, "source": "microbrn.exe resources PIN28N / PIN40"}
+    {"name": "socket pin 1 for 28/40-pin chips", "group": "socket", "value": 1, "source": "microbrn.exe resources PIN28N / PIN40"},
+    {"name": "ICSP connector order (square pad first)", "group": "socket", "value": "VPP VDD GND PGD PGC -NC", "source": "silkscreen on the person's K150 board, attachments/picture-8.jpeg"}
   ]
 }

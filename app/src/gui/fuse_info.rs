@@ -38,8 +38,11 @@ impl App {
         let blue = Color32::from_rgb(0x24, 0x57, 0xA6);
         // Alto disponible: la ventana menos márgenes, cabecera y pie.
         let body_h = (ctx.screen_rect().height() - 220.0).clamp(240.0, 640.0);
+        let width = (ctx.screen_rect().width() - 40.0).min(960.0);
+        let left_w = (width - 40.0) * 0.43;
+        let right_w = width - 40.0 - left_w;
         let modal = egui::Modal::new(egui::Id::new("fuse_info_modal")).show(ctx, |ui| {
-            ui.set_width(960.0);
+            ui.set_width(width);
             ui.horizontal(|ui| {
                 let title = help.as_ref().map(|h| h.title).unwrap_or("Fusible");
                 ui.label(RichText::new(format!("ℹ  {} — {}", list.name, title)).size(19.0).strong().color(blue));
@@ -66,7 +69,7 @@ impl App {
             ui.horizontal_top(|ui| {
                 // ---- Izquierda: explicación ----
                 ui.vertical(|ui| {
-                    ui.set_width(400.0);
+                    ui.set_width(left_w);
                     egui::ScrollArea::vertical().id_salt("fuse_info_text").max_height(body_h).show(ui, |ui| {
                         match &help {
                             Some(h) => {
@@ -103,7 +106,7 @@ impl App {
                 ui.add_space(16.0);
                 // ---- Derecha: todas las opciones ----
                 ui.vertical(|ui| {
-                    ui.set_width(520.0);
+                    ui.set_width(right_w);
                     ui.label(RichText::new(format!("Opciones ({})", list.options.len())).strong());
                     egui::ScrollArea::vertical().id_salt("fuse_info_opts").max_height(body_h - 20.0).show(ui, |ui| {
                         for (oi, o) in list.options.iter().enumerate() {
