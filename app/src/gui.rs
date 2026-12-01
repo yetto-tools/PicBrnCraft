@@ -753,6 +753,32 @@ impl App {
         self.driver_options.iter().position(|o| o.service.eq_ignore_ascii_case(svc))
     }
 
+    /// Abre directamente la confirmación para el driver que corresponde al modo elegido.
+    /// El asistente completo sigue disponible cuando no hay un paquete compatible.
+    fn prepare_driver_action(&mut self, want_winusb: bool) -> bool {
+        let Some(index) = self.driver_options.iter().position(|o| o.winusb == want_winusb) else {
+            self.push_log(
+                if want_winusb {
+                    t!(
+                        "No hay un paquete WinUSB disponible para este adaptador; abra el asistente para ver las opciones.",
+                        "No WinUSB package is available for this adapter; open the wizard to see the options."
+                    )
+                } else {
+                    t!(
+                        "No hay un driver serie del fabricante instalado para este adaptador; abra el asistente para ver las opciones.",
+                        "No vendor serial driver is installed for this adapter; open the wizard to see the options."
+                    )
+                }
+                .into(),
+                BAD,
+            );
+            return false;
+        };
+        self.driver_pick = index;
+        self.driver_confirm = true;
+        true
+    }
+
     /// Resultado de la instalación de driver (se hace en otro hilo, con permisos de administrador).
     fn poll_driver_install(&mut self) {
         let Some(rx) = &self.driver_rx else { return };
@@ -1069,13 +1095,23 @@ impl App {
                         tf!("Puerto COM ({})", "COM port ({})", self.s.port)
                     };
                     let (ok, text) = self.driver_status();
+                    let current_winusb =
+                        self.presence.adapter.as_ref().is_some_and(|(_, _, service)| service.eq_ignore_ascii_case("winusb"));
+                    let direct_change_available = !self.s.simulate
+                        && self.presence.adapter.is_some()
+                        && ((self.s.usb_direct && !current_winusb) || (!self.s.usb_direct && current_winusb));
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tf!("Conexión: {mode}", "Connection: {mode}", mode = mode)).size(12.0).color(DARK));
                         let (mark, color) = if ok { ("✔", OKGREEN) } else { ("✖", BAD) };
                         ui.label(RichText::new(mark).color(color)).on_hover_text(&text);
                         let installing = self.driver_rx.is_some();
+                        let want_winusb = self.s.usb_direct;
                         let label = if installing {
                             t!("Instalando...", "Installing...")
+                        } else if direct_change_available && want_winusb {
+                            t!("Preparar USB directo", "Set up direct USB")
+                        } else if direct_change_available {
+                            t!("Restaurar puerto COM", "Restore COM port")
                         } else if ok {
                             t!("Cambiar...", "Change...")
                         } else {
@@ -1090,7 +1126,11 @@ impl App {
                             ))
                             .clicked()
                         {
-                            self.open_wizard(wizard::Kind::Driver);
+                            if direct_change_available {
+                                self.prepare_driver_action(want_winusb);
+                            } else {
+                                self.open_wizard(wizard::Kind::Driver);
+                            }
                         }
                     });
                     if !ok {
