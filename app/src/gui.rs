@@ -2254,9 +2254,23 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(t!("Velocidad", "Speed"));
                     for b in [9600u32, 19200, 38400, 57600] {
-                        ui.radio_value(&mut self.s.baud, b, b.to_string());
+                        let text = if b == 19200 { tf!("{} (recomendada)", "{} (recommended)", b) } else { b.to_string() };
+                        ui.radio_value(&mut self.s.baud, b, text);
+                    }
+                    if self.s.baud != 19200 && ui.button(t!("Restaurar 19200", "Restore 19200")).clicked() {
+                        self.s.baud = 19200;
                     }
                 });
+                if self.s.baud != 19200 {
+                    ui.label(
+                        RichText::new(t!(
+                            "El firmware de la placa trabaja a 19200 (cristal de 6 MHz); otra velocidad no está confirmada y lo normal es que no responda.",
+                            "The board firmware runs at 19200 (6 MHz crystal); other speeds are unconfirmed and the board will most likely not answer."
+                        ))
+                        .small()
+                        .color(Color32::from_rgb(0xA0, 0x50, 0x00)),
+                    );
+                }
                 ui.checkbox(&mut self.s.simulate, t!("Usar programador simulado (sin placa)", "Use simulated programmer (no board)"));
                 ui.horizontal(|ui| {
                     ui.checkbox(
