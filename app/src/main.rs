@@ -19,6 +19,7 @@ mod cli;
 mod drvinstall;
 mod favorites;
 mod firmware;
+mod fonts;
 mod fusehelp;
 mod gui;
 mod hexfile;
