@@ -1347,7 +1347,7 @@ impl App {
                     (t!("Programar", "Program"), Op::Program(self.image.clone(), self.program_options())),
                     (t!("Leer", "Read"), Op::Read),
                     (t!("Verificar", "Verify"), Op::Verify(self.image.clone())),
-                    ("Blank", Op::Blank),
+                    (t!("¿En blanco?", "Blank check"), Op::Blank),
                     (t!("Leer info del chip", "Read chip info"), Op::Info),
                 ];
                 for (label, op) in items {
@@ -1577,7 +1577,14 @@ impl App {
         ) {
             self.show_erase = true;
         }
-        if big(ui, "□", "Blank", DARK, idle, t!("Comprobar si el chip está en blanco", "Check whether the chip is blank")) {
+        if big(
+            ui,
+            "□",
+            t!("¿En blanco?", "Blank check"),
+            DARK,
+            idle,
+            t!("Comprobar si el chip está en blanco", "Check whether the chip is blank"),
+        ) {
             self.start(ctx, Op::Blank);
         }
         ui.add_space(8.0);
