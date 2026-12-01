@@ -56,6 +56,10 @@ fn main() {
         splash::show(hold);
     }
 
+    if screenshot.is_none() {
+        START_MAXIMIZED.store(take_saved_maximized("PicBrnCraft"), std::sync::atomic::Ordering::Relaxed);
+    }
+
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(gui::window_title())
         .with_inner_size([1180.0, 760.0])
@@ -86,6 +90,29 @@ fn main() {
         eprintln!("{}", tf!("No se pudo abrir la ventana: {e}", "Could not open the window: {e}", e = e));
         std::process::exit(1);
     }
+}
+
+/// La ventana debe abrirse maximizada (la última sesión terminó así). `gui::App` la maximiza en su
+/// primer cuadro; no se le pide a eframe al crearla (ver `take_saved_maximized`).
+pub static START_MAXIMIZED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// eframe restaura la ventana creándola **oculta y maximizada a la vez**; en Windows eso la muestra y
+/// la oculta varias veces en los primeros 200 ms, un parpadeo de pantalla completa alrededor del
+/// splash. Para evitarlo se quita `maximized:true` del estado guardado (`app.ron`) antes de abrirla y se
+/// devuelve si lo tenía; al cerrar, eframe vuelve a guardar el estado real. Si el archivo no existe o su
+/// formato cambia, no se toca nada y la ventana se abre como antes.
+fn take_saved_maximized(app_id: &str) -> bool {
+    let Some(path) = eframe::storage_dir(app_id).map(|d| d.join("app.ron")) else { return false };
+    let Ok(text) = std::fs::read_to_string(&path) else { return false };
+    let Some(start) = text.find("\"window\"") else { return false };
+    let end = text[start..].find('\n').map_or(text.len(), |n| start + n);
+    let line = &text[start..end];
+    if !line.contains("maximized:true") {
+        return false;
+    }
+    let fixed = format!("{}{}{}", &text[..start], line.replacen("maximized:true", "maximized:false", 1), &text[end..]);
+    // Si no se puede reescribir, mejor no tocar nada: la ventana se abre como antes.
+    std::fs::write(&path, fixed).is_ok()
 }
 
 /// En Windows (programa sin consola propia) se engancha a la consola que lo llamó, si la hay.

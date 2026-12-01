@@ -2758,6 +2758,9 @@ impl eframe::App for App {
         // con dos cuadros dibujados la ventana ya se ve: el splash puede cerrarse
         if self.frames < 3 {
             self.frames += 1;
+            if self.frames == 1 && crate::START_MAXIMIZED.load(std::sync::atomic::Ordering::Relaxed) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            }
             if self.frames == 3 {
                 crate::splash::ready();
             }
