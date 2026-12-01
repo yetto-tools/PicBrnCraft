@@ -303,6 +303,12 @@ impl App {
         if let Some(c) = std::env::var("PICBRNCRAFT_CAL2009").ok().and_then(|v| u16::from_str_radix(v.trim(), 16).ok()) {
             app.image.cal2009 = Some(c);
         }
+        // PICBRNCRAFT_PROGRESS=0.4 pone la barra de avance en 40 % (solo para capturas).
+        if app.shot.is_some() {
+            if let Some(f) = std::env::var("PICBRNCRAFT_PROGRESS").ok().and_then(|v| v.trim().parse::<f32>().ok()) {
+                app.progress = f;
+            }
+        }
         match std::env::var("PICBRNCRAFT_WIZARD").as_deref() {
             // Abre el aviso de CONFIG2 de «Programar» (PICBRNCRAFT_CONFIG2 elige el valor; por defecto 3EFF).
             Ok("config2") => {
@@ -2792,7 +2798,7 @@ impl eframe::App for App {
                             .background_color(PANEL),
                     );
                     let bar = (ui.available_width() * 0.25).clamp(100.0, 220.0);
-                    ui.add(egui::ProgressBar::new(self.progress).desired_width(bar).show_percentage());
+                    progress_bar(ui, self.progress, bar);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(RichText::new(&self.last_time).monospace().color(GRAY));
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -2842,6 +2848,30 @@ impl eframe::App for App {
         self.icsp_window(ctx);
         self.take_screenshot(ctx);
     }
+}
+
+/// Barra de avance de la franja inferior. En reposo (0 %) es un cuadro blanco con el texto normal;
+/// solo se rellena de color cuando hay avance. (`egui::ProgressBar` dibuja con 0 % un círculo
+/// azul que tapa el texto.)
+fn progress_bar(ui: &mut egui::Ui, progress: f32, width: f32) {
+    let progress = progress.clamp(0.0, 1.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, ui.spacing().interact_size.y), egui::Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let p = ui.painter();
+    p.rect_filled(rect, 2.0, Color32::WHITE);
+    let text = format!("{:.0}%", progress * 100.0);
+    let font = egui::FontId::proportional(13.0);
+    let inner = rect.shrink(1.0);
+    p.text(rect.center(), egui::Align2::CENTER_CENTER, &text, font.clone(), DARK);
+    if progress > 0.0 {
+        let fill = egui::Rect::from_min_size(inner.min, Vec2::new(inner.width() * progress, inner.height()));
+        p.rect_filled(fill, 1.0, Color32::from_rgb(0x30, 0x50, 0xA0));
+        // El mismo texto en blanco, recortado a la parte rellena: se lee sobre los dos fondos.
+        p.with_clip_rect(fill).text(rect.center(), egui::Align2::CENTER_CENTER, &text, font, Color32::WHITE);
+    }
+    p.rect_stroke(rect, 2.0, Stroke::new(1.0_f32, GRAY), egui::StrokeKind::Inside);
 }
 
 fn short(s: &str, n: usize) -> String {
