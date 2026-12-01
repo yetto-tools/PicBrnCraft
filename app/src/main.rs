@@ -54,6 +54,7 @@ fn main() {
     let hold = std::env::var("PICBRNCRAFT_WIZARD").as_deref() == Ok("splash");
     if screenshot.is_none() || hold {
         splash::show(hold);
+        splash::progress(15);
     }
 
     if screenshot.is_none() {

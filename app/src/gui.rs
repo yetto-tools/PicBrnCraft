@@ -178,6 +178,7 @@ fn spawn_probe(ctx: egui::Context, cfg: Arc<Mutex<crate::status::ProbeConfig>>) 
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> App {
+        crate::splash::progress(35);
         crate::fonts::install(&cc.egui_ctx);
         setup_style(&cc.egui_ctx);
         let s = Settings::load();
@@ -352,6 +353,7 @@ impl App {
             }
             _ => {}
         }
+        crate::splash::progress(65);
         app
     }
 
@@ -2758,6 +2760,9 @@ impl eframe::App for App {
         // con dos cuadros dibujados la ventana ya se ve: el splash puede cerrarse
         if self.frames < 3 {
             self.frames += 1;
+            if self.frames == 1 {
+                crate::splash::progress(85);
+            }
             if self.frames == 1 && crate::START_MAXIMIZED.load(std::sync::atomic::Ordering::Relaxed) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
             }
@@ -2856,6 +2861,7 @@ impl eframe::App for App {
         self.fuse_info_window(ctx);
         self.config2_window(ctx);
         self.icsp_window(ctx);
+        crate::splash::overlay(ctx);
         self.take_screenshot(ctx);
     }
 }
