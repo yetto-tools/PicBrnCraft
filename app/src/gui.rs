@@ -178,6 +178,7 @@ fn spawn_probe(ctx: egui::Context, cfg: Arc<Mutex<crate::status::ProbeConfig>>) 
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> App {
+        crate::fonts::install(&cc.egui_ctx);
         setup_style(&cc.egui_ctx);
         let s = Settings::load();
         let (chips, source) = crate::cli::load_chips(None, &s);
@@ -2852,9 +2853,19 @@ fn setup_style(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
     style.spacing.item_spacing = Vec2::new(6.0, 5.0);
     style.spacing.button_padding = Vec2::new(8.0, 4.0);
-    for f in style.text_styles.values_mut() {
-        f.size += 1.0;
-    }
+    // Tamaños enteros: los fraccionarios (13,5) salen borrosos con el suavizado de Windows.
+    use egui::{
+        FontFamily::{Monospace, Proportional},
+        FontId, TextStyle,
+    };
+    style.text_styles = [
+        (TextStyle::Small, FontId::new(11.0, Proportional)),
+        (TextStyle::Body, FontId::new(14.0, Proportional)),
+        (TextStyle::Button, FontId::new(14.0, Proportional)),
+        (TextStyle::Heading, FontId::new(19.0, Proportional)),
+        (TextStyle::Monospace, FontId::new(14.0, Monospace)),
+    ]
+    .into();
     ctx.set_style(style);
 }
 
