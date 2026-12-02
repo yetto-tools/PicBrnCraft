@@ -3100,3 +3100,4 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
         yellow,
     );
 }
+
