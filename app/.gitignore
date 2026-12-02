@@ -1,2 +1,5 @@
-# Volcados HEX del chip de la persona usuaria (respaldos locales de pruebas en hardware).
-/respaldos/
+Get-Content: 
+Line |
+   2 |  Get-Content -Raw 'app/.gitignore'
+     |  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Cannot find path 'C:\Users\erashon\umg\PyxPic\PicBrnCraft\app\.gitignore' because it does not exist.
