@@ -33,6 +33,11 @@ body:
   - type: textarea
     id: registro
     attributes:
-      label: Registro de la ventana
-      description: Borre antes las rutas o datos personales; los issues son públicos.
+      label: Registro de diagnóstico de la sesión
+      description: Use Ayuda → Copiar ruta del registro. Para la CLI, busque el archivo con sufijo -cli.jsonl de la fecha del fallo en %APPDATA%\PicBrnCraft\logs. Antes de compartirlo, elimine rutas, datos personales y valores de memoria sensibles. Los issues son públicos.
       render: text
+  - type: textarea
+    id: reproduccion
+    attributes:
+      label: Material para reproducir el fallo
+      description: Indique si también ocurre en el simulador. Para la CLI, incluya el comando. Si el problema depende del HEX o de una lista de chips personalizada, adjunte un ejemplo mínimo que pueda compartir.

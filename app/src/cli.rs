@@ -207,6 +207,7 @@ pub fn main(args: &[String]) -> i32 {
     let json = a.flags.contains_key("--json");
     let settings = Settings::load();
     let fail = |msg: &str| -> i32 {
+        crate::diagnostics::event("ERROR", "cli.error", msg);
         if json {
             println!("{}", json!({"type":"result","ok":false,"message":msg}));
         } else {

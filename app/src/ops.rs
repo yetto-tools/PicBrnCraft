@@ -86,6 +86,56 @@ pub trait Reporter {
 }
 
 pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op: &Op, rep: &mut dyn Reporter) -> Res<Outcome> {
+    use crate::diagnostics::event;
+
+    let transport = if conn.simulate {
+        "simulator"
+    } else if conn.usb_direct {
+        "usb"
+    } else {
+        &conn.port
+    };
+    event(
+        "INFO",
+        "operation.start",
+        &format!("operation={} chip={} transport={transport} baud={} dtr_positive={}", op.name(), chip.name, conn.baud, conn.dtr_positive),
+    );
+    if let Op::Program(_, options) = op {
+        event("INFO", "operation.options", &format!("{options:?}"));
+    }
+
+    let start = std::time::Instant::now();
+    let mut reporter = DiagnosticReporter { inner: rep, stage: "open".into() };
+    let result = run_with_connection(conn, sim, chip, op, &mut reporter);
+    let elapsed_ms = start.elapsed().as_millis();
+    match &result {
+        Ok(outcome) => event("INFO", "operation.finish", &format!("elapsed_ms={elapsed_ms} {}", outcome.message)),
+        Err(error) => event("ERROR", "operation.fail", &format!("elapsed_ms={elapsed_ms} stage={} {error}", reporter.stage)),
+    }
+    result
+}
+
+struct DiagnosticReporter<'a> {
+    inner: &'a mut dyn Reporter,
+    stage: String,
+}
+
+impl Reporter for DiagnosticReporter<'_> {
+    fn progress(&mut self, fraction: f32, text: &str) {
+        if self.stage != text && fraction < 1.0 {
+            self.stage = text.to_owned();
+            crate::diagnostics::event("INFO", "operation.stage", text);
+        }
+        self.inner.progress(fraction, text);
+    }
+
+    fn log(&mut self, text: &str) {
+        crate::diagnostics::event("INFO", "operation.detail", text);
+        self.inner.log(text);
+    }
+}
+
+fn run_with_connection(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op: &Op, rep: &mut dyn Reporter) -> Res<Outcome> {
     if conn.simulate {
         let sim = sim.unwrap_or_default();
         let link = SimLink::new(sim);
@@ -125,7 +175,7 @@ fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep:
     if let Op::Ping = op {
         let ver = k.version()?;
         let proto = k.protocol()?;
-        let _ = k.end();
+        log_cleanup("end", k.end());
         let message = tf!(
             "Conexión correcta: placa {} (tipo {fw}), versión {ver}, protocolo {proto}",
             "Connection OK: board {} (type {fw}), version {ver}, protocol {proto}",
@@ -142,12 +192,18 @@ fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep:
     k.vpp_on()?;
     let result = do_op(&mut k, chip, op, rep);
     // Apagar voltajes y salir aunque algo haya fallado.
-    let _ = k.vpp_off();
-    let _ = k.end();
+    log_cleanup("vpp_off", k.vpp_off());
+    log_cleanup("end", k.end());
     let mut out = result?;
     out.firmware = Some(fw_name);
     rep.progress(1.0, &out.message);
     Ok(out)
+}
+
+fn log_cleanup(step: &str, result: Res<()>) {
+    if let Err(error) = result {
+        crate::diagnostics::event("WARN", "operation.cleanup", &format!("{step}: {error}"));
+    }
 }
 
 fn read_all<L: Link>(k: &mut K150<L>, chip: &Chip, rep: &mut dyn Reporter) -> Res<(Image, u16)> {
