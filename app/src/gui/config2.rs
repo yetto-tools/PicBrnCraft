@@ -77,25 +77,24 @@ impl App {
         let c2 = *c2;
         let chip = self.chip().clone();
         let mut answer = None;
-        egui::Modal::new(egui::Id::new("config2_modal")).show(ctx, |ui| {
-            ui.set_max_width(520.0);
+        readable_modal(ctx, "config2_modal").show(ctx, |ui| {
+            readable_dialog(ui);
+            ui.set_width((ctx.screen_rect().width() - 48.0).min(600.0));
             ui.heading(t!("⚠ CONFIG2 no se grabará", "⚠ CONFIG2 will not be written"));
-            ui.add_space(6.0);
             ui.label(tf!(
                 "Los datos cargados piden CONFIG2 (0x2008) = {c2:04X}:",
                 "The loaded data asks for CONFIG2 (0x2008) = {c2:04X}:",
                 c2 = c2
             ));
             ui.label(RichText::new(chip.config2_text(c2)).strong());
-            ui.add_space(6.0);
-            ui.label(t!(
+            ui.label(RichText::new(t!(
                 "El firmware de la placa (P18A) solo escribe CONFIG1 (0x2007). Con «Programar de todos modos», el chip queda con CONFIG2 = 3FFF: \
                  BOR a 4,0 V y sin protección de escritura de la Flash. El resto del programa y los fusibles de CONFIG1 se graban igual.",
                 "The board firmware (P18A) only writes CONFIG1 (0x2007). With “Program anyway”, the chip is left with CONFIG2 = 3FFF: \
                  BOR at 4.0 V and no Flash write protection. The rest of the program and the CONFIG1 fuses are still written."
-            ));
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
+            )).line_height(Some(22.0)));
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
                 if ui.button(t!("Programar de todos modos", "Program anyway")).clicked() {
                     answer = Some(true);
                 }

@@ -816,8 +816,9 @@ impl App {
         egui::Window::new(t!("Cambiar el driver de Windows", "Change the Windows driver"))
             .open(&mut open)
             .collapsible(false)
-            .resizable(false)
+            .default_width(600.0)
             .show(ctx, |ui| {
+                readable_dialog(ui);
                 ui.label(
                     RichText::new(tf!(
                         "Adaptador {hwid} · driver actual: {}",
@@ -2159,7 +2160,8 @@ impl App {
                 .max_height(560.0)
                 .show(ctx, |ui| {
                     ui.label(RichText::new(tf!("{} — elija cada opción", "{} — choose each option", chip.name)).strong());
-                    ui.label(RichText::new(t!("ℹ junto al nombre: qué afecta y para qué sirve (clic para ver más). ⚠ en naranja: opciones que suelen causar fallas.", "ℹ next to a name: what it affects and what it is for (click for more). ⚠ in orange: options that often cause failures.")).size(12.0).color(GRAY));
+                    readable_dialog(ui);
+                    ui.label(RichText::new(t!("ℹ junto al nombre: qué afecta y para qué sirve (clic para ver más). ⚠ en naranja: opciones que suelen causar fallas.", "ℹ next to a name: what it affects and what it is for (click for more). ⚠ in orange: options that often cause failures.")).color(DARK));
                     // Que los botones de abajo se vean siempre, también en una ventana baja.
                     let list_h = (ctx.screen_rect().height() - 300.0).clamp(140.0, 380.0);
                     egui::ScrollArea::vertical().max_height(list_h).show(ui, |ui| {
@@ -2521,10 +2523,11 @@ impl App {
             let mut open = true;
             egui::Window::new(t!("Driver propio para el PL2303", "Built-in driver for the PL2303"))
                 .open(&mut open)
-                .default_size([620.0, 480.0])
+                .default_size([720.0, 500.0])
                 .show(ctx, |ui| {
+                    readable_dialog(ui);
                     egui::ScrollArea::vertical().show(ui, |ui| {
-                        ui.label(RichText::new(crate::pl2303::guide()).monospace().size(12.5));
+                        ui.add(egui::Label::new(RichText::new(crate::pl2303::guide()).line_height(Some(21.0))).wrap());
                     });
                 });
             self.show_driver_guide = open;
@@ -2533,10 +2536,11 @@ impl App {
             let mut open = true;
             egui::Window::new(t!("Notas: 16F887, chipdata.cid y velocidad", "Notes: 16F887, chipdata.cid and speed"))
                 .open(&mut open)
-                .default_size([640.0, 520.0])
+                .default_size([760.0, 540.0])
                 .show(ctx, |ui| {
+                    readable_dialog(ui);
                     egui::ScrollArea::vertical().show(ui, |ui| {
-                        ui.label(RichText::new(crate::notes::text()).monospace().size(12.5));
+                        ui.add(egui::Label::new(RichText::new(crate::notes::text()).line_height(Some(21.0))).wrap());
                     });
                 });
             self.show_notes = open;
@@ -2844,9 +2848,10 @@ impl eframe::App for App {
             .max_height((ctx.screen_rect().height() * 0.3).max(90.0))
             .frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(6.0).stroke(Stroke::new(1.0_f32, GRAY)))
             .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
                 egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
                     for (t, c) in &self.log {
-                        ui.label(RichText::new(t).monospace().size(12.5).color(*c));
+                        ui.add(egui::Label::new(RichText::new(t).size(15.0).line_height(Some(20.0)).color(*c)).wrap().selectable(true));
                     }
                 });
             });
@@ -2897,6 +2902,20 @@ fn short(s: &str, n: usize) -> String {
     } else {
         format!("…{}", c[c.len() - n..].iter().collect::<String>())
     }
+}
+
+fn readable_modal(ctx: &egui::Context, id: &str) -> egui::Modal {
+    egui::Modal::new(egui::Id::new(id)).frame(egui::Frame::popup(&ctx.style()).inner_margin(16.0))
+}
+
+fn readable_dialog(ui: &mut egui::Ui) {
+    use egui::{FontId, TextStyle};
+    let style = ui.style_mut();
+    style.spacing.item_spacing.y = 10.0;
+    style.spacing.button_padding = Vec2::new(12.0, 6.0);
+    style.text_styles.insert(TextStyle::Body, FontId::proportional(16.0));
+    style.text_styles.insert(TextStyle::Button, FontId::proportional(15.0));
+    style.text_styles.insert(TextStyle::Heading, FontId::proportional(22.0));
 }
 
 fn setup_style(ctx: &egui::Context) {
