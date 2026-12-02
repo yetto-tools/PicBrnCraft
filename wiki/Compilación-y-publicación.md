@@ -48,6 +48,10 @@ cargo build --release
 
 `release.yml` publica el instalador, el `.zip`, el `.vsix` y las sumas SHA-256. Para probar sin publicar: **Actions › Release › Run workflow**.
 
+El mismo workflow publica también `PicBrnCraft-<versión>-linux-x86_64.tar.gz`, que contiene el ejecutable y la regla
+udev. Linux no necesita un instalador: descomprima el paquete, instale la regla con permisos de administrador y ejecute
+`PicBrnCraft`.
+
 ## Antes de cambiar el protocolo
 
 Lea `MECHANICS.md`, cambie `protocol.rs` y `sim.rs` a la vez y actualice `MECHANICS.md` y `mechanics.json`.

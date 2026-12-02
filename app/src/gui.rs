@@ -972,7 +972,7 @@ impl App {
         let Some((_, _, svc)) = &self.presence.adapter else {
             return (false, t!("No se detecta el adaptador USB del K150", "The K150 USB adapter was not found").into());
         };
-        let winusb = svc.eq_ignore_ascii_case("winusb");
+        let winusb = svc.eq_ignore_ascii_case("winusb") || !cfg!(windows);
         match (self.s.usb_direct, winusb) {
             (true, true) => (true, t!("USB directo con WinUSB: correcto", "Direct USB with WinUSB: OK").into()),
             (true, false) => (
@@ -1481,7 +1481,7 @@ impl App {
                         ui.close_menu();
                         let dir = crate::settings::data_dir();
                         let _ = std::fs::create_dir_all(&dir);
-                        let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                        open_folder(&dir);
                     }
                 });
                 ui.separator();
@@ -2748,6 +2748,16 @@ impl App {
             std::process::exit(2);
         }
     }
+}
+
+fn open_folder(path: &std::path::Path) {
+    #[cfg(windows)]
+    let mut command = std::process::Command::new("explorer");
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+    let _ = command.arg(path).spawn();
 }
 
 impl eframe::App for App {

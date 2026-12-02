@@ -402,7 +402,8 @@ impl App {
 
     fn driver_step(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, wz: &mut Wizard) -> bool {
         let svc = self.presence.adapter.as_ref().map(|(_, _, s)| s.clone()).unwrap_or_default();
-        let has_winusb = svc.eq_ignore_ascii_case("winusb");
+        // En Linux/macOS nusb usa el driver USB del sistema; no hay que instalar WinUSB.
+        let has_winusb = svc.eq_ignore_ascii_case("winusb") || !cfg!(windows);
         let vendor = self.driver_options.iter().find(|o| !o.winusb).cloned();
         let winusb_opt = self.driver_options.iter().find(|o| o.winusb).cloned();
         let current = if self.s.simulate {
@@ -894,13 +895,18 @@ impl App {
 
 /// Abre el Administrador de dispositivos sin que parpadee una ventana de comandos.
 fn open_device_manager() {
-    let mut command = std::process::Command::new("cmd");
-    command.args(["/C", "start", "", "devmgmt.msc"]);
+    #[cfg(not(windows))]
+    {
+        // Linux/macOS no tienen el Administrador de dispositivos de Windows.
+        return;
+    }
     #[cfg(windows)]
     {
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "start", "", "devmgmt.msc"]);
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
+        let _ = command.spawn();
     }
-    let _ = command.spawn();
 }

@@ -51,7 +51,7 @@ simulador no garantiza que funcione igual con otras placas o chips.
 - ROM, EEPROM, ID y fusibles de núcleos de 12, 14 y 16 bits (18F).
 - Lista de chips en formato `chipdata.cid`. Incluye una lista mínima propia y puede importar
   la del software K150.
-- Conexión por puerto serie, o directa por USB con un PL2303 usando WinUSB.
+- Conexión por puerto serie, o directa por USB con un PL2303 usando el driver del sistema.
 - Cambio del driver de Windows del adaptador desde la app (pide permisos de administrador).
 - Asistentes para configurar el K150 y grabar un PIC, e indicadores de estado de la placa.
 - Editor para añadir chips o corregir los de la lista base.
@@ -64,8 +64,8 @@ simulador no garantiza que funcione igual con otras placas o chips.
 
 ## Descargar
 
-En [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest) están el instalador para Windows, la versión
-portátil (`.zip`) y la extensión de VS Code (`.vsix`). Ninguno lleva firma digital, así que Windows puede avisar al abrirlo.
+En [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest) están el instalador y la versión portátil
+de Windows, el paquete Linux (`.tar.gz`) y la extensión de VS Code (`.vsix`).
 
 La extensión incluye el programa; se instala desde una terminal (con doble clic se abre el instalador de Visual Studio):
 
@@ -75,13 +75,27 @@ code --install-extension picbrncraft-x.y.z.vsix
 
 ## Compilar
 
-Requisitos: Windows, [Rust](https://rustup.rs/) y el Windows SDK (`rc.exe`, para incrustar el ícono).
+En Windows se necesita [Rust](https://rustup.rs/) y el Windows SDK (`rc.exe`, para incrustar el ícono). En Linux se
+necesitan Rust, `pkg-config`, `libudev-dev` y las bibliotecas de ventana de X11/Wayland.
 
 ```powershell
 cd app
 cargo build --release    # target\release\PicBrnCraft.exe
 cargo test
 ```
+
+En Linux:
+
+```bash
+cd app
+cargo build --release    # target/release/PicBrnCraft
+cargo test
+```
+
+Para usar el PL2303 en modo USB directo, instale la regla
+[`app/packaging/linux/99-picbrncraft.rules`](app/packaging/linux/99-picbrncraft.rules) en `/etc/udev/rules.d/`, ejecute
+`sudo udevadm control --reload-rules && sudo udevadm trigger` y reconecte la placa. El modo puerto serie normalmente
+usa `/dev/ttyUSB0`.
 
 ## Uso
 
@@ -95,7 +109,7 @@ cargo run -- cli program --sim --chip 16F887 archivo.hex # simulado, sin placa
 cargo run -- cli program --port COM3 --chip 16F887 archivo.hex
 ```
 
-La configuración y la lista de chips se guardan en `%APPDATA%\PicBrnCraft`.
+La configuración y la lista de chips se guardan en `%APPDATA%\PicBrnCraft` en Windows y en `$HOME/PicBrnCraft` en Linux.
 
 ## Extensión de VS Code
 

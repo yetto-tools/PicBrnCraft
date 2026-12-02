@@ -19,7 +19,7 @@ pub struct Connection {
 
 impl Default for Connection {
     fn default() -> Self {
-        Connection { port: "COM1".into(), baud: 19200, dtr_positive: true, simulate: false, usb_direct: false }
+        Connection { port: crate::settings::default_port(), baud: 19200, dtr_positive: true, simulate: false, usb_direct: false }
     }
 }
 

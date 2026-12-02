@@ -55,11 +55,20 @@ pub struct Settings {
     pub wizard_done: bool,
 }
 
+/// Puerto serie inicial razonable para el adaptador K150 en cada plataforma.
+pub fn default_port() -> String {
+    if cfg!(windows) {
+        "COM1".into()
+    } else {
+        "/dev/ttyUSB0".into()
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             cid_path: None,
-            port: "COM1".into(),
+            port: default_port(),
             baud: 19200,
             dtr_positive: true,
             simulate: false,
