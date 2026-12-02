@@ -309,6 +309,7 @@ fn parse(text: &str) -> Option<Lang> {
 }
 
 /// El idioma de un LANGID de Windows: inglés solo si lo es; cualquier otro, el principal.
+#[cfg(any(windows, test))]
 fn from_langid(id: u16) -> Lang {
     const ENGLISH: u16 = 0x09;
     if id & 0x3FF == ENGLISH {
