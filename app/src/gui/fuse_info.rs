@@ -41,7 +41,8 @@ impl App {
         let width = (ctx.screen_rect().width() - 40.0).min(960.0);
         let left_w = (width - 40.0) * 0.43;
         let right_w = width - 40.0 - left_w;
-        let modal = egui::Modal::new(egui::Id::new("fuse_info_modal")).show(ctx, |ui| {
+        let modal = readable_modal(ctx, "fuse_info_modal").show(ctx, |ui| {
+            readable_dialog(ui);
             ui.set_width(width);
             ui.horizontal(|ui| {
                 let title = help.as_ref().map(|h| h.title).unwrap_or(t!("Fusible", "Fuse"));
@@ -63,8 +64,8 @@ impl App {
                     if bits.is_empty() { "—".to_string() } else { bits.join(", ") },
                     list.options.len(), address = address
                 ))
-                .size(12.0)
-                .color(GRAY),
+                .size(15.0)
+                .color(DARK),
             );
             ui.separator();
             ui.horizontal_top(|ui| {
@@ -76,7 +77,7 @@ impl App {
                             Some(h) => {
                                 let section = |ui: &mut egui::Ui, title: &str, text: &str, color: Color32| {
                                     ui.label(RichText::new(title).strong().color(color));
-                                    ui.label(RichText::new(text).size(13.5));
+                                    ui.label(RichText::new(text).line_height(Some(22.0)));
                                     ui.add_space(6.0);
                                 };
                                 section(ui, t!("Qué afecta", "What it affects"), h.what, DARK);
@@ -113,25 +114,24 @@ impl App {
                         for (oi, o) in list.options.iter().enumerate() {
                             let is_current = current == Some(oi);
                             let fill = if is_current { Color32::from_rgb(0xE3, 0xEC, 0xF8) } else { Color32::from_rgb(0xF4, 0xF4, 0xF4) };
-                            egui::Frame::new().fill(fill).corner_radius(4.0).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+                            egui::Frame::new().fill(fill).corner_radius(4.0).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     let mark = if is_current { "▶ " } else { "    " };
                                     ui.label(RichText::new(format!("{mark}{}", crate::i18n::label(&o.name))).strong().color(if is_current { blue } else { DARK }));
-                                    ui.label(RichText::new(format!("{:04X} · bits {:04X}", o.value, o.value & mask)).monospace().size(11.5).color(GRAY));
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if is_current {
-                                            ui.label(RichText::new(t!("✔ en uso", "✔ in use")).color(blue));
-                                        } else if word.is_some() && ui.small_button(t!("Usar esta opción", "Use this option")).clicked() {
-                                            choose = Some(oi);
-                                        }
-                                    });
+                                    ui.label(RichText::new(format!("{:04X} · bits {:04X}", o.value, o.value & mask)).monospace().color(DARK));
+                                    if is_current {
+                                        ui.label(RichText::new(t!("✔ en uso", "✔ in use")).color(blue));
+                                    }
                                 });
                                 if let Some(m) = crate::fusehelp::option_meaning(&list.name, &o.name) {
-                                    ui.label(RichText::new(m).size(12.5).color(DARK));
+                                    ui.label(RichText::new(m).line_height(Some(22.0)));
                                 }
                                 if let Some(w) = crate::fusehelp::option_warning(&list.name, &o.name) {
-                                    ui.label(RichText::new(format!("⚠ {w}")).size(12.0).color(EDITED));
+                                    ui.label(RichText::new(format!("⚠ {w}")).line_height(Some(22.0)).color(EDITED));
+                                }
+                                if !is_current && word.is_some() && ui.button(t!("Usar esta opción", "Use this option")).clicked() {
+                                    choose = Some(oi);
                                 }
                             });
                             ui.add_space(2.0);
@@ -140,8 +140,8 @@ impl App {
                 });
             });
             ui.separator();
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(t!("«Usar esta opción» cambia la memoria de la app; se graba con Programar.", "“Use this option” changes the app's memory; write it with Program.")).size(12.0).color(GRAY));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(t!("«Usar esta opción» cambia la memoria de la app; se graba con Programar.", "“Use this option” changes the app's memory; write it with Program."));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(t!("Cerrar", "Close")).clicked() {
                         close = true;

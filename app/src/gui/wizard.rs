@@ -70,12 +70,12 @@ fn heading(ui: &mut egui::Ui, text: &str) {
 }
 
 fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.5).color(Color32::from_gray(70)));
+    ui.label(RichText::new(text).size(15.0).line_height(Some(21.0)).color(DARK));
 }
 
 fn ok_line(ui: &mut egui::Ui, ok: bool, text: &str) {
     let (mark, color) = if ok { ("✔", OKGREEN) } else { ("✖", BAD) };
-    ui.label(RichText::new(format!("{mark} {text}")).size(13.5).color(color));
+    ui.label(RichText::new(format!("{mark} {text}")).size(15.0).color(color));
 }
 
 impl App {
@@ -103,8 +103,9 @@ impl App {
         };
         let busy = self.busy.is_some();
         let mut close = false;
-        let modal = egui::Modal::new(egui::Id::new("wizard_modal")).show(ctx, |ui| {
-            ui.set_width(640.0);
+        let modal = readable_modal(ctx, "wizard_modal").show(ctx, |ui| {
+            readable_dialog(ui);
+            ui.set_width((ctx.screen_rect().width() - 48.0).min(760.0));
             // Encabezado.
             ui.horizontal(|ui| {
                 ui.label(RichText::new(title).size(20.0).strong().color(STEP_ON));
@@ -120,13 +121,13 @@ impl App {
             });
             ui.add_space(4.0);
             // Pestañas: las ya visitadas se pueden abrir; en t!("Driver y conexión", "Driver and connection"), todas.
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                 for (i, t) in titles.iter().enumerate() {
                     let reachable = wz.kind == Kind::Driver || i <= wz.max_step;
                     let selected = i == wz.step;
                     let mark = if i < wz.max_step && !selected { "✔ " } else { "" };
-                    let text = RichText::new(format!("{mark}{}. {t}", i + 1)).size(13.5).strong().color(if selected {
+                    let text = RichText::new(format!("{mark}{}. {t}", i + 1)).size(15.0).strong().color(if selected {
                         Color32::WHITE
                     } else if reachable {
                         DARK
@@ -152,12 +153,20 @@ impl App {
                 let can_next = egui::Frame::new()
                     .inner_margin(egui::Margin::symmetric(4, 6))
                     .show(ui, |ui| {
-                        ui.set_min_height(300.0);
-                        match wz.kind {
-                            Kind::Setup => self.setup_step(ui, ctx, &mut wz),
-                            Kind::Burn => self.burn_step(ui, ctx, &mut wz),
-                            Kind::Driver => self.driver_step(ui, ctx, &mut wz),
-                        }
+                        let height = (ctx.screen_rect().height() - 230.0).clamp(120.0, 490.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt(("wizard_step", title, wz.step))
+                            .max_height(height)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.set_min_height(height.min(250.0));
+                                match wz.kind {
+                                    Kind::Setup => self.setup_step(ui, ctx, &mut wz),
+                                    Kind::Burn => self.burn_step(ui, ctx, &mut wz),
+                                    Kind::Driver => self.driver_step(ui, ctx, &mut wz),
+                                }
+                            })
+                            .inner
                     })
                     .inner;
                 ui.separator();
