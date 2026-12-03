@@ -1,0 +1,50 @@
+; Prototype INF. The serial interface and COM-port registration are not wired
+; until the serial I/O implementation is complete.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Ports
+ClassGuid   = {4D36E978-E325-11CE-BFC1-08002BE10318}
+Provider    = %ProviderName%
+DriverVer   = 12/03/2026,0.1.0.0
+CatalogFile = Pl2303Com.cat
+
+[Manufacturer]
+%ProviderName% = Standard,NTamd64
+
+[Standard.NTamd64]
+%DeviceName% = Pl2303Com_Install, USB\VID_067B&PID_2303
+%DeviceName% = Pl2303Com_Install, USB\VID_067B&PID_2304
+
+[Pl2303Com_Install.NT]
+CopyFiles = DriverCopyFiles
+
+[Pl2303Com_Install.NT.HW]
+AddReg = Pl2303Com_AddReg
+
+[Pl2303Com_Install.NT.Services]
+AddService = Pl2303Com,0x00000002,Pl2303Com_Service
+
+[Pl2303Com_AddReg]
+
+[Pl2303Com_Service]
+DisplayName   = %ServiceName%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\Pl2303Com.sys
+
+[DriverCopyFiles]
+Pl2303Com.sys
+
+[SourceDisksFiles]
+Pl2303Com.sys = 1
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[Strings]
+ProviderName = "PicBrnCraft"
+DeviceName   = "PicBrnCraft PL2303 USB Serial Adapter"
+ServiceName  = "PicBrnCraft PL2303 COM Driver"
+DiskName     = "PicBrnCraft PL2303 Driver"
