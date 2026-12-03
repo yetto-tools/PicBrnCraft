@@ -16,6 +16,7 @@ mod builtin_chips;
 mod chip_editor;
 mod chipdb;
 mod cli;
+mod diagnostics;
 mod drvinstall;
 mod favorites;
 mod firmware;
@@ -37,16 +38,18 @@ mod status;
 use std::path::PathBuf;
 
 fn main() {
-    // antes de mostrar o escribir nada
-    i18n::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let is_cli = args.first().is_some_and(|a| a == "cli");
     // en debug, lanzado desde una terminal, los errores y pánicos se siguen viendo en ella
-    if cfg!(debug_assertions) {
+    if cfg!(debug_assertions) || is_cli {
         attach_console();
     }
-    if args.first().map(|a| a == "cli").unwrap_or(false) {
-        attach_console();
-        std::process::exit(cli::main(&args[1..]));
+    diagnostics::init(if is_cli { "cli" } else { "gui" });
+    i18n::init();
+    if is_cli {
+        let code = cli::main(&args[1..]);
+        diagnostics::event(if code == 0 { "INFO" } else { "WARN" }, "session.exit", &format!("code={code}"));
+        std::process::exit(code);
     }
     let screenshot = args.iter().position(|a| a == "--screenshot").and_then(|i| args.get(i + 1)).map(PathBuf::from);
 
@@ -88,6 +91,7 @@ fn main() {
         ..Default::default()
     };
     if let Err(e) = eframe::run_native("PicBrnCraft", options, Box::new(move |cc| Ok(Box::new(gui::App::new(cc, screenshot))))) {
+        diagnostics::event("ERROR", "gui.start", &e.to_string());
         eprintln!("{}", tf!("No se pudo abrir la ventana: {e}", "Could not open the window: {e}", e = e));
         std::process::exit(1);
     }

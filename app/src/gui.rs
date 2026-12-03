@@ -362,6 +362,9 @@ impl App {
     }
 
     fn push_log(&mut self, text: String, color: Color32) {
+        if color == BAD {
+            crate::diagnostics::event("WARN", "gui.warning", &text);
+        }
         self.log.push((text, color));
         if self.log.len() > 500 {
             self.log.remove(0);
@@ -616,7 +619,9 @@ impl App {
             self.board = None;
         }
         if appeared {
-            self.push_log(tf!("Adaptador detectado: {} — driver {}", "Adapter found: {} — driver {}", p.label, p.driver), NAVY);
+            let message = tf!("Adaptador detectado: {} — driver {}", "Adapter found: {} — driver {}", p.label, p.driver);
+            crate::diagnostics::event("INFO", "adapter.detected", &message);
+            self.push_log(message, NAVY);
         }
         self.presence = p;
         self.refresh_driver_options(false);
@@ -1512,6 +1517,18 @@ impl App {
                 }
             });
             ui.menu_button(t!("Ayuda", "Help"), |ui| {
+                if let Some(path) = crate::diagnostics::path() {
+                    if ui
+                        .button(t!("Copiar ruta del registro", "Copy diagnostics log path"))
+                        .on_hover_text(path.display().to_string())
+                        .clicked()
+                    {
+                        ctx.copy_text(path.display().to_string());
+                        ui.close_menu();
+                    }
+                } else {
+                    ui.label(t!("Registro de diagnóstico no disponible", "Diagnostics log unavailable"));
+                }
                 ui.menu_button(t!("Asistentes", "Wizards"), |ui| {
                     if ui.button(t!("Configurar el K150 (primer uso)", "Set up the K150 (first use)")).clicked() {
                         ui.close_menu();

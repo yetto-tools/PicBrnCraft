@@ -27,6 +27,9 @@ pub struct SimChip {
     vars: [u8; 11],
     pub rom: Vec<u16>,
     pub eeprom: Vec<u8>,
+    /// ProgramDelay vigente en la última grabación de EEPROM (para las pruebas).
+    #[allow(dead_code)]
+    pub eeprom_delay: u8,
     pub id: [u8; 8],
     pub fuses: [u16; 7],
     pub cal: u16,
@@ -43,6 +46,7 @@ impl Default for SimChip {
             vars: [0; 11],
             rom: vec![0x3FFF; 0x2000],
             eeprom: vec![0xFF; 256],
+            eeprom_delay: 0,
             id: [0xFF; 8],
             fuses: [0x3FFF; 7],
             cal: 0x3480,
@@ -105,7 +109,10 @@ impl SimChip {
             4 | 6 => self.out.push_back(b'V'),
             5 => self.out.push_back(b'v'),
             7 => self.st = St::RomCount(vec![]),
-            8 => self.st = St::EepCount(vec![]),
+            8 => {
+                self.eeprom_delay = self.vars[6];
+                self.st = St::EepCount(vec![]);
+            }
             9 | 17 => self.st = St::Fuses(vec![]),
             10 => self.st = St::Cal(vec![]),
             11 => {
