@@ -1,5 +1,5 @@
-; Prototype INF. The serial interface and COM-port registration are not wired
-; until the serial I/O implementation is complete.
+; Initial COM-port package. COM99 is intentionally fixed during bring-up;
+; dynamic COM-number allocation will be added after hardware validation.
 
 [Version]
 Signature   = "$WINDOWS NT$"
@@ -26,6 +26,9 @@ AddReg = Pl2303Com_AddReg
 AddService = Pl2303Com,0x00000002,Pl2303Com_Service
 
 [Pl2303Com_AddReg]
+HKR,,PortName,0x00000000,"COM99"
+HKR,,FriendlyName,0x00000000,"PicBrnCraft PL2303 USB Serial Adapter (COM99)"
+HKR,,DeviceType,0x00010001,0x0000001B
 
 [Pl2303Com_Service]
 DisplayName   = %ServiceName%

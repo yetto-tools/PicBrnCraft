@@ -23,10 +23,12 @@ the adapter through the standard Win32 serial API.
 
 ## Current status
 
-This branch contains the KMDF USB-device skeleton and hardware IDs only. It is
-not yet a usable COM driver. The next implementation milestone is the serial
-I/O surface: baud/line control, DTR/RTS, bulk reads/writes, cancellation,
-surprise removal and COM-port registration.
+The first serial layer is now implemented: the driver claims the PL2303 USB
+interface, performs the known vendor initialization sequence, creates a fixed
+`COM99` symbolic link during bring-up, and handles basic baud/line control,
+DTR/RTS, bulk reads and bulk writes. It is not release-ready yet. The next
+milestone is dynamic COM-number allocation, cancellation/purge correctness,
+surprise removal and hardware validation.
 
 ## Build prerequisites
 
