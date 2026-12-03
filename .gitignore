@@ -7,6 +7,9 @@
 !/wiki/
 !/.github/
 !/app/
+!/pl2303-com-driver/
+/pl2303-com-driver/**/x64/
+/pl2303-com-driver/**/ARM64/
 
 # Dentro de app/
 /app/target/
