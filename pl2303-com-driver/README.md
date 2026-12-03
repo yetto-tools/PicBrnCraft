@@ -34,3 +34,18 @@ Install Visual Studio with Desktop development with C++ and the Windows Driver
 Kit (WDK). Build from a WDK Developer Command Prompt with the matching Windows
 SDK/WDK version. Do not install the current INF on a production machine until
 the serial I/O implementation and signing pipeline are complete.
+
+On this workstation Visual Studio 18 is installed while the WDK build tasks
+are version 17-compatible. The current compile-only check is:
+
+```powershell
+& "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe" `
+  pl2303-com-driver\driver\Pl2303Com.vcxproj `
+  /p:Configuration=Debug /p:Platform=x64 `
+  /p:WDKContentRoot="C:\Program Files (x86)\Windows Kits\10\" `
+  /p:SignMode=Off /p:SkipPackageVerification=true /p:EnableInf2cat=false
+```
+
+The compile-only check produces `Pl2303Com.sys`; package verification and
+catalog generation remain disabled until the INF points at the final packaged
+driver layout and the release signing settings are defined.
