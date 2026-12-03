@@ -50,6 +50,9 @@ fn value_of(text: &str, key: &str) -> Option<String> {
 
 /// Drivers que se pueden poner a un adaptador con este VID/PID.
 pub fn options_for(vid: u16, pid: u16) -> Vec<DriverOption> {
+    if !cfg!(windows) {
+        return vec![];
+    }
     let needle = format!("VID_{vid:04X}&PID_{pid:04X}");
     let mut out = vec![];
     if let Ok(dir) = std::fs::read_dir(system_root().join("INF")) {

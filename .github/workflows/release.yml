@@ -50,3 +50,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist).FullName --title "PicBrnCraft ${{ steps.paquete.outputs.version }}" --generate-notes
+
+  release-linux:
+    needs: release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dependencias Linux
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libx11-dev libxkbcommon-dev libwayland-dev
+      - name: Rust estable
+        run: rustup update stable && rustup default stable
+      - name: Pruebas
+        run: cargo test --locked
+      - name: Compilar y empaquetar
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          cargo build --release --locked
+          mkdir -p ../dist/PicBrnCraft
+          cp target/release/PicBrnCraft ../dist/PicBrnCraft/
+          cp packaging/linux/99-picbrncraft.rules ../dist/PicBrnCraft/
+          tar -czf "../dist/PicBrnCraft-${version}-linux-x86_64.tar.gz" -C ../dist/PicBrnCraft PicBrnCraft 99-picbrncraft.rules
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PicBrnCraft-linux-release
+          path: dist/PicBrnCraft-*-linux-x86_64.tar.gz
+          if-no-files-found: error
+      - name: Adjuntar a Release
+        if: github.ref_type == 'tag'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/PicBrnCraft-*-linux-x86_64.tar.gz --clobber

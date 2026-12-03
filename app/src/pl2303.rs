@@ -285,14 +285,48 @@ impl Link for Pl2303Link {
     }
 }
 
-/// Pasos para que Windows use WinUSB en el PL2303, y para volver atrás.
+/// Pasos para abrir el PL2303 directamente y configurar sus permisos.
 /// La guía del driver propio en el idioma actual.
 pub fn guide() -> &'static str {
+    if !cfg!(windows) {
+        return match crate::i18n::lang() {
+            crate::i18n::Lang::Es => GUIDE_LINUX,
+            crate::i18n::Lang::En => GUIDE_LINUX_EN,
+        };
+    }
     match crate::i18n::lang() {
         crate::i18n::Lang::Es => GUIDE,
         crate::i18n::Lang::En => GUIDE_EN,
     }
 }
+
+const GUIDE_LINUX: &str = r#"PL2303 directo por USB en Linux
+
+La app usa nusb y el driver USB del sistema; no hay que instalar WinUSB ni un
+driver de kernel propio. Para permitir el acceso al usuario de escritorio:
+
+ 1. Copie 99-picbrncraft.rules a /etc/udev/rules.d/.
+ 2. Ejecute: sudo udevadm control --reload-rules && sudo udevadm trigger
+ 3. Desconecte y vuelva a conectar la placa.
+
+En la app, abra Puerto serie, marque «PL2303 directo por USB» y pulse «Probar
+conexión». Para usar el puerto serie normal, desmarque esa opción y seleccione
+/dev/ttyUSB0 (o el puerto que muestre «Buscar»).
+"#;
+
+const GUIDE_LINUX_EN: &str = r#"Direct PL2303 USB on Linux
+
+The app uses nusb and the system USB driver; WinUSB and a custom kernel driver
+are not needed. To allow the desktop user to access the device:
+
+ 1. Copy 99-picbrncraft.rules to /etc/udev/rules.d/.
+ 2. Run: sudo udevadm control --reload-rules && sudo udevadm trigger
+ 3. Unplug and reconnect the board.
+
+In the app, open Serial port, tick “PL2303 over direct USB” and press “Test
+connection”. For the normal serial port, clear that option and select
+/dev/ttyUSB0 (or the port shown by “Scan”).
+"#;
 
 const GUIDE: &str = r#"Driver propio para el PL2303 (modo usuario, sin el driver de Prolific)
 
