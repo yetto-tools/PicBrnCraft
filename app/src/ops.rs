@@ -155,6 +155,16 @@ fn run_with_connection(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip
     }
 }
 
+/// ProgramDelay mínimo al grabar la EEPROM (unidad ≈ 98,7 µs: 100 ≈ 9,9 ms).
+const EEPROM_MIN_DELAY: u8 = 100;
+
+/// Vuelve a enviar los datos del chip (comando 3) con los voltajes apagados.
+fn reconfigure<L: Link>(k: &mut K150<L>, chip: &Chip) -> Res<()> {
+    k.vpp_off()?;
+    k.init_vars(chip)?;
+    k.vpp_on()
+}
+
 fn pad16(words: &mut Vec<u16>, blank: u16) {
     while !words.len().is_multiple_of(16) {
         words.push(blank);
@@ -448,10 +458,22 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 let used = img.used_eeprom_bytes();
                 if used > 0 {
                     rep.log(&tf!("Programando {used} bytes de EEPROM", "Writing {used} EEPROM bytes", used = used));
+                    // El firmware usa ProgramDelay también para la EEPROM, que tarda más que la Flash:
+                    // con 4,9 ms en un 16F628A sus datos acababan en la memoria de programa.
+                    let slow = fam != CoreFamily::Bit16 && chip.program_delay < EEPROM_MIN_DELAY;
+                    if slow {
+                        let mut c = chip.clone();
+                        c.program_delay = EEPROM_MIN_DELAY;
+                        reconfigure(k, &c)?;
+                    }
                     k.program_eeprom(&img.eeprom[..used], &mut |d, t| {
                         rep.progress(0.65 + 0.15 * d as f32 / t.max(1) as f32, t!("Programando EEPROM", "Writing EEPROM"))
                     })?;
-                    k.vpp_cycle()?;
+                    if slow {
+                        reconfigure(k, chip)?;
+                    } else {
+                        k.vpp_cycle()?;
+                    }
                 }
             }
             if opts.fuses && chip.is_16f88x() {
@@ -516,6 +538,8 @@ mod tests {
         assert_eq!(got.eeprom[0], 0xAB);
         assert_eq!(got.eeprom[3], 0x01);
         assert_eq!(got.fuses[0], 0x20F4);
+        assert!(chip.program_delay < EEPROM_MIN_DELAY);
+        assert_eq!(sim.lock().unwrap().eeprom_delay, EEPROM_MIN_DELAY, "la EEPROM se graba con la espera larga");
         let r = run(&conn, Some(sim.clone()), chip, &Op::Blank, &mut Quiet).unwrap();
         assert!(r.message.contains("NO"));
         run(&conn, Some(sim.clone()), chip, &Op::Erase, &mut Quiet).unwrap();

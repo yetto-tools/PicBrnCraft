@@ -164,7 +164,9 @@ Reinicio (DTR) → `'B'`+firmware → `'P'` → 3 (configurar) → 4 (Vpp) → o
 
 * Programar: [conservar OSCCAL leyendo la configuración] → borrar (14) + ciclo (6) si es
   Flash; si no, blank check (15) salvo "Ignorar blank check" → ROM (7, rellenada a
-  múltiplos de 16 palabras) → 6 → EEPROM (8) → 6 → ID/fusibles (9 o 17) → 6 → verificar
+  múltiplos de 16 palabras) → 6 → EEPROM (8; en 12/14 bits con ProgramDelay mínimo 100: 5 → 3 → 4
+  antes y después, porque con 50 un 16F628A real escribía datos de EEPROM en la memoria de programa
+  y con 100 verificó, diciembre de 2026) → 6 si no se reconfiguró → ID/fusibles (9 o 17) → 6 → verificar
   (leer y comparar, ignorando la palabra de calibración y los bits de fusibles sin opción).
 * Leer: 11, 12, 13. Verificar: leer y comparar. Borrar: 14. Blank: 15 y 16.
 * Info del chip: 13, 20, 21.
