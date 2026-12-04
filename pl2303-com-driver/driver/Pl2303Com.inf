@@ -51,3 +51,4 @@ ProviderName = "PicBrnCraft"
 DeviceName   = "PicBrnCraft PL2303 USB Serial Adapter"
 ServiceName  = "PicBrnCraft PL2303 COM Driver"
 DiskName     = "PicBrnCraft PL2303 Driver"
+
