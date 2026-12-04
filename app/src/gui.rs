@@ -703,15 +703,7 @@ impl App {
     fn use_com_port(&mut self) -> bool {
         self.s.simulate = false;
         self.s.usb_direct = false;
-        let adapter = self.presence.adapter.as_ref().map(|(v, p, _)| (*v, *p));
-        let port = serialport::available_ports().ok().and_then(|ports| {
-            ports.into_iter().find_map(|p| match p.port_type {
-                serialport::SerialPortType::UsbPort(u) if Some((u.vid, u.pid)) == adapter || adapter.is_none() && u.vid == 0x067B => {
-                    Some(p.port_name)
-                }
-                _ => None,
-            })
-        });
+        let port = self.adapter_com_port();
         let found = port.is_some();
         match port {
             Some(name) => {
@@ -733,6 +725,18 @@ impl App {
         self.s.save();
         self.ports = protocol::list_ports_detailed();
         found
+    }
+
+    fn adapter_com_port(&self) -> Option<String> {
+        let adapter = self.presence.adapter.as_ref().map(|(v, p, _)| (*v, *p));
+        serialport::available_ports().ok().and_then(|ports| {
+            ports.into_iter().find_map(|p| match p.port_type {
+                serialport::SerialPortType::UsbPort(u) if Some((u.vid, u.pid)) == adapter || adapter.is_none() && u.vid == 0x067B => {
+                    Some(p.port_name)
+                }
+                _ => None,
+            })
+        })
     }
 
     /// Lista de drivers de Windows para el adaptador detectado; elige el que está en uso.
@@ -770,8 +774,8 @@ impl App {
                     )
                 } else {
                     t!(
-                        "No hay un driver serie del fabricante instalado para este adaptador; abra el asistente para ver las opciones.",
-                        "No vendor serial driver is installed for this adapter; open the wizard to see the options."
+                        "No hay un driver COM del fabricante instalado para este adaptador. Reinstale el driver Prolific o use USB directo.",
+                        "No vendor COM driver is installed for this adapter. Reinstall the Prolific driver or use direct USB."
                     )
                 }
                 .into(),
@@ -976,8 +980,21 @@ impl App {
             return (true, t!("Simulador: no usa la placa", "Simulator: the board is not used").into());
         }
         let Some((_, _, svc)) = &self.presence.adapter else {
+            if !self.s.usb_direct && self.presence.present {
+                return (true, tf!("Puerto {} disponible", "Port {} is available", self.s.port));
+            }
             return (false, t!("No se detecta el adaptador USB del K150", "The K150 USB adapter was not found").into());
         };
+        if cfg!(windows) && svc.is_empty() {
+            return (
+                false,
+                t!(
+                    "Windows detecta el adaptador, pero no tiene un controlador asignado.",
+                    "Windows detects the adapter, but no driver is assigned."
+                )
+                .into(),
+            );
+        }
         let winusb = svc.eq_ignore_ascii_case("winusb") || !cfg!(windows);
         match (self.s.usb_direct, winusb) {
             (true, true) => (true, t!("USB directo con WinUSB: correcto", "Direct USB with WinUSB: OK").into()),
@@ -1112,12 +1129,15 @@ impl App {
                         ui.label(RichText::new(mark).color(color)).on_hover_text(&text);
                         let installing = self.driver_rx.is_some();
                         let want_winusb = self.s.usb_direct;
+                        let has_com_driver = self.driver_options.iter().any(|o| !o.winusb);
                         let label = if installing {
                             t!("Instalando...", "Installing...")
                         } else if direct_change_available && want_winusb {
                             t!("Preparar USB directo", "Set up direct USB")
-                        } else if direct_change_available {
+                        } else if direct_change_available && has_com_driver {
                             t!("Restaurar puerto COM", "Restore COM port")
+                        } else if direct_change_available {
+                            t!("Usar USB directo", "Use direct USB")
                         } else if ok {
                             t!("Cambiar...", "Change...")
                         } else {
@@ -1132,8 +1152,22 @@ impl App {
                             ))
                             .clicked()
                         {
-                            if direct_change_available {
+                            if direct_change_available && want_winusb {
                                 self.prepare_driver_action(want_winusb);
+                            } else if direct_change_available && has_com_driver {
+                                self.prepare_driver_action(want_winusb);
+                            } else if direct_change_available && !want_winusb && !has_com_driver {
+                                self.s.usb_direct = true;
+                                self.s.simulate = false;
+                                self.s.save();
+                                self.push_log(
+                                    t!(
+                                        "WinUSB ya está instalado. PicBrnCraft usará USB directo; para volver a COM hay que reinstalar el driver Prolific.",
+                                        "WinUSB is already installed. PicBrnCraft will use direct USB; reinstall the Prolific driver to return to COM."
+                                    )
+                                    .into(),
+                                    OKGREEN,
+                                );
                             } else {
                                 self.open_wizard(wizard::Kind::Driver);
                             }
@@ -1452,6 +1486,17 @@ impl App {
                 }
             });
             ui.menu_button(t!("Opciones", "Options"), |ui| {
+                ui.menu_button("Driver", |ui| {
+                    if ui.button(t!("Configurar conexión…", "Set up connection…")).clicked() {
+                        ui.close_menu();
+                        self.open_wizard(wizard::Kind::Driver);
+                    }
+                    if ui.button(t!("Ajustes avanzados…", "Advanced settings…")).clicked() {
+                        ui.close_menu();
+                        self.ports = protocol::list_ports_detailed();
+                        self.show_port = true;
+                    }
+                });
                 ui.checkbox(&mut self.edit_hex, t!("Edición del visor (RW)", "Viewer editing (RW)"));
                 if ui.button(t!("Editar fusibles...", "Edit fuses...")).clicked() {
                     ui.close_menu();
@@ -2310,7 +2355,7 @@ impl App {
         if self.show_port {
             let mut open = true;
             let mut ping = false;
-            egui::Window::new(t!("Puerto serie", "Serial port")).open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
+            egui::Window::new(t!("Ajustes avanzados de conexión", "Advanced connection settings")).open(&mut open).collapsible(false).vscroll(true).default_width(520.0).show(ctx, |ui| {
                 ui.label(t!("Puerto del programador", "Programmer port"));
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_id_salt("ports").width(260.0).selected_text(&self.s.port).show_ui(ui, |ui| {
@@ -2346,6 +2391,11 @@ impl App {
                         .color(Color32::from_rgb(0xA0, 0x50, 0x00)),
                     );
                 }
+                ui.horizontal(|ui| {
+                    ui.label(t!("Polaridad de reinicio (DTR)", "Reset polarity (DTR)"));
+                    ui.radio_value(&mut self.s.dtr_positive, true, t!("Positiva", "Positive"));
+                    ui.radio_value(&mut self.s.dtr_positive, false, t!("Negativa", "Negative"));
+                });
                 ui.checkbox(&mut self.s.simulate, t!("Usar programador simulado (sin placa)", "Use simulated programmer (no board)"));
                 ui.horizontal(|ui| {
                     ui.checkbox(
@@ -2392,7 +2442,7 @@ impl App {
                         );
                     }
                 }
-                if self.ports.is_empty() {
+                if self.ports.is_empty() && !self.s.usb_direct && !self.s.simulate {
                     ui.label(
                         RichText::new(t!(
                             "No se encontraron puertos serie: revise el cable y que el driver del chip USB-serie esté instalado",
@@ -3136,4 +3186,3 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
         yellow,
     );
 }
-
