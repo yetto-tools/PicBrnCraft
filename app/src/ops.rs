@@ -61,9 +61,9 @@ impl Op {
         match self {
             Op::Program(..) => t!("Programar", "Program"),
             Op::Read => t!("Leer", "Read"),
-            Op::Verify(_) => t!("Verificar", "Verify"),
+            Op::Verify(_) => t!("Verificar HEX", "Verify HEX"),
             Op::Erase => t!("Borrar", "Erase"),
-            Op::Blank => "Blank",
+            Op::Blank => t!("Verificar PIC", "Verify PIC"),
             Op::Info => t!("Info del chip", "Chip info"),
             Op::WriteCal(_) => t!("Calibración", "Calibration"),
             Op::VoltageTest(_) => t!("Prueba de voltajes", "Voltage test"),
@@ -113,6 +113,26 @@ pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op:
         Err(error) => event("ERROR", "operation.fail", &format!("elapsed_ms={elapsed_ms} stage={} {error}", reporter.stage)),
     }
     result
+}
+
+/// Reparte la barra de avance entre fases: lo que la fase informa de 0 a 1 cae entre `base` y `base + span`.
+/// Así grabar y verificar no hacen retroceder ni se estancan la barra (la verificación vuelve a leer de 0 a 1).
+struct Scaled<'a> {
+    inner: &'a mut dyn Reporter,
+    base: f32,
+    span: f32,
+    prefix: &'static str,
+}
+
+impl Reporter for Scaled<'_> {
+    fn progress(&mut self, fraction: f32, text: &str) {
+        let text = if self.prefix.is_empty() { text.to_owned() } else { format!("{}{text}", self.prefix) };
+        self.inner.progress(self.base + self.span * fraction.clamp(0.0, 1.0), &text);
+    }
+
+    fn log(&mut self, text: &str) {
+        self.inner.log(text);
+    }
 }
 
 struct DiagnosticReporter<'a> {
@@ -412,6 +432,10 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             out.message = tf!("Calibración {cal:04X} programada", "Calibration {cal:04X} written", cal = cal);
         }
         Op::Program(img, opts) => {
+            // La grabación ocupa la primera parte de la barra y la verificación (que relee todo) el resto.
+            let write_span = if opts.verify_after { 0.55 } else { 1.0 };
+            let mut scaled = Scaled { inner: &mut *rep, base: 0.0, span: write_span, prefix: "" };
+            let rep: &mut dyn Reporter = &mut scaled;
             let mut img = img.clone();
             // Calibración original (OSCCAL) antes de borrar.
             if chip.cal_word && opts.keep_cal {
@@ -489,6 +513,10 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 k.vpp_cycle()?;
             }
             if opts.verify_after {
+                scaled.base = write_span;
+                scaled.span = 0.98 - write_span;
+                scaled.prefix = t!("Verificando: ", "Verifying: ");
+                let rep: &mut dyn Reporter = &mut scaled;
                 rep.log(t!("Verificando", "Verifying"));
                 let (got, _) = read_all(k, chip, rep)?;
                 let errs = compare(chip, &img, &got, opts.rom, opts.eeprom && chip.eeprom_size > 0, opts.fuses);
@@ -515,6 +543,33 @@ mod tests {
     impl Reporter for Quiet {
         fn progress(&mut self, _: f32, _: &str) {}
         fn log(&mut self, _: &str) {}
+    }
+
+    /// Guarda lo que la barra de avance recibiría.
+    #[derive(Default)]
+    struct Recorder(Vec<(f32, String)>);
+    impl Reporter for Recorder {
+        fn progress(&mut self, f: f32, text: &str) {
+            self.0.push((f, text.to_owned()));
+        }
+        fn log(&mut self, _: &str) {}
+    }
+
+    #[test]
+    fn progress_never_goes_back_and_verification_has_its_own_share() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let conn = Connection { simulate: true, ..Default::default() };
+        let mut img = Image::blank(chip);
+        img.rom[0] = 0x1234;
+        let mut rec = Recorder::default();
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        run(&conn, Some(sim), chip, &Op::Program(img, ProgramOptions::default()), &mut rec).unwrap();
+        let fractions: Vec<f32> = rec.0.iter().map(|(f, _)| *f).collect();
+        assert!(fractions.windows(2).all(|w| w[1] >= w[0]), "la barra retrocedió: {fractions:?}");
+        let (first_verify, _) = rec.0.iter().find(|(_, t)| t.starts_with("Verificando")).expect("la verificación informa su avance");
+        assert!(*first_verify >= 0.55, "la verificación debe ocupar el tramo final: {first_verify}");
+        assert_eq!(rec.0.last().unwrap().0, 1.0);
     }
 
     #[test]

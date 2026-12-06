@@ -28,9 +28,9 @@ Elija el chip, **Cargar** el `.hex`, revise **Fusibles** y pulse **Programar**. 
 
 ## Verificar, borrar y blanco
 
-- **Verificar** compara con el archivo cargado. Sin archivo, avisa.
+- **Verificar HEX** compara con el archivo cargado. Sin archivo, avisa.
 - **Borrar** permite borrar (solo chips Flash) o comprobar.
-- **Blank** comprueba si está en blanco.
+- **Verificar PIC** (antes Blank) comprueba si está en blanco.
 
 ## Fusibles y calibración
 
