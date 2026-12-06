@@ -1,5 +1,5 @@
 //! Ventana principal: botones a la izquierda como el original (Programar, Leer,
-//! Verificar, Blank, Cargar, Guardar, CALIB, Fusibles, Recargar, Fusionar),
+//! Verificar HEX, Verificar PIC, Cargar, Guardar, CALIB, Fusibles, Recargar, Fusionar),
 //! vista de memoria al centro, selector de chip y zócalo a la derecha.
 
 use crate::chipdb::{self, Chip};
@@ -1359,8 +1359,8 @@ impl App {
                 let items: [(&str, Op); 5] = [
                     (t!("Programar", "Program"), Op::Program(self.image.clone(), self.program_options())),
                     (t!("Leer", "Read"), Op::Read),
-                    (t!("Verificar", "Verify"), Op::Verify(self.image.clone())),
-                    (t!("¿En blanco?", "Blank check"), Op::Blank),
+                    (t!("Verificar HEX", "Verify HEX"), Op::Verify(self.image.clone())),
+                    (t!("Verificar PIC", "Verify PIC"), Op::Blank),
                     (t!("Leer info del chip", "Read chip info"), Op::Info),
                 ];
                 for (label, op) in items {
@@ -1589,7 +1589,14 @@ impl App {
         if big(ui, "⬇", t!("Leer", "Read"), NAVY, idle, t!("Leer el chip", "Read the chip")) {
             self.start(ctx, Op::Read);
         }
-        if big(ui, "✔", t!("Verificar", "Verify"), OKGREEN, idle, t!("Comparar el chip con la memoria", "Compare the chip with memory")) {
+        if big(
+            ui,
+            "✔",
+            t!("Verificar HEX", "Verify HEX"),
+            OKGREEN,
+            idle,
+            t!("Comparar el chip con la memoria", "Compare the chip with memory"),
+        ) {
             self.start(ctx, Op::Verify(self.image.clone()));
         }
         if big(
@@ -1605,7 +1612,7 @@ impl App {
         if big(
             ui,
             "□",
-            t!("¿En blanco?", "Blank check"),
+            t!("Verificar PIC", "Verify PIC"),
             DARK,
             idle,
             t!("Comprobar si el chip está en blanco", "Check whether the chip is blank"),

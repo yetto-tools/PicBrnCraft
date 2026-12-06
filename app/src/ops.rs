@@ -61,9 +61,9 @@ impl Op {
         match self {
             Op::Program(..) => t!("Programar", "Program"),
             Op::Read => t!("Leer", "Read"),
-            Op::Verify(_) => t!("Verificar", "Verify"),
+            Op::Verify(_) => t!("Verificar HEX", "Verify HEX"),
             Op::Erase => t!("Borrar", "Erase"),
-            Op::Blank => "Blank",
+            Op::Blank => t!("Verificar PIC", "Verify PIC"),
             Op::Info => t!("Info del chip", "Chip info"),
             Op::WriteCal(_) => t!("Calibración", "Calibration"),
             Op::VoltageTest(_) => t!("Prueba de voltajes", "Voltage test"),
