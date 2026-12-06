@@ -35,7 +35,7 @@ actual = la que coincide con la palabra bajo esa máscara.
 | Arranque | envía `'B'` y luego `0x03` (K150) | 0x0D5–0x0E4 |
 | UART | 8N1, SPBRG=0x12, TXSTA=0x24 (BRGH) | 0x0D8–0x0DF |
 | Velocidad | 19200 baudios, cristal de 6 MHz | ayuda microbrn.hlp (offsets 0x825C y 0x7711); 6 MHz/(16·19) ≈ 19737 |
-| Reinicio | pulso en DTR, polaridad elegible (menú "Reset Polarity") | menú del original; línea DTR **estimada** |
+| Reinicio | pulso en DTR, polaridad elegible (menú "Reset Polarity") | menú del original; línea DTR **confirmada en hardware** con polaridad positiva (`dtr_positive=true`): K150 tipo 3 y Prolific PL2303 en COM8, 39 operaciones correctas en 12F675, 16F887 y 16F628A según los logs de diagnóstico (2026-12-06); la polaridad negativa **no se ha probado** |
 | `'P'` | responde `'P'` y apaga salidas | 0x024 |
 | Tabla de comandos | `addwf PCL` en 0x034, comando > 25 → `'Q'` | 0x02F–0x04D |
 
