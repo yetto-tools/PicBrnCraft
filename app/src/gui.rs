@@ -69,8 +69,16 @@ struct Shot {
 }
 
 /// El título de la ventana en el idioma actual.
-pub fn window_title() -> &'static str {
-    t!("PicBrnCraft — programador PIC para K150", "PicBrnCraft — PIC programmer for K150")
+/// Versión visible: `0.4.1` o `0.4.1 (a1b2c3d)`; el commit distingue los builds de prueba de la misma versión (`+` = con cambios sin commitear).
+pub fn version_label() -> String {
+    match option_env!("PICBRNCRAFT_BUILD") {
+        Some(b) if !b.is_empty() => format!("{} ({b})", env!("CARGO_PKG_VERSION")),
+        _ => env!("CARGO_PKG_VERSION").to_string(),
+    }
+}
+
+pub fn window_title() -> String {
+    format!("PicBrnCraft {} — {}", version_label(), t!("programador PIC para K150", "PIC programmer for K150"))
 }
 
 pub struct App {
@@ -2597,7 +2605,7 @@ impl App {
         if self.show_about {
             let mut open = true;
             egui::Window::new(t!("Acerca de", "About")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-                ui.label(RichText::new(format!("PicBrnCraft {}", env!("CARGO_PKG_VERSION"))).size(20.0).strong());
+                ui.label(RichText::new(format!("PicBrnCraft {}", version_label())).size(20.0).strong());
                 ui.label(t!(
                     "Programador de microcontroladores PIC para placas K150 y compatibles.",
                     "PIC microcontroller programmer for K150 and compatible boards."
@@ -2839,6 +2847,7 @@ impl eframe::App for App {
                     let bar = (ui.available_width() * 0.25).clamp(100.0, 220.0);
                     progress_bar(ui, self.progress, bar);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(format!("v{}", version_label())).monospace().color(DARK));
                         ui.label(RichText::new(&self.last_time).monospace().color(GRAY));
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.add(egui::Label::new(RichText::new(&self.status).monospace().color(DARK)).truncate());
