@@ -138,7 +138,19 @@ async function programHex(hex, chip) {
   const args = commonArgs(chip);
   if (!cfg().get('verifyAfterProgram')) args.push('--no-verify');
   if (!cfg().get('eraseBeforeProgram')) args.push('--no-erase');
-  report(await runCli(['program', ...args, hex], t(`PicBrnCraft: programando ${path.basename(hex)}`, `PicBrnCraft: programming ${path.basename(hex)}`)));
+  const title = t(`PicBrnCraft: programando ${path.basename(hex)}`, `PicBrnCraft: programming ${path.basename(hex)}`);
+  let res = await runCli(['program', ...args, hex], title);
+  // 16F88x: la placa no graba CONFIG2; la CLI se niega hasta que se acepte expresamente.
+  if (!res.ok && res.needs_config2) {
+    const go = t('Programar de todos modos', 'Program anyway');
+    const pick = await vscode.window.showWarningMessage(`PicBrnCraft: ${res.message}`, { modal: true }, go);
+    if (pick !== go) {
+      output.appendLine(t('Programación cancelada: CONFIG2 no se puede grabar', 'Programming cancelled: CONFIG2 cannot be written'));
+      return;
+    }
+    res = await runCli(['program', ...args, '--accept-config2', hex], title);
+  }
+  report(res);
 }
 
 /** Lo llama PyxPic: graba el .hex compilado del programa (`options.hex` o el que se encuentre) en su PIC, con confirmación. */

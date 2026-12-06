@@ -58,3 +58,38 @@ fn cli_keeps_separate_logs_for_success_and_a_reproducible_verification_failure()
 
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn cli_refuses_a_config2_the_board_cannot_write_until_it_is_accepted() {
+    let root = std::env::temp_dir().join(format!("picbrncraft-config2-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let hex = root.join("config2.hex");
+    // 16F887: CONFIG1 = 3FFF en 0x2007 y CONFIG2 = 3EFF (BOR4V = 0) en 0x2008.
+    fs::write(&hex, ":04400E00FF3FFF3E33\n:00000001FF\n").unwrap();
+    let run = |extra: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_PicBrnCraft"))
+            .env("APPDATA", &root)
+            .env("PICBRNCRAFT_LANG", "en")
+            .current_dir(&root)
+            .args(["cli", "program", "--sim", "--chip", "16F887", "--json"])
+            .args(extra)
+            .arg(&hex)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let result: Value = stdout.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).last().unwrap();
+        (output.status.code(), result)
+    };
+
+    let (code, result) = run(&[]);
+    assert_eq!(code, Some(1));
+    assert_eq!(result["ok"], false);
+    assert_eq!(result["needs_config2"], true);
+    assert_eq!(result["config2"], "3EFF");
+
+    let (code, result) = run(&["--accept-config2"]);
+    assert_eq!(code, Some(0), "{result}");
+    assert_eq!(result["ok"], true);
+
+    fs::remove_dir_all(root).unwrap();
+}
