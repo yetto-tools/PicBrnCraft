@@ -3045,7 +3045,19 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
     p.rect_filled(chip_rect, 3.0, Color32::from_rgb(0x16, 0x16, 0x18));
     p.rect_stroke(chip_rect, 3.0, Stroke::new(1.0_f32, Color32::from_gray(120)), egui::StrokeKind::Outside);
     // Muesca (indica la cabecera del chip) y punto del pin 1.
-    p.circle_filled(chip_rect.center_top() + Vec2::new(0.0, 1.0), 6.0, Color32::from_gray(95));
+    // La muesca es una media luna hundida en el borde superior (como en el chip real), no una bolita que sobresale.
+    {
+        let c = chip_rect.center_top();
+        let r = 5.0_f32;
+        let arc: Vec<egui::Pos2> = (0..=16)
+            .map(|k| {
+                let a = std::f32::consts::PI * k as f32 / 16.0;
+                egui::pos2(c.x + r * a.cos(), c.y + r * a.sin())
+            })
+            .collect();
+        p.add(egui::Shape::convex_polygon(arc.clone(), Color32::from_rgb(0x00, 0x5C, 0x5C), Stroke::NONE));
+        p.add(egui::Shape::line(arc, Stroke::new(1.0_f32, Color32::from_gray(120))));
+    }
     p.circle_filled(egui::pos2(chip_rect.left() + 8.0, row_y(first)), 4.0, yellow);
 
     // Nombre del chip.
