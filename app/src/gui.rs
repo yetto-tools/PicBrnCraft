@@ -3015,8 +3015,8 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
         2.0,
         Color32::from_rgb(0x00, 0x5C, 0x5C),
     );
-    // Divisiones horizontales del zócalo ZIF: una cada 5 ranuras, entre una ranura y la siguiente.
-    for k in [5u32, 10, 15] {
+    // Divisiones horizontales del zócalo ZIF: tres bloques (ranuras 1-4, 5-16 y 17-20), con la línea entre una ranura y la siguiente.
+    for k in [4u32, 16] {
         let y = top + pitch * k as f32;
         p.line_segment(
             [egui::pos2(body.left() + 3.0, y), egui::pos2(body.right() - 3.0, y)],
