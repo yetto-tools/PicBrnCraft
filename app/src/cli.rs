@@ -505,10 +505,15 @@ pub fn main(args: &[String]) -> i32 {
                         );
                         crate::diagnostics::event("ERROR", "cli.error", &msg);
                         if json {
-                            println!("{}", json!({"type":"result","ok":false,"message":msg,"needs_config2":true,"config2":format!("{c2:04X}")}));
+                            println!(
+                                "{}",
+                                json!({"type":"result","ok":false,"message":msg,"needs_config2":true,"config2":format!("{c2:04X}")})
+                            );
                         } else {
-                            eprintln!("
-Error: {msg}");
+                            eprintln!(
+                                "
+Error: {msg}"
+                            );
                         }
                         return 1;
                     }
