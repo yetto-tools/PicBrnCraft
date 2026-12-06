@@ -310,27 +310,43 @@ impl<L: Link> K150<L> {
         for chunk in data.chunks(32) {
             self.link.write_all(chunk)?;
             sent += chunk.len() / 2;
-            self.expect(b'Y', t!("Programar ROM (bloque)", "Write ROM (block)"))?;
+            // El firmware contesta 'Y' a cada bloque; si una palabra no se grabó, contesta 'N' + dirección + valor leído
+            // en lugar de la 'Y'. Hay que leer esos 4 bytes: si no, quedan en la línea y desordenan lo que sigue.
+            match self.rd().map_err(|e| format!("{}: {e}", t!("Programar ROM (bloque)", "Write ROM (block)")))? {
+                b'Y' => {}
+                b'N' => return Err(self.rom_failure()),
+                other => {
+                    return Err(tf!(
+                        "{what}: se esperaba 'Y' y llegó {}",
+                        "{what}: expected 'Y' and got {}",
+                        show_byte(other),
+                        what = t!("Programar ROM (bloque)", "Write ROM (block)")
+                    ))
+                }
+            }
             progress(sent, count);
         }
         match self.rd()? {
             b'P' => Ok(()),
-            b'N' => {
-                let r = self.rd_n(4).unwrap_or_default();
-                if r.len() == 4 {
-                    let addr = ((r[0] as u16) << 8) | r[1] as u16;
-                    let got = ((r[2] as u16) << 8) | r[3] as u16;
-                    Err(tf!(
-                        "Programar ROM falló en la dirección {addr:04X} (se leyó {got:04X})",
-                        "Writing ROM failed at address {addr:04X} (read {got:04X})",
-                        addr = addr,
-                        got = got
-                    ))
-                } else {
-                    Err(t!("Programar ROM falló", "Writing ROM failed").into())
-                }
-            }
+            b'N' => Err(self.rom_failure()),
             other => Err(tf!("Programar ROM: respuesta inesperada {}", "Write ROM: unexpected reply {}", show_byte(other))),
+        }
+    }
+
+    /// Tras una 'N' de la grabación de ROM: dirección de la palabra que falló y lo que se leyó del chip.
+    fn rom_failure(&mut self) -> String {
+        let r = self.rd_n(4).unwrap_or_default();
+        if r.len() == 4 {
+            let addr = ((r[0] as u16) << 8) | r[1] as u16;
+            let got = ((r[2] as u16) << 8) | r[3] as u16;
+            tf!(
+                "Programar ROM falló en la dirección {addr:04X} (se leyó {got:04X}); el chip queda borrado",
+                "Writing ROM failed at address {addr:04X} (read {got:04X}); the chip is left erased",
+                addr = addr,
+                got = got
+            )
+        } else {
+            t!("Programar ROM falló; el chip queda borrado", "Writing ROM failed; the chip is left erased").into()
         }
     }
 

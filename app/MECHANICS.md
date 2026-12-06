@@ -48,7 +48,7 @@ actual = la que coincide con la palabra bajo esa máscara.
 | 4 | encender Vcc/Vpp | — | `'V'` | 0x0B4 |
 | 5 | apagar | — | `'v'` | 0x62A |
 | 6 | reiniciar voltajes | — | `'V'` | 0x605 |
-| 7 | programar ROM | cuenta (2 B, alto primero) | `'Y'`, luego `'Y'` por cada bloque de 32 bytes, final `'P'` o `'N'`+dirección(2)+dato(2) | 0x121 |
+| 7 | programar ROM | cuenta (2 B, alto primero) | `'Y'`, luego `'Y'` por cada bloque de 32 bytes, final `'P'` o `'N'`+dirección(2)+dato(2); **la `N`+dirección+dato también llega en lugar de la `Y` de un bloque** (observado en hardware, 12F675, 16F628A y 16F887, 2026-12-06; la dirección se infiere de los bytes `00 01` que quedaban en la línea, es decir 0001, en el primer bloque; la versión 0.4.2 ya lee y muestra esos 4 bytes) | 0x121 |
 | 8 | programar EEPROM | cuenta en bytes (2 B) | `'Y'`, pares de bytes con `'Y'`, **un par extra** al final → `'P'` | 0x188 |
 | 9 | ID y fusibles (12/14 bits) | 24 bytes | `'Y'` | 0x1A5 / 0x7A8 |
 | 10 | calibración | cal (2) + fusible (2) | `'Y'`, `'C'` falla cal, `'F'` falla fusible | 0x4F4 |

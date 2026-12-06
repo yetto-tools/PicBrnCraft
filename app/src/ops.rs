@@ -101,7 +101,14 @@ pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op:
         &format!("operation={} chip={} transport={transport} baud={} dtr_positive={}", op.name(), chip.name, conn.baud, conn.dtr_positive),
     );
     if let Op::Program(_, options) = op {
-        event("INFO", "operation.options", &format!("{options:?}"));
+        event(
+            "INFO",
+            "operation.options",
+            &format!(
+                "{options:?} program_delay={} power_sequence={} erase_mode={}",
+                chip.program_delay, chip.power_sequence, chip.erase_mode
+            ),
+        );
     }
 
     let start = std::time::Instant::now();
@@ -438,12 +445,20 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             let rep: &mut dyn Reporter = &mut scaled;
             let mut img = img.clone();
             // Calibración original (OSCCAL) antes de borrar.
+            let mut saved_cal = None;
             if chip.cal_word && opts.keep_cal {
                 let cfg = k.read_config()?;
                 if fam != CoreFamily::Bit16 && chip.rom_size > 0 && cfg.cal != blank && cfg.cal != 0 {
                     let last = chip.rom_size as usize - 1;
                     img.rom[last] = cfg.cal & blank;
+                    saved_cal = Some(cfg.cal);
                     rep.log(&tf!("Se conserva la calibración original {:04X}", "Keeping the original calibration {:04X}", cfg.cal));
+                } else if fam != CoreFamily::Bit16 && chip.rom_size > 0 {
+                    rep.log(&tf!(
+                        "Aviso: el chip no trae calibración original (se leyó {:04X}); una grabación fallida anterior pudo borrarla. CALIB escribe una",
+                        "Warning: the chip has no original calibration (read {:04X}); an earlier failed write may have erased it. CALIB writes one",
+                        cfg.cal
+                    ));
                 }
             }
             if chip.flash && opts.erase_first {
@@ -451,6 +466,13 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 k.erase()?;
                 k.vpp_cycle()?;
                 rep.log(t!("Chip borrado", "Chip erased"));
+                if let Some(cal) = saved_cal {
+                    rep.log(&tf!(
+                        "Anote la calibración {cal:04X}: si la grabación falla ahora, el chip queda borrado sin ella (CALIB la restaura)",
+                        "Write down calibration {cal:04X}: if programming fails now the chip is left erased without it (CALIB restores it)",
+                        cal = cal
+                    ));
+                }
             } else if !opts.ignore_blank {
                 rep.progress(0.03, t!("Comprobando que esté en blanco", "Checking that it is blank"));
                 if let Err(c) = k.rom_blank(chip)? {
@@ -600,5 +622,54 @@ mod tests {
         run(&conn, Some(sim.clone()), chip, &Op::Erase, &mut Quiet).unwrap();
         let r = run(&conn, Some(sim), chip, &Op::Blank, &mut Quiet).unwrap();
         assert_eq!(r.message, "El chip está en blanco");
+    }
+
+    /// Guarda cada línea del registro.
+    #[derive(Default)]
+    struct Logs(Vec<String>);
+    impl Reporter for Logs {
+        fn progress(&mut self, _: f32, _: &str) {}
+        fn log(&mut self, text: &str) {
+            self.0.push(text.to_owned());
+        }
+    }
+
+    #[test]
+    fn a_rom_word_that_does_not_take_is_reported_with_its_address_and_the_line_stays_in_sync() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        sim.lock().unwrap().fail_rom_at = Some(1);
+        let conn = Connection { simulate: true, ..Default::default() };
+        let mut img = Image::blank(chip);
+        img.rom[0] = 0x280B;
+        img.rom[5] = 0x1234;
+        let err = run(&conn, Some(sim.clone()), chip, &Op::Program(img, ProgramOptions::default()), &mut Quiet).unwrap_err();
+        assert!(err.contains("0001") && err.contains("3FFF") && err.contains("borrado"), "{err}");
+        assert!(!err.contains("0x4E"), "la 'N' ya no se toma por un error de bloque: {err}");
+        // Sin bytes sueltos en la línea, la siguiente operación funciona.
+        sim.lock().unwrap().fail_rom_at = None;
+        assert!(run(&conn, Some(sim), chip, &Op::Info, &mut Quiet).is_ok());
+    }
+
+    #[test]
+    fn the_original_calibration_is_announced_before_erasing_or_its_absence_is_warned() {
+        let chips = crate::chipdb::builtin();
+        let mut chip = chips.iter().find(|c| c.name == "16F887").unwrap().clone();
+        chip.cal_word = true;
+        let conn = Connection { simulate: true, ..Default::default() };
+        let program = |sim: &Arc<Mutex<SimChip>>| {
+            let mut logs = Logs::default();
+            run(&conn, Some(sim.clone()), &chip, &Op::Program(Image::blank(&chip), ProgramOptions::default()), &mut logs).unwrap();
+            logs.0
+        };
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        let logs = program(&sim);
+        assert!(logs.iter().any(|l| l.contains("Se conserva la calibración original 3480")), "{logs:?}");
+        assert!(logs.iter().any(|l| l.contains("Anote la calibración 3480")), "{logs:?}");
+        sim.lock().unwrap().cal = 0x3FFF;
+        let logs = program(&sim);
+        assert!(logs.iter().any(|l| l.contains("no trae calibración original")), "{logs:?}");
+        assert!(!logs.iter().any(|l| l.contains("Anote la calibración")), "{logs:?}");
     }
 }

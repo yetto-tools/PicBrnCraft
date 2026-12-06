@@ -30,7 +30,13 @@ pub fn init(mode: &str) {
     event(
         "INFO",
         "session.start",
-        &format!("version={} mode={mode} os={} arch={}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH),
+        &format!(
+            "version={} build={} mode={mode} os={} arch={}",
+            env!("CARGO_PKG_VERSION"),
+            option_env!("PICBRNCRAFT_BUILD").filter(|b| !b.is_empty()).unwrap_or("-"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ),
     );
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {

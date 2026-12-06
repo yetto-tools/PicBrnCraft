@@ -36,6 +36,9 @@ pub struct SimChip {
     pub chip_id: u16,
     #[allow(dead_code)]
     pub present: bool,
+    /// Para las pruebas: la palabra de ROM que «no se graba»; el firmware contesta 'N' + dirección + valor leído.
+    #[allow(dead_code)]
+    pub fail_rom_at: Option<usize>,
 }
 
 impl Default for SimChip {
@@ -52,6 +55,7 @@ impl Default for SimChip {
             cal: 0x3480,
             chip_id: 0x2085,
             present: true,
+            fail_rom_at: None,
         }
     }
 }
@@ -217,13 +221,22 @@ impl SimChip {
             St::RomData { total, mut done, mut buf, mut chunk } => {
                 buf.push(b);
                 chunk += 1;
+                let mut failed = None;
                 if buf.len() == 2 {
                     let w = (((buf[0] as u16) << 8) | buf[1] as u16) & self.mask();
-                    if done < self.rom.len() {
+                    if self.fail_rom_at == Some(done) {
+                        failed = Some(done);
+                    } else if done < self.rom.len() {
                         self.rom[done] = w;
                     }
                     done += 1;
                     buf.clear();
+                }
+                if let Some(at) = failed {
+                    // La palabra no quedó grabada: 'N' + dirección + lo que se lee (en blanco) y se detiene.
+                    let read = self.mask();
+                    self.out.extend([b'N', (at >> 8) as u8, at as u8, (read >> 8) as u8, read as u8]);
+                    return;
                 }
                 if chunk == 32 {
                     self.out.push_back(b'Y');
