@@ -282,6 +282,15 @@ fn fuse_mask(chip: &Chip, k: usize) -> u16 {
     }
 }
 
+/// El chip leído no tiene nada grabado: ROM (salvo la calibración de fábrica) y EEPROM en blanco.
+fn chip_is_empty(chip: &Chip, got: &Image) -> bool {
+    let blank = chip.family().word_mask();
+    let last_cal = if chip.cal_word { (chip.rom_size as usize).checked_sub(1) } else { None };
+    let rom_blank = got.rom.iter().take(chip.rom_size as usize).enumerate().all(|(i, &w)| w == blank || Some(i) == last_cal);
+    let eeprom_blank = chip.eeprom_size == 0 || got.eeprom.iter().take(chip.eeprom_size as usize).all(|&b| b == 0xFF);
+    rom_blank && eeprom_blank
+}
+
 pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee: bool, check_fuses: bool) -> Vec<String> {
     let mut errs = Vec::new();
     if check_rom {
@@ -381,13 +390,26 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
         Op::Verify(want) => {
             let (got, _) = read_all(k, chip, rep)?;
             let errs = compare(chip, want, &got, true, chip.eeprom_size > 0, true);
-            for e in &errs {
-                rep.log(e);
-            }
             if errs.is_empty() {
                 out.message =
                     t!("Verificación correcta: el chip coincide con el archivo", "Verification OK: the chip matches the file").into();
+            } else if chip_is_empty(chip, &got) {
+                // Un chip vacío no es un error: no hay nada que comparar. Se dice lo que se encontró.
+                let words = want.used_rom_words(chip);
+                rep.log(&tf!(
+                    "El chip no tiene programa ni datos (toda la memoria está en blanco); el archivo tiene {words} palabras de ROM",
+                    "The chip has no program or data (all its memory is blank); the file has {words} ROM words",
+                    words = words
+                ));
+                out.message = t!(
+                    "El chip está vacío (en blanco): no hay programa que comparar con el archivo",
+                    "The chip is empty (blank): there is no program to compare with the file"
+                )
+                .into();
             } else {
+                for e in &errs {
+                    rep.log(e);
+                }
                 return Err(tf!("La verificación falló: {}", "Verification failed: {}", errs[0]));
             }
         }
@@ -650,6 +672,28 @@ mod tests {
         // Sin bytes sueltos en la línea, la siguiente operación funciona.
         sim.lock().unwrap().fail_rom_at = None;
         assert!(run(&conn, Some(sim), chip, &Op::Info, &mut Quiet).is_ok());
+    }
+
+    #[test]
+    fn verifying_an_empty_chip_says_so_instead_of_failing() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        let conn = Connection { simulate: true, ..Default::default() };
+        let mut img = Image::blank(chip);
+        img.rom[0] = 0x280B;
+        img.rom[4] = 0x00DE;
+        let mut logs = Logs::default();
+        let r = run(&conn, Some(sim.clone()), chip, &Op::Verify(img.clone()), &mut logs).expect("un chip vacío no es un error");
+        assert!(r.message.contains("vacío"), "{}", r.message);
+        assert!(logs.0.iter().any(|l| l.contains("no tiene programa")), "{:?}", logs.0);
+        assert!(!logs.0.iter().any(|l| l.contains("expected") || l.contains("esperado")), "no se lista palabra por palabra: {:?}", logs.0);
+        // Con otro programa grabado sí hay diferencias que informar.
+        let mut other = img.clone();
+        other.rom[0] = 0x2810;
+        run(&conn, Some(sim.clone()), chip, &Op::Program(other, ProgramOptions::default()), &mut Quiet).unwrap();
+        let err = run(&conn, Some(sim), chip, &Op::Verify(img), &mut Quiet).unwrap_err();
+        assert!(err.contains("falló"), "{err}");
     }
 
     #[test]
