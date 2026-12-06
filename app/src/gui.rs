@@ -3015,6 +3015,14 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
         2.0,
         Color32::from_rgb(0x00, 0x5C, 0x5C),
     );
+    // Divisiones horizontales del zócalo ZIF: una cada 5 ranuras, entre una ranura y la siguiente.
+    for k in [5u32, 10, 15] {
+        let y = top + pitch * k as f32;
+        p.line_segment(
+            [egui::pos2(body.left() + 3.0, y), egui::pos2(body.right() - 3.0, y)],
+            Stroke::new(1.5_f32, Color32::from_rgb(0x00, 0xB0, 0xB0)),
+        );
+    }
     let knob = egui::pos2(body.left() - 9.0, body.top() - 4.0);
     p.line_segment([egui::pos2(body.left() + 2.0, body.top() + 22.0), knob], Stroke::new(4.0_f32, metal));
     p.circle_filled(knob, 5.5, metal);
