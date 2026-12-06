@@ -25,7 +25,7 @@ fn cli_keeps_separate_logs_for_success_and_a_reproducible_verification_failure()
             .unwrap();
         assert_eq!(output.status.code(), Some(if expected_ok { 0 } else { 1 }));
         let stdout = String::from_utf8(output.stdout).unwrap();
-        let result = stdout.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()).last().unwrap();
+        let result = stdout.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()).next_back().unwrap();
         assert_eq!(result["type"], "result");
         assert_eq!(result["ok"], expected_ok);
 
@@ -77,7 +77,7 @@ fn cli_refuses_a_config2_the_board_cannot_write_until_it_is_accepted() {
             .output()
             .unwrap();
         let stdout = String::from_utf8(output.stdout).unwrap();
-        let result: Value = stdout.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).last().unwrap();
+        let result: Value = stdout.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).next_back().unwrap();
         (output.status.code(), result)
     };
 

@@ -108,8 +108,21 @@ struct Args {
 
 fn parse(args: &[String]) -> Args {
     let mut a = Args { cmd: String::new(), positional: vec![], flags: Default::default() };
-    let with_value =
-        ["--port", "--baud", "--cid", "--chip", "--power", "--delay", "--seconds", "--hwid", "--inf", "--result", "--vid", "--pid", "--fuses"];
+    let with_value = [
+        "--port",
+        "--baud",
+        "--cid",
+        "--chip",
+        "--power",
+        "--delay",
+        "--seconds",
+        "--hwid",
+        "--inf",
+        "--result",
+        "--vid",
+        "--pid",
+        "--fuses",
+    ];
     let mut i = 0;
     while i < args.len() {
         let s = &args[i];
@@ -487,7 +500,8 @@ pub fn main(args: &[String]) -> i32 {
             };
             // --fuses 31C4[,xxxx]: palabras de configuración que mandan sobre las del HEX (las guarda el proyecto).
             if let Some(list) = a.flags.get("--fuses").filter(|l| !l.is_empty()) {
-                let words: Result<Vec<u16>, _> = list.split([',', ' ']).filter(|w| !w.is_empty()).map(|w| u16::from_str_radix(w, 16)).collect();
+                let words: Result<Vec<u16>, _> =
+                    list.split([',', ' ']).filter(|w| !w.is_empty()).map(|w| u16::from_str_radix(w, 16)).collect();
                 match words {
                     Ok(w) if !w.is_empty() && w.len() <= img.fuses.len() => {
                         let mask = chip.family().word_mask();

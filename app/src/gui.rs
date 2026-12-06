@@ -1632,7 +1632,7 @@ impl App {
                     if let Err(e) = crate::i18n::choose(value) {
                         self.push_log(tf!("No se pudo guardar el idioma: {e}", "Could not save the language: {e}", e = e), BAD);
                     }
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title().into()));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title()));
                     if self.busy.is_none() {
                         self.status = t!("Listo", "Ready").into();
                     }
@@ -1645,7 +1645,7 @@ impl App {
                     if let Err(e) = crate::i18n::choose_pack(&p.code) {
                         self.push_log(tf!("No se pudo guardar el idioma: {e}", "Could not save the language: {e}"), BAD);
                     }
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title().into()));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title()));
                     if self.busy.is_none() {
                         self.status = t!("Listo", "Ready").into();
                     }

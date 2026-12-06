@@ -1,6 +1,6 @@
 [package]
 name = "picbrncraft"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 description = "PicBrnCraft: programador PIC para placas K150 (protocolo P18A) - app de escritorio y CLI"
 

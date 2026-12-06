@@ -18,7 +18,10 @@ PicBrnCraft cli <orden> [opciones]
 | `fw-info`, `fixhex` | Firmware del programador y corrección de HEX |
 | `driver-install --hwid ID --inf ARCHIVO` | Instala un driver (administrador) |
 
-Opciones: `--port`, `--baud`, `--usb`, `--sim`, `--cid`, `--no-erase`, `--no-verify`, `--ignore-blank`, `--no-rom`, `--no-eeprom`, `--no-fuses`, `--power`, `--delay`, `--dtr-negative`, `--save-full`, `--json`.
+Opciones: `--port`, `--baud`, `--usb`, `--sim`, `--cid`, `--no-erase`, `--no-verify`, `--ignore-blank`, `--no-rom`, `--no-eeprom`, `--no-fuses`, `--fuses`, `--accept-config2`, `--power`, `--delay`, `--dtr-negative`, `--save-full`, `--json`.
+
+- `--fuses 31C4[,xxxx]` usa esas palabras de configuración (hexadecimal) en lugar de las del HEX al programar y verificar.
+- `--accept-config2`: en un 16F882..887, si el HEX pide un CONFIG2 distinto de `3FFF`, la CLI se niega a programar (el firmware de la placa no lo graba) salvo con esta opción. Con `--json` devuelve `needs_config2` y `config2`.
 
 La CLI **solo simula con `--sim`**. Sin `--port` usa lo guardado en la app. Código de salida: `0` correcto, `1` error.
 
@@ -33,3 +36,8 @@ PicBrnCraft cli read --usb --chip 16F887 respaldo.hex
 2. Solo para usar otro ejecutable: ajuste `k150.executablePath`.
 
 Permite programar y verificar desde la barra de estado, la paleta de comandos o el clic derecho sobre un `.hex`. Ajustes principales: `k150.chip`, `k150.port`, `k150.usbDirect`, `k150.simulate`.
+
+- **Grabar** (⚡): graba el `.hex` ya compilado del archivo activo, sin compilar.
+- **Grabar y compilar** (🛠): compila con la extensión PyxPic IDE y graba el resultado; el botón solo aparece si PyxPic está instalada.
+- **Fusibles**: «PicBrnCraft: Configurar los fusibles del chip» (o el botón «Configurar fusibles…» del aviso de grabar) elige cada fusible y lo guarda en el proyecto, en `.vscode/settings.json` (`k150.fuses`, por chip). Al grabar mandan sobre los del HEX.
+- Ponga `k150.chip` en el PIC del proyecto antes de grabar: con otro chip la grabación falla después de borrar.
