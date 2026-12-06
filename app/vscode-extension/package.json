@@ -27,6 +27,7 @@
       { "command": "k150.selectPort", "title": "%command.selectPort%" },
       { "command": "k150.showFuses", "title": "%command.showFuses%" },
       { "command": "k150.openApp", "title": "%command.openApp%" },
+      { "command": "k150.openLogs", "title": "%command.openLogs%" },
       { "command": "k150.voltageTest", "title": "%command.voltageTest%" }
     ],
     "menus": {

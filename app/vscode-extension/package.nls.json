@@ -15,6 +15,7 @@
   "command.selectPort": "PicBrnCraft: Choose serial port",
   "command.showFuses": "PicBrnCraft: Show chip fuses",
   "command.openApp": "PicBrnCraft: Open the app",
+  "command.openLogs": "PicBrnCraft: Open the diagnostics logs folder",
   "command.voltageTest": "PicBrnCraft: Voltage test (no chip)",
   "config.title": "PicBrnCraft (K150 PIC programmer)",
   "config.executablePath": "Path to PicBrnCraft.exe. Empty: the one bundled with the extension.",

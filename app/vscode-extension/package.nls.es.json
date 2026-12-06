@@ -15,6 +15,7 @@
   "command.selectPort": "PicBrnCraft: Elegir puerto serie",
   "command.showFuses": "PicBrnCraft: Ver fusibles del chip",
   "command.openApp": "PicBrnCraft: Abrir la app",
+  "command.openLogs": "PicBrnCraft: Abrir la carpeta de registros de diagnóstico",
   "command.voltageTest": "PicBrnCraft: Prueba de voltajes (sin chip)",
   "config.title": "PicBrnCraft (programador PIC K150)",
   "config.executablePath": "Ruta de PicBrnCraft.exe. Vacío: el incluido en la extensión.",

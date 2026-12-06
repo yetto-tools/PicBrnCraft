@@ -414,6 +414,19 @@ async function showFuses(_uri, options) {
   fusesPanel.reveal(undefined, true);
 }
 
+// Los registros de diagnóstico (uno por ejecución) los escribe PicBrnCraft en %APPDATA%.
+function logsDir() {
+  return path.join(process.env.APPDATA || path.join(require('os').homedir(), 'AppData', 'Roaming'), 'PicBrnCraft', 'logs');
+}
+
+async function openLogs() {
+  const dir = logsDir();
+  fs.mkdirSync(dir, { recursive: true });
+  await vscode.env.clipboard.writeText(dir);
+  output.appendLine(t('Registros de diagnóstico: ', 'Diagnostics logs: ') + dir + t(' (ruta copiada)', ' (path copied)'));
+  await vscode.env.openExternal(vscode.Uri.file(dir));
+}
+
 function openApp() {
   cp.spawn(exePath(), [], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
 }
@@ -448,6 +461,8 @@ function activate(context) {
   reg('k150.selectPort', selectPort);
   reg('k150.showFuses', showFuses);
   reg('k150.openApp', openApp);
+  reg('k150.openLogs', openLogs);
+  output.appendLine(t('Registros de diagnóstico: ', 'Diagnostics logs: ') + logsDir());
   context.subscriptions.push(output, status, flashItem, buildItem, vscode.extensions.onDidChange(updateStatus));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('k150') && updateStatus()));
 }

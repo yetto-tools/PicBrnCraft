@@ -48,6 +48,18 @@ pub fn init(mode: &str) {
     }));
 }
 
+/// Carpeta donde quedan los registros de todas las sesiones.
+pub fn dir() -> PathBuf {
+    crate::settings::data_dir().join("logs")
+}
+
+/// Abre la carpeta de registros en el Explorador (la crea si aún no existe).
+pub fn open_dir() {
+    let dir = dir();
+    let _ = fs::create_dir_all(&dir);
+    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+}
+
 pub fn path() -> Option<&'static Path> {
     SESSION.get().map(|session| session.path.as_path())
 }

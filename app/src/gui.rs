@@ -1583,6 +1583,10 @@ impl App {
                 } else {
                     ui.label(t!("Registro de diagnóstico no disponible", "Diagnostics log unavailable"));
                 }
+                if ui.button(t!("Abrir carpeta de registros", "Open logs folder")).clicked() {
+                    crate::diagnostics::open_dir();
+                    ui.close_menu();
+                }
                 ui.menu_button(t!("Asistentes", "Wizards"), |ui| {
                     if ui.button(t!("Configurar el K150 (primer uso)", "Set up the K150 (first use)")).clicked() {
                         ui.close_menu();
@@ -2982,6 +2986,29 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(6.0).stroke(Stroke::new(1.0_f32, GRAY)))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
+                ui.horizontal(|ui| {
+                    if ui
+                        .small_button(t!("Copiar todo", "Copy all"))
+                        .on_hover_text(t!(
+                            "Copia todo el texto de la salida al portapapeles",
+                            "Copies all the output text to the clipboard"
+                        ))
+                        .clicked()
+                    {
+                        let all = self.log.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(
+                            "
+",
+                        );
+                        ctx.copy_text(all);
+                    }
+                    if ui
+                        .small_button(t!("Abrir carpeta de registros", "Open logs folder"))
+                        .on_hover_text(crate::diagnostics::dir().display().to_string())
+                        .clicked()
+                    {
+                        crate::diagnostics::open_dir();
+                    }
+                });
                 egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
                     for (t, c) in &self.log {
                         ui.add(egui::Label::new(RichText::new(t).size(15.0).line_height(Some(20.0)).color(*c)).wrap().selectable(true));
