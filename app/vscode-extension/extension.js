@@ -7,10 +7,13 @@ const fs = require('fs');
 const pyxpic = require('./pyxpic');
 const { t, setLanguage, language } = require('./i18n');
 const { fusesHtml } = require('./fuses');
+const { label } = require('./i18n');
 
 let fusesPanel;
 let output;
 let status;
+let flashItem;
+let buildItem;
 let bundled; // PicBrnCraft.exe incluido en la extensión
 
 function cfg() {
@@ -23,9 +26,19 @@ function exePath() {
   return bundled && fs.existsSync(bundled) ? bundled : 'PicBrnCraft';
 }
 
+/** Fusibles guardados en el proyecto para ese chip (`k150.fuses`: { "12F675": "31C4" }); sin ellos mandan los del HEX. */
+function savedFuses(chip) {
+  const map = cfg().get('fuses') || {};
+  const value = map[String(chip || '').toUpperCase()];
+  return typeof value === 'string' && value.trim() ? value.trim().toUpperCase() : undefined;
+}
+
 function commonArgs(chip) {
   const c = cfg();
-  const args = ['--json', '--chip', chip || c.get('chip') || '16F887', '--baud', String(c.get('baud') || 19200)];
+  const name = chip || c.get('chip') || '16F887';
+  const args = ['--json', '--chip', name, '--baud', String(c.get('baud') || 19200)];
+  const fuses = savedFuses(name);
+  if (fuses) args.push('--fuses', fuses.replace(/\s+/g, ','));
   if (c.get('port')) args.push('--port', c.get('port'));
   if (c.get('cidPath')) args.push('--cid', c.get('cidPath'));
   if (c.get('simulate')) args.push('--sim');
@@ -57,6 +70,64 @@ function updateStatus() {
   status.tooltip = t('PicBrnCraft: clic para programar el HEX actual', 'PicBrnCraft: click to program the current HEX');
   status.command = 'k150.program';
   status.show();
+  flashItem.text = `$(zap) ${t('Grabar', 'Program')}`;
+  flashItem.tooltip = t('PicBrnCraft: grabar el .hex ya compilado del archivo activo (no compila)', 'PicBrnCraft: program the already built .hex of the active file (does not build)');
+  flashItem.command = 'k150.flash';
+  flashItem.show();
+  // «Grabar y compilar» necesita PyxPic, que es quien compila: el botón solo sale si está instalada.
+  buildItem.text = `$(tools) ${t('Grabar y compilar', 'Build and program')}`;
+  buildItem.tooltip = t('PicBrnCraft: compilar con PyxPic y grabar el resultado en el PIC', 'PicBrnCraft: build with PyxPic and program the result into the PIC');
+  buildItem.command = 'k150.buildAndFlash';
+  if (pyxpicExtension()) buildItem.show();
+  else buildItem.hide();
+}
+
+const PYXPIC_ID = 'pyxpic.pyxpic-ide';
+
+function pyxpicExtension() {
+  return vscode.extensions.getExtension(PYXPIC_ID);
+}
+
+/** El .hex ya compilado de un fuente C o ensamblador: junto al fuente o en su carpeta build/ (o la del proyecto). */
+function builtHexOf(source) {
+  const dir = path.dirname(source);
+  const name = path.basename(source).replace(/\.[^.\/]+$/, '.hex');
+  const folders = [dir, path.join(dir, 'build'), path.join(path.dirname(dir), 'build')];
+  return folders.map((f) => path.join(f, name)).concat(folders.map((f) => path.join(f, 'main.hex'))).find((f) => fs.existsSync(f));
+}
+
+/** Grabar: el .hex ya compilado del archivo activo (o el .hex abierto), sin compilar. */
+async function flash(uri, options) {
+  const file = uri?.fsPath || vscode.window.activeTextEditor?.document.uri.fsPath;
+  if (!file || /\.hex$/i.test(file)) return program(uri, options);
+  if (/\.(py|bas)$/i.test(file)) return programPyxPic(uri, options);
+  if (/\.(c|s|asm)$/i.test(file)) {
+    const document = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file);
+    if (document?.isDirty && !(await document.save())) return;
+    const hex = builtHexOf(file);
+    if (!hex) {
+      vscode.window.showErrorMessage(t('PicBrnCraft: no hay un .hex compilado de este programa. Use «Grabar y compilar».', 'PicBrnCraft: there is no built .hex for this program. Use “Build and program”.'));
+      return;
+    }
+    return programPyxPic(uri, { ...options, hex });
+  }
+  return program(uri, options);
+}
+
+/** Grabar y compilar: compila con PyxPic y, si no hay errores, PyxPic le pide a esta extensión que grabe. */
+async function buildAndFlash() {
+  const pyx = pyxpicExtension();
+  if (!pyx) {
+    const install = t('Ver PyxPic IDE', 'View PyxPic IDE');
+    const pick = await vscode.window.showErrorMessage(
+      t('PicBrnCraft: «Grabar y compilar» necesita la extensión PyxPic IDE, que es la que compila. «Grabar» sí funciona con un .hex ya compilado.', 'PicBrnCraft: “Build and program” needs the PyxPic IDE extension, which does the building. “Program” still works with an already built .hex.'),
+      install
+    );
+    if (pick === install) vscode.commands.executeCommand('workbench.extensions.search', PYXPIC_ID);
+    return;
+  }
+  if (!pyx.isActive) await pyx.activate();
+  await vscode.commands.executeCommand('pyxpic.buildAndFlash');
 }
 
 /** Ejecuta la CLI y devuelve el último objeto {type:"result"}. */
@@ -187,12 +258,78 @@ async function programPyxPic(uri, options) {
       '\n\nWARNING: the code changed after this .hex was built. Build again if you want the changes.')
     : '';
   const write = t('Grabar', 'Program');
-  const ok = await vscode.window.showWarningMessage(
-    t(`¿Grabar ${path.basename(pick.hex)} en un PIC${chip}?`, `Program ${path.basename(pick.hex)} into a PIC${chip}?`),
-    { modal: true, detail: `${pick.hex}\n${t('Destino', 'Target')}: ${where}.${stale}` },
-    write
-  );
-  if (ok === write) await programHex(pick.hex, chip);
+  const setFuses = t('Configurar fusibles…', 'Set up fuses…');
+  for (;;) {
+    const fuses = savedFuses(chip);
+    const fusesText = fuses ? t(`del proyecto (${fuses})`, `from the project (${fuses})`) : t('los del HEX', 'the ones in the HEX');
+    const ok = await vscode.window.showWarningMessage(
+      t(`¿Grabar ${path.basename(pick.hex)} en un PIC${chip}?`, `Program ${path.basename(pick.hex)} into a PIC${chip}?`),
+      { modal: true, detail: `${pick.hex}\n${t('Destino', 'Target')}: ${where}.\n${t('Fusibles', 'Fuses')}: ${fusesText}.${stale}` },
+      write,
+      setFuses
+    );
+    if (ok === setFuses) { await configureFuses(undefined, { chip }); continue; }
+    if (ok === write) await programHex(pick.hex, chip);
+    return;
+  }
+}
+
+/** Opción vigente de un fusible dentro de la palabra: la que coincide en los bits en que se distinguen sus opciones. */
+function fuseMask(list) {
+  const base = parseInt(list.options[0].value, 16);
+  return list.options.reduce((m, o) => m | (parseInt(o.value, 16) ^ base), 0);
+}
+
+function currentOption(list, word) {
+  const mask = fuseMask(list);
+  return list.options.find((o) => (parseInt(o.value, 16) & mask) === (word & mask));
+}
+
+/** Elegir cada fusible del chip y guardarlo en el proyecto (`k150.fuses` del área de trabajo); al grabar se usa en vez del HEX. */
+async function configureFuses(_uri, options) {
+  const chip = chipFrom(options) || cfg().get('chip');
+  const res = await runJson(['chip', chip, ...(cfg().get('cidPath') ? ['--cid', cfg().get('cidPath')] : [])]);
+  if (!res.ok) return report(res);
+  const blank = res.fuse_blank.map((w) => parseInt(w, 16));
+  let words = (savedFuses(res.name) || '').split(/[\s,]+/).filter(Boolean).map((w) => parseInt(w, 16));
+  if (words.length !== blank.length || words.some(Number.isNaN)) words = blank.slice(); // sin lo guardado, se parte de un chip recién borrado
+  const hex = (w) => w.toString(16).toUpperCase().padStart(4, '0');
+  for (;;) {
+    const items = [
+      { label: `$(save) ${t('Guardar en el proyecto', 'Save in the project')}`, description: words.map(hex).join(' '), action: 'save' },
+      { label: `$(discard) ${t('Usar los fusibles del HEX (quitar lo guardado)', 'Use the HEX fuses (remove what is saved)')}`, action: 'clear' },
+      ...res.lists.map((list) => ({ label: label(list.name, language()), description: label(currentOption(list, words[list.fuse - 1])?.name || '?', language()), list })),
+    ];
+    const pick = await vscode.window.showQuickPick(items, {
+      placeHolder: t(`Fusibles del PIC${res.name}: elija uno para cambiarlo`, `PIC${res.name} fuses: pick one to change it`),
+    });
+    if (!pick) return;
+    if (pick.action === 'save' || pick.action === 'clear') {
+      if (!vscode.workspace.workspaceFolders?.length) {
+        vscode.window.showErrorMessage(t('PicBrnCraft: abra la carpeta del proyecto para guardar ahí la configuración.', 'PicBrnCraft: open the project folder to save the configuration there.'));
+        return;
+      }
+      const map = { ...(cfg().get('fuses') || {}) };
+      if (pick.action === 'save') map[res.name.toUpperCase()] = words.map(hex).join(' ');
+      else delete map[res.name.toUpperCase()];
+      await cfg().update('fuses', map, vscode.ConfigurationTarget.Workspace);
+      vscode.window.showInformationMessage(pick.action === 'save'
+        ? t(`PicBrnCraft: fusibles de PIC${res.name} guardados en el proyecto (${words.map(hex).join(' ')}).`, `PicBrnCraft: PIC${res.name} fuses saved in the project (${words.map(hex).join(' ')}).`)
+        : t(`PicBrnCraft: se grabarán los fusibles del HEX en PIC${res.name}.`, `PicBrnCraft: the HEX fuses will be programmed into PIC${res.name}.`));
+      return;
+    }
+    const list = pick.list;
+    const mask = fuseMask(list);
+    const now = currentOption(list, words[list.fuse - 1]);
+    const choice = await vscode.window.showQuickPick(
+      list.options.map((o) => ({ label: label(o.name, language()), description: o.value, picked: o === now, option: o })),
+      { placeHolder: label(list.name, language()) }
+    );
+    if (choice) {
+      const i = list.fuse - 1;
+      words[i] = ((words[i] & ~mask) | (parseInt(choice.option.value, 16) & mask)) & 0xffff;
+    }
+  }
 }
 
 async function verify(uri, options) {
@@ -286,10 +423,15 @@ function activate(context) {
   bundled = path.join(context.extensionPath, 'bin', 'PicBrnCraft.exe');
   output = vscode.window.createOutputChannel('PicBrnCraft');
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+  flashItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
+  buildItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 48);
   updateStatus();
   const reg = (id, fn) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
   reg('k150.program', program);
   reg('k150.programPyxPic', programPyxPic);
+  reg('k150.flash', flash);
+  reg('k150.configureFuses', configureFuses);
+  reg('k150.buildAndFlash', buildAndFlash);
   reg('k150.verify', verify);
   reg('k150.read', read);
   reg('k150.erase', erase);
@@ -306,7 +448,7 @@ function activate(context) {
   reg('k150.selectPort', selectPort);
   reg('k150.showFuses', showFuses);
   reg('k150.openApp', openApp);
-  context.subscriptions.push(output, status);
+  context.subscriptions.push(output, status, flashItem, buildItem, vscode.extensions.onDidChange(updateStatus));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('k150') && updateStatus()));
 }
 
