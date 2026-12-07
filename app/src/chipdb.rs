@@ -111,22 +111,25 @@ impl Chip {
     }
 
     /// Número de núcleo que espera el firmware (tablas en 0x050/0x05D/0x07E/0x09D de epk150.hex).
+    /// Es la tabla de MicroBrn (Microbrn.exe del EP2, 0x477A7C): compara CoreType en mayúsculas y lo que no
+    /// reconoce, NEWF12B incluido, va a 11. El firmware lo confirma: 8 y 11 usan las mismas rutinas
+    /// (Flash de 12 bits: BIT12_B y NEWF12B), y 0–2 siguen a picpro (0 = 18F6x2x, 2 = 18Fxx2/xx8).
     pub fn core_type_code(&self) -> u8 {
         match self.core_type.to_ascii_lowercase().as_str() {
-            "bit16_a" => 0,
-            "bit16_b" => 1,
-            "bit16_c" => 2,
+            "bit16_c" => 0,
+            "bit16_a" => 1,
+            "bit16_b" => 2,
             "bit14_g" => 3,
             "bit12_a" => 4,
             "bit14_a" => 5,
             "bit14_b" => 6,
             "bit14_c" => 7,
-            "bit14_d" => 8,
+            "bit12_b" => 8,
             "bit14_e" => 9,
             "bit14_f" => 10,
-            "bit12_b" => 11,
-            "newf12b" => 12,
-            _ => 6,
+            "bit14_h" => 12,
+            // NEWF12B, BIT14_D y cualquier otro nombre.
+            _ => 11,
         }
     }
 
@@ -578,6 +581,47 @@ mod tests {
         for (name, group) in [("16F887", "16F"), ("12CE518", "12CE"), ("18F2550", "18F"), ("10F200", "10F"), ("MIO", "Otros")] {
             assert_eq!(Chip::empty(name).family_group(), group, "{name}");
         }
+    }
+
+    #[test]
+    fn core_codes_follow_microbrn() {
+        for (core, code) in [
+            ("bit16_C", 0),
+            ("bit16_A", 1),
+            ("bit16_B", 2),
+            ("bit14_G", 3),
+            ("bit12_A", 4),
+            ("bit14_A", 5),
+            ("bit14_B", 6),
+            ("bit14_C", 7),
+            ("bit12_B", 8),
+            ("bit14_E", 9),
+            ("bit14_F", 10),
+            ("NewF12B", 11),
+            ("newf12b", 11),
+            ("bit14_D", 11),
+            ("bit14_H", 12),
+        ] {
+            let mut c = Chip::empty("X");
+            c.core_type = core.into();
+            assert_eq!(c.core_type_code(), code, "{core}");
+        }
+    }
+
+    #[test]
+    fn flag_bits_follow_microbrn() {
+        let with = |name: &str, core: &str, fuse2: bool| {
+            let mut text = format!("CHIPname={name}\nCoreType={core}\nROMsize=1000\nLIST1 FUSE1 \"A\" \"x\"=3FFF \"y\"=3FFE\n");
+            if fuse2 {
+                text.push_str("LIST2 FUSE2 \"B\" \"x\"=3FFF \"y\"=3FFD\n");
+            }
+            crate::protocol::init_bytes(&parse(&text)[0])[5]
+        };
+        assert_eq!(with("16F777", "bit14_C", true) & 0x10, 0x10, "BIT14_C con FUSE2");
+        assert_eq!(with("16F88", "bit14_G", true) & 0x10, 0, "MicroBrn no lo pone en BIT14_G");
+        assert_eq!(with("16F877A", "bit14_C", false) & 0x10, 0);
+        assert_eq!(with("18FX", "bit16_A", false) & 4, 4);
+        assert_eq!(with("18F452", "bit16_B", false) & 4, 0);
     }
 
     #[test]

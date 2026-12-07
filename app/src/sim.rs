@@ -70,7 +70,7 @@ impl SimChip {
     fn mask(&self) -> u16 {
         match self.vars[4] {
             0..=2 => 0xFFFF,
-            4 | 8 | 11 | 12 => 0x0FFF,
+            4 | 8 | 11 => 0x0FFF,
             _ => 0x3FFF,
         }
     }
