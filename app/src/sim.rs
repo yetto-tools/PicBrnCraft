@@ -27,12 +27,18 @@ pub struct SimChip {
     vars: [u8; 11],
     pub rom: Vec<u16>,
     pub eeprom: Vec<u8>,
+    /// ProgramDelay vigente en la última grabación de EEPROM (para las pruebas).
+    #[allow(dead_code)]
+    pub eeprom_delay: u8,
     pub id: [u8; 8],
     pub fuses: [u16; 7],
     pub cal: u16,
     pub chip_id: u16,
     #[allow(dead_code)]
     pub present: bool,
+    /// Para las pruebas: la palabra de ROM que «no se graba»; el firmware contesta 'N' + dirección + valor leído.
+    #[allow(dead_code)]
+    pub fail_rom_at: Option<usize>,
 }
 
 impl Default for SimChip {
@@ -43,11 +49,13 @@ impl Default for SimChip {
             vars: [0; 11],
             rom: vec![0x3FFF; 0x2000],
             eeprom: vec![0xFF; 256],
+            eeprom_delay: 0,
             id: [0xFF; 8],
             fuses: [0x3FFF; 7],
             cal: 0x3480,
             chip_id: 0x2085,
             present: true,
+            fail_rom_at: None,
         }
     }
 }
@@ -105,7 +113,10 @@ impl SimChip {
             4 | 6 => self.out.push_back(b'V'),
             5 => self.out.push_back(b'v'),
             7 => self.st = St::RomCount(vec![]),
-            8 => self.st = St::EepCount(vec![]),
+            8 => {
+                self.eeprom_delay = self.vars[6];
+                self.st = St::EepCount(vec![]);
+            }
             9 | 17 => self.st = St::Fuses(vec![]),
             10 => self.st = St::Cal(vec![]),
             11 => {
@@ -210,13 +221,22 @@ impl SimChip {
             St::RomData { total, mut done, mut buf, mut chunk } => {
                 buf.push(b);
                 chunk += 1;
+                let mut failed = None;
                 if buf.len() == 2 {
                     let w = (((buf[0] as u16) << 8) | buf[1] as u16) & self.mask();
-                    if done < self.rom.len() {
+                    if self.fail_rom_at == Some(done) {
+                        failed = Some(done);
+                    } else if done < self.rom.len() {
                         self.rom[done] = w;
                     }
                     done += 1;
                     buf.clear();
+                }
+                if let Some(at) = failed {
+                    // La palabra no quedó grabada: 'N' + dirección + lo que se lee (en blanco) y se detiene.
+                    let read = self.mask();
+                    self.out.extend([b'N', (at >> 8) as u8, at as u8, (read >> 8) as u8, read as u8]);
+                    return;
                 }
                 if chunk == 32 {
                     self.out.push_back(b'Y');

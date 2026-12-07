@@ -3,7 +3,7 @@
   "values": [
     {"name": "baud rate", "group": "serial", "value": 19200, "unit": "baud", "source": "microbrn.hlp offset 0x825C (19200 8N1); 6 MHz crystal at 0x7711 with SPBRG=18 in epk150.hex 0x0D9"},
     {"name": "serial framing", "group": "serial", "value": "8N1", "source": "epk150.hex 0x0D8 (TXSTA=0x24, SPBRG=0x12)"},
-    {"name": "reset line", "group": "serial", "value": "DTR pulse, selectable polarity", "estimated": true},
+    {"name": "reset line", "group": "serial", "value": "DTR pulse, selectable polarity", "source": "confirmed on hardware with positive polarity (dtr_positive=true): K150 type 3, Prolific PL2303 on COM8, 39 correct operations on 12F675/16F887/16F628A per the diagnostic logs (2026-12-06); negative polarity untested"},
     {"name": "boot banner", "group": "protocol", "value": "B + firmware byte", "source": "epk150.hex 0x0E1"},
     {"name": "K150 firmware code", "group": "protocol", "value": 3, "source": "epk150.hex 0x0E3"},
     {"name": "command mode ack", "group": "protocol", "value": "P -> P", "source": "epk150.hex 0x024"},

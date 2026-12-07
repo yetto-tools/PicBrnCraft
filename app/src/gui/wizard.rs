@@ -70,12 +70,12 @@ fn heading(ui: &mut egui::Ui, text: &str) {
 }
 
 fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.5).color(Color32::from_gray(70)));
+    ui.label(RichText::new(text).size(15.0).line_height(Some(21.0)).color(DARK));
 }
 
 fn ok_line(ui: &mut egui::Ui, ok: bool, text: &str) {
     let (mark, color) = if ok { ("✔", OKGREEN) } else { ("✖", BAD) };
-    ui.label(RichText::new(format!("{mark} {text}")).size(13.5).color(color));
+    ui.label(RichText::new(format!("{mark} {text}")).size(15.0).color(color));
 }
 
 impl App {
@@ -91,7 +91,13 @@ impl App {
     /// guía), el modal se oculta hasta que ese diálogo se cierre.
     pub(super) fn wizard_window(&mut self, ctx: &egui::Context) {
         let Some(mut wz) = self.wizard.take() else { return };
-        if self.show_icsp || self.show_fuses || self.chip_editor.is_some() || self.driver_confirm || self.show_driver_guide {
+        if self.show_icsp
+            || self.show_fuses
+            || self.chip_editor.is_some()
+            || self.driver_confirm
+            || self.show_driver_guide
+            || self.show_port
+        {
             self.wizard = Some(wz);
             return;
         }
@@ -103,8 +109,9 @@ impl App {
         };
         let busy = self.busy.is_some();
         let mut close = false;
-        let modal = egui::Modal::new(egui::Id::new("wizard_modal")).show(ctx, |ui| {
-            ui.set_width(640.0);
+        let modal = readable_modal(ctx, "wizard_modal").show(ctx, |ui| {
+            readable_dialog(ui);
+            ui.set_width((ctx.screen_rect().width() - 48.0).min(760.0));
             // Encabezado.
             ui.horizontal(|ui| {
                 ui.label(RichText::new(title).size(20.0).strong().color(STEP_ON));
@@ -120,13 +127,13 @@ impl App {
             });
             ui.add_space(4.0);
             // Pestañas: las ya visitadas se pueden abrir; en t!("Driver y conexión", "Driver and connection"), todas.
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                 for (i, t) in titles.iter().enumerate() {
-                    let reachable = wz.kind == Kind::Driver || i <= wz.max_step;
+                    let reachable = (wz.kind == Kind::Driver && i <= 1) || i <= wz.max_step;
                     let selected = i == wz.step;
                     let mark = if i < wz.max_step && !selected { "✔ " } else { "" };
-                    let text = RichText::new(format!("{mark}{}. {t}", i + 1)).size(13.5).strong().color(if selected {
+                    let text = RichText::new(format!("{mark}{}. {t}", i + 1)).size(15.0).strong().color(if selected {
                         Color32::WHITE
                     } else if reachable {
                         DARK
@@ -152,12 +159,20 @@ impl App {
                 let can_next = egui::Frame::new()
                     .inner_margin(egui::Margin::symmetric(4, 6))
                     .show(ui, |ui| {
-                        ui.set_min_height(300.0);
-                        match wz.kind {
-                            Kind::Setup => self.setup_step(ui, ctx, &mut wz),
-                            Kind::Burn => self.burn_step(ui, ctx, &mut wz),
-                            Kind::Driver => self.driver_step(ui, ctx, &mut wz),
-                        }
+                        let height = (ctx.screen_rect().height() - 230.0).clamp(120.0, 490.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt(("wizard_step", title, wz.step))
+                            .max_height(height)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.set_min_height(height.min(250.0));
+                                match wz.kind {
+                                    Kind::Setup => self.setup_step(ui, ctx, &mut wz),
+                                    Kind::Burn => self.burn_step(ui, ctx, &mut wz),
+                                    Kind::Driver => self.driver_step(ui, ctx, &mut wz),
+                                }
+                            })
+                            .inner
                     })
                     .inner;
                 ui.separator();
@@ -277,7 +292,20 @@ impl App {
                     if self.presence.driver.is_empty() { "—" } else { &self.presence.driver }
                 ));
                 ui.add_space(6.0);
-                let winusb = svc.eq_ignore_ascii_case("winusb");
+                let winusb = self.presence.adapter.as_ref().is_some_and(|(vid, pid, _)| {
+                    *vid == crate::pl2303::VID
+                        && crate::pl2303::PIDS.contains(pid)
+                        && (svc.eq_ignore_ascii_case("winusb") || !cfg!(windows))
+                });
+                if self.presence.adapter.is_none() && !self.presence.present {
+                    ok_line(ui, false, t!("Conecte el K150 para detectar su adaptador.", "Plug in the K150 to detect its adapter."));
+                    return false;
+                }
+                let (ready, status) = self.driver_status();
+                if ready {
+                    ok_line(ui, true, &status);
+                    return true;
+                }
                 if winusb {
                     hint(
                         ui,
@@ -292,40 +320,23 @@ impl App {
                         self.s.save();
                     }
                     ok_line(ui, true, t!("Conexión: Integrado (USB directo)", "Connection: built-in (direct USB)"));
-                } else {
-                    hint(
-                        ui,
-                        t!(
-                            "El adaptador tiene el driver del fabricante: la app usa su puerto COM (lo recomendado).",
-                            "The adapter has the vendor driver: the app uses its COM port (recommended)."
-                        ),
-                    );
-                    if self.s.usb_direct || self.s.simulate {
-                        self.use_com_port();
-                    }
-                    ok_line(ui, true, &tf!("Conexión: Windows (puerto COM) en {}", "Connection: Windows (COM port) on {}", self.s.port));
+                    return true;
                 }
-                ui.add_space(10.0);
-                ui.collapsing(t!("Opciones avanzadas: cambiar el driver de Windows", "Advanced: change the Windows driver"), |ui| {
-                    hint(
-                        ui,
-                        t!(
-                            "Solo si el adaptador da error 10 o quiere usar el modo USB directo.",
-                            "Only if the adapter reports error 10 or you want direct USB mode."
-                        ),
-                    );
-                    for (i, o) in self.driver_options.clone().iter().enumerate() {
-                        let in_use = o.service.eq_ignore_ascii_case(&svc);
-                        ui.horizontal(|ui| {
-                            ui.label(if in_use { tf!("{} (en uso)", "{} (in use)", o.label) } else { o.label.clone() });
-                            if !in_use && ui.small_button(t!("Instalar...", "Install...")).clicked() {
-                                self.driver_pick = i;
-                                self.driver_confirm = true;
-                            }
-                        });
+                if !wz.applied && self.adapter_com_port().is_some() {
+                    wz.applied = self.use_com_port();
+                    if wz.applied {
+                        ok_line(ui, true, &tf!("Puerto del K150: {}", "K150 port: {}", self.s.port));
+                        return true;
                     }
-                });
-                true
+                }
+                ok_line(ui, false, &status);
+                if ui.button(t!("Configurar el controlador…", "Set up the driver…")).clicked() {
+                    self.open_wizard(Kind::Driver);
+                    if let Some(driver) = &mut self.wizard {
+                        driver.step = 1;
+                    }
+                }
+                wz.applied
             }
             3 => {
                 heading(ui, t!("3. Probar la conexión", "3. Test the connection"));
@@ -402,8 +413,12 @@ impl App {
 
     fn driver_step(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, wz: &mut Wizard) -> bool {
         let svc = self.presence.adapter.as_ref().map(|(_, _, s)| s.clone()).unwrap_or_default();
-        let has_winusb = svc.eq_ignore_ascii_case("winusb");
-        let vendor = self.driver_options.iter().find(|o| !o.winusb).cloned();
+        // En Linux/macOS nusb usa el driver USB del sistema; no hay que instalar WinUSB.
+        let has_winusb = svc.eq_ignore_ascii_case("winusb") || !cfg!(windows);
+        let supports_usb =
+            self.presence.adapter.as_ref().is_some_and(|(vid, pid, _)| *vid == crate::pl2303::VID && crate::pl2303::PIDS.contains(pid));
+        let missing_driver = cfg!(windows) && self.presence.adapter.is_some() && svc.is_empty();
+        let vendor = self.driver_options.iter().find(|o| !o.winusb && !o.service.is_empty()).cloned();
         let winusb_opt = self.driver_options.iter().find(|o| o.winusb).cloned();
         let current = if self.s.simulate {
             SIM
@@ -414,23 +429,34 @@ impl App {
         };
         let (ok, status) = self.driver_status();
         // Recomendación: lo actual si funciona; si no, lo que el driver de Windows ya permite.
-        let recommended = if ok {
+        let recommended = if ok && current != SIM {
             current
-        } else if has_winusb {
+        } else if supports_usb && (has_winusb || missing_driver || !self.presence.present) {
             USB
         } else {
             COM
         };
-        let choice = *wz.choice.get_or_insert(recommended);
-        let needs_install = match choice {
-            COM => has_winusb,
+        let choice = wz.choice.unwrap_or(recommended);
+        let needs_install = |mode| match mode {
+            COM => (cfg!(windows) && has_winusb) || missing_driver,
             USB => !has_winusb,
             _ => false,
         };
-        let install_opt = match choice {
-            COM => vendor.clone(),
-            USB => winusb_opt.clone(),
+        let install_opt = |mode| match mode {
+            COM => vendor.as_ref(),
+            USB => winusb_opt.as_ref(),
             _ => None,
+        };
+        let available = |mode| match mode {
+            COM => {
+                if needs_install(COM) {
+                    vendor.is_some()
+                } else {
+                    self.presence.adapter.is_some() || (self.presence.present && current == COM)
+                }
+            }
+            USB => supports_usb && (!needs_install(USB) || winusb_opt.is_some()),
+            _ => true,
         };
         let mode_name = |c: usize| match c {
             COM => t!("Puerto COM (driver del fabricante)", "COM port (vendor driver)"),
@@ -486,6 +512,23 @@ impl App {
                 });
                 ui.add_space(8.0);
                 ok_line(ui, ok, &status);
+                if self.s.simulate && ui.button(t!("Buscar placa física", "Find physical board")).clicked() {
+                    self.s.simulate = false;
+                    self.s.save();
+                }
+                if missing_driver {
+                    hint(
+                        ui,
+                        t!(
+                            "Elija una conexión para instalar un controlador. Para un PL2303 puede usar USB directo.",
+                            "Choose a connection to install a driver. For a PL2303 you can use direct USB."
+                        ),
+                    );
+                }
+                if ui.button(t!("Ajustes avanzados…", "Advanced settings…")).clicked() {
+                    self.ports = protocol::list_ports_detailed();
+                    self.show_port = true;
+                }
                 ui.add_space(8.0);
                 hint(
                     ui,
@@ -504,7 +547,7 @@ impl App {
             1 => {
                 heading(ui, t!("¿Cómo quiere conectar el K150?", "How do you want to connect the K150?"));
                 let mut c = choice;
-                ui.radio_value(&mut c, COM, RichText::new(mode_name(COM)).strong());
+                ui.add_enabled_ui(available(COM), |ui| ui.radio_value(&mut c, COM, RichText::new(mode_name(COM)).strong()));
                 hint(
                     ui,
                     t!(
@@ -512,7 +555,7 @@ impl App {
                         "      The classic way: MicroBrn and other programs see it too. Needs a Prolific driver that accepts your chip."
                     ),
                 );
-                if vendor.is_none() {
+                if cfg!(windows) && needs_install(COM) && vendor.is_none() {
                     ui.label(
                         RichText::new(t!(
                             "      No hay un driver del fabricante instalado para este adaptador.",
@@ -521,9 +564,10 @@ impl App {
                         .size(11.5)
                         .color(BAD),
                     );
+                    driver_recovery(ui);
                 }
                 ui.add_space(4.0);
-                ui.radio_value(&mut c, USB, RichText::new(mode_name(USB)).strong());
+                ui.add_enabled_ui(available(USB), |ui| ui.radio_value(&mut c, USB, RichText::new(mode_name(USB)).strong()));
                 hint(
                     ui,
                     t!(
@@ -538,39 +582,54 @@ impl App {
                     wz.choice = Some(c);
                     wz.applied = false;
                     wz.ping_started = false;
+                    self.last_driver_result = None;
                 }
                 ui.add_space(10.0);
                 ui.label(RichText::new(t!("Qué se hará:", "What will happen:")).strong());
-                let plan = match (c, c == COM && has_winusb || c == USB && !has_winusb) {
-                    (SIM, _) => {
+                let plan = match (c, available(c), needs_install(c)) {
+                    (SIM, _, _) => {
                         t!("Nada en Windows; la app usa el simulador.", "Nothing in Windows; the app uses the simulator.").to_string()
                     }
-                    (_, true) => tf!(
+                    (_, false, _) => t!(
+                        "Conecte un adaptador compatible o elija otra conexión.",
+                        "Connect a compatible adapter or choose another connection."
+                    )
+                    .into(),
+                    (_, true, true) => tf!(
                         "Instalar el driver «{}» (Windows pide permisos de administrador) y luego probar la placa.",
                         "Install the “{}” driver (Windows asks for administrator permission) and then test the board.",
-                        match c {
-                            COM => vendor.as_ref().map(|o| o.label.clone()).unwrap_or_else(|| "—".into()),
-                            _ => winusb_opt.as_ref().map(|o| o.label.clone()).unwrap_or_else(|| "WinUSB".into()),
-                        }
+                        install_opt(c).map_or("—", |o| o.label.as_str())
                     ),
-                    (_, false) => t!(
+                    (_, true, false) => t!(
                         "Nada en Windows (el driver ya es el correcto); solo cambia la conexión de la app y se prueba la placa.",
                         "Nothing in Windows (the driver is already right); only the app connection changes and the board is tested."
                     )
                     .into(),
                 };
                 ui.label(plan);
-                !(c == COM && vendor.is_none() && has_winusb)
+                available(c)
             }
             2 => {
                 heading(ui, t!("Aplicar y probar", "Apply and test"));
+                if !available(choice) {
+                    ok_line(
+                        ui,
+                        false,
+                        t!(
+                            "La conexión elegida ya no está disponible. Vuelva a Elegir.",
+                            "The selected connection is no longer available. Go back to Choose."
+                        ),
+                    );
+                    return false;
+                }
+                wz.choice = Some(choice);
                 // 1) Driver de Windows, si hace falta.
-                if needs_install {
-                    let Some(opt) = install_opt else {
+                if needs_install(choice) {
+                    let Some(opt) = install_opt(choice) else {
                         ok_line(ui, false, t!("No hay un paquete de driver para instalar", "There is no driver package to install"));
                         return false;
                     };
-                    ui.label(tf!("Hace falta cambiar el driver de Windows a: {}", "The Windows driver must be changed to: {}", opt.label));
+                    ui.label(t!("Seleccione el paquete que Windows debe instalar.", "Choose the package Windows should install."));
                     if self.driver_rx.is_some() {
                         ui.horizontal(|ui| {
                             ui.spinner();
@@ -582,6 +641,7 @@ impl App {
                     } else {
                         if let Some(Err(e)) = &self.last_driver_result {
                             ok_line(ui, false, e);
+                            driver_recovery(ui);
                             if ui
                                 .small_button(t!(
                                     "Hacerlo a mano (Administrador de dispositivos y guía)",
@@ -598,12 +658,27 @@ impl App {
                             hint(
                                 ui,
                                 t!(
-                                    "Esperando a que Windows termine de cambiar el driver (unos segundos)...",
-                                    "Waiting for Windows to finish switching the driver (a few seconds)..."
+                                    "Si el cambio aún no aparece, vuelva a conectar el K150 o reinicie si Windows lo solicita.",
+                                    "If the change is not detected yet, reconnect the K150 or restart if Windows asks."
                                 ),
                             );
-                        } else if ui.button(RichText::new(t!("Instalar driver ahora", "Install driver now")).strong()).clicked() {
-                            self.begin_driver_install(ctx, &opt);
+                            if ui.button(t!("Revisar paquetes", "Check driver packages")).clicked() {
+                                self.refresh_driver_options(true);
+                                self.last_driver_result = None;
+                            }
+                        } else {
+                            for (index, candidate) in self.driver_options.iter().enumerate() {
+                                if candidate.winusb != opt.winusb || candidate.service.is_empty() {
+                                    continue;
+                                }
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui.button(t!("Revisar e instalar…", "Review and install…")).clicked() {
+                                        self.driver_pick = index;
+                                        self.driver_confirm = true;
+                                    }
+                                    ui.label(&candidate.label);
+                                });
+                            }
                         }
                     }
                     return false;
@@ -622,15 +697,18 @@ impl App {
                             self.s.save();
                             wz.applied = true;
                         }
-                        _ => wz.applied = self.use_com_port(),
+                        _ if current == COM && ok => wz.applied = true,
+                        _ if self.adapter_com_port().is_some() => wz.applied = self.use_com_port(),
+                        _ => {}
                     }
                     self.board = None;
                     wz.ping_started = false;
                 }
                 if !wz.applied {
                     ok_line(ui, false, t!("No aparece el puerto COM del adaptador todavía", "The adapter's COM port has not shown up yet"));
-                    if ui.button(t!("Buscar de nuevo", "Scan again")).clicked() {
-                        wz.applied = false;
+                    if ui.button(t!("Elegir puerto y probar…", "Choose a port and test…")).clicked() {
+                        self.ports = protocol::list_ports_detailed();
+                        self.show_port = true;
                     }
                     return false;
                 }
@@ -892,15 +970,29 @@ impl App {
     }
 }
 
+fn driver_recovery(ui: &mut egui::Ui) {
+    if cfg!(windows) {
+        ui.hyperlink_to(
+            t!("Buscar un controlador compatible en Windows Update", "Find a compatible driver through Windows Update"),
+            "https://support.microsoft.com/en-gb/windows/hardware/drivers/automatically-get-recommended-and-updated-hardware-drivers",
+        );
+    }
+}
+
 /// Abre el Administrador de dispositivos sin que parpadee una ventana de comandos.
 fn open_device_manager() {
-    let mut command = std::process::Command::new("cmd");
-    command.args(["/C", "start", "", "devmgmt.msc"]);
+    #[cfg(not(windows))]
+    {
+        // Linux/macOS no tienen el Administrador de dispositivos de Windows.
+        return;
+    }
     #[cfg(windows)]
     {
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "start", "", "devmgmt.msc"]);
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
+        let _ = command.spawn();
     }
-    let _ = command.spawn();
 }

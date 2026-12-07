@@ -35,7 +35,7 @@ actual = la que coincide con la palabra bajo esa máscara.
 | Arranque | envía `'B'` y luego `0x03` (K150) | 0x0D5–0x0E4 |
 | UART | 8N1, SPBRG=0x12, TXSTA=0x24 (BRGH) | 0x0D8–0x0DF |
 | Velocidad | 19200 baudios, cristal de 6 MHz | ayuda microbrn.hlp (offsets 0x825C y 0x7711); 6 MHz/(16·19) ≈ 19737 |
-| Reinicio | pulso en DTR, polaridad elegible (menú "Reset Polarity") | menú del original; línea DTR **estimada** |
+| Reinicio | pulso en DTR, polaridad elegible (menú "Reset Polarity") | menú del original; línea DTR **confirmada en hardware** con polaridad positiva (`dtr_positive=true`): K150 tipo 3 y Prolific PL2303 en COM8, 39 operaciones correctas en 12F675, 16F887 y 16F628A según los logs de diagnóstico (2026-12-06); la polaridad negativa **no se ha probado** |
 | `'P'` | responde `'P'` y apaga salidas | 0x024 |
 | Tabla de comandos | `addwf PCL` en 0x034, comando > 25 → `'Q'` | 0x02F–0x04D |
 
@@ -48,7 +48,7 @@ actual = la que coincide con la palabra bajo esa máscara.
 | 4 | encender Vcc/Vpp | — | `'V'` | 0x0B4 |
 | 5 | apagar | — | `'v'` | 0x62A |
 | 6 | reiniciar voltajes | — | `'V'` | 0x605 |
-| 7 | programar ROM | cuenta (2 B, alto primero) | `'Y'`, luego `'Y'` por cada bloque de 32 bytes, final `'P'` o `'N'`+dirección(2)+dato(2) | 0x121 |
+| 7 | programar ROM | cuenta (2 B, alto primero) | `'Y'`, luego `'Y'` por cada bloque de 32 bytes, final `'P'` o `'N'`+dirección(2)+dato(2); **la `N`+dirección+dato también llega en lugar de la `Y` de un bloque** (observado en hardware, 12F675, 16F628A y 16F887, 2026-12-06; la dirección se infiere de los bytes `00 01` que quedaban en la línea, es decir 0001, en el primer bloque; la versión 0.4.2 ya lee y muestra esos 4 bytes) | 0x121 |
 | 8 | programar EEPROM | cuenta en bytes (2 B) | `'Y'`, pares de bytes con `'Y'`, **un par extra** al final → `'P'` | 0x188 |
 | 9 | ID y fusibles (12/14 bits) | 24 bytes | `'Y'` | 0x1A5 / 0x7A8 |
 | 10 | calibración | cal (2) + fusible (2) | `'Y'`, `'C'` falla cal, `'F'` falla fusible | 0x4F4 |
@@ -164,7 +164,9 @@ Reinicio (DTR) → `'B'`+firmware → `'P'` → 3 (configurar) → 4 (Vpp) → o
 
 * Programar: [conservar OSCCAL leyendo la configuración] → borrar (14) + ciclo (6) si es
   Flash; si no, blank check (15) salvo "Ignorar blank check" → ROM (7, rellenada a
-  múltiplos de 16 palabras) → 6 → EEPROM (8) → 6 → ID/fusibles (9 o 17) → 6 → verificar
+  múltiplos de 16 palabras) → 6 → EEPROM (8; en 12/14 bits con ProgramDelay mínimo 100: 5 → 3 → 4
+  antes y después, porque con 50 un 16F628A real escribía datos de EEPROM en la memoria de programa
+  y con 100 verificó, diciembre de 2026) → 6 si no se reconfiguró → ID/fusibles (9 o 17) → 6 → verificar
   (leer y comparar, ignorando la palabra de calibración y los bits de fusibles sin opción).
 * Leer: 11, 12, 13. Verificar: leer y comparar. Borrar: 14. Blank: 15 y 16.
 * Info del chip: 13, 20, 21.

@@ -2,7 +2,7 @@
   "name": "picbrncraft",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "icon": "icon.png",
   "publisher": "local",
   "license": "MIT",
@@ -15,6 +15,9 @@
     "commands": [
       { "command": "k150.program", "title": "%command.program%" },
       { "command": "k150.programPyxPic", "title": "%command.programPyxPic%", "icon": "$(zap)" },
+      { "command": "k150.flash", "title": "%command.flash%", "icon": "$(zap)" },
+      { "command": "k150.configureFuses", "title": "%command.configureFuses%" },
+      { "command": "k150.buildAndFlash", "title": "%command.buildAndFlash%", "icon": "$(tools)" },
       { "command": "k150.verify", "title": "%command.verify%" },
       { "command": "k150.read", "title": "%command.read%" },
       { "command": "k150.erase", "title": "%command.erase%" },
@@ -24,11 +27,16 @@
       { "command": "k150.selectPort", "title": "%command.selectPort%" },
       { "command": "k150.showFuses", "title": "%command.showFuses%" },
       { "command": "k150.openApp", "title": "%command.openApp%" },
+      { "command": "k150.openLogs", "title": "%command.openLogs%" },
       { "command": "k150.voltageTest", "title": "%command.voltageTest%" }
     ],
     "menus": {
       "commandPalette": [
         { "command": "k150.programPyxPic", "when": "false" }
+      ],
+      "editor/title": [
+        { "command": "k150.flash", "when": "resourceExtname =~ /^\\.(hex|py|bas|c|s|asm)$/i", "group": "navigation@90" },
+        { "command": "k150.buildAndFlash", "when": "resourceExtname =~ /^\\.(py|bas|c|s|asm)$/i", "group": "navigation@91" }
       ],
       "explorer/context": [
         { "command": "k150.program", "when": "resourceExtname =~ /\\.hex$/i", "group": "k150" },
@@ -46,6 +54,7 @@
         "k150.powerSequence": { "type": "string", "default": "", "enum": ["", "Vcc", "VccVpp1", "VccVpp2", "Vpp1Vcc", "Vpp2Vcc", "VccFastVpp1", "VccFastVpp2", "Vpp1FastVcc", "Vpp2FastVcc"], "description": "%config.powerSequence%" },
         "k150.programDelay": { "type": "number", "default": 0, "description": "%config.programDelay%" },
         "k150.usbDirect": { "type": "boolean", "default": false, "description": "%config.usbDirect%" },
+        "k150.fuses": { "type": "object", "default": {}, "additionalProperties": { "type": "string" }, "description": "%config.fuses%" },
         "k150.simulate": { "type": "boolean", "default": false, "description": "%config.simulate%" },
         "k150.verifyAfterProgram": { "type": "boolean", "default": true, "description": "%config.verifyAfterProgram%" },
         "k150.eraseBeforeProgram": { "type": "boolean", "default": true, "description": "%config.eraseBeforeProgram%" }

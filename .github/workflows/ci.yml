@@ -73,3 +73,41 @@ jobs:
           path: |
             app/target/debug/PicBrnCraft.exe
             app/target/debug/PicBrnCraft.pdb
+
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dependencias Linux
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libx11-dev libxkbcommon-dev libwayland-dev
+      - name: Rust estable
+        run: rustup update stable && rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/target
+          key: cargo-linux-${{ hashFiles('app/Cargo.lock', 'app/.cargo/config.toml') }}
+      - name: Formato
+        run: cargo fmt --check
+      - name: Pruebas
+        run: cargo test --locked
+      - name: Compilar
+        run: cargo build --release --locked
+      - name: Empaquetar Linux
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          mkdir -p ../dist/PicBrnCraft
+          cp target/release/PicBrnCraft ../dist/PicBrnCraft/
+          cp packaging/linux/99-picbrncraft.rules ../dist/PicBrnCraft/
+          tar -czf "../dist/PicBrnCraft-${version}-linux-x86_64.tar.gz" -C ../dist/PicBrnCraft PicBrnCraft 99-picbrncraft.rules
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PicBrnCraft-linux
+          path: dist/PicBrnCraft-*-linux-x86_64.tar.gz
+          if-no-files-found: error
