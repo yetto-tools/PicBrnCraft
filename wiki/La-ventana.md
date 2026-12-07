@@ -15,7 +15,7 @@
 
 ## Botones y zona central
 
-Asistente, Programar, Leer, Verificar, Borrar, Blank, Cargar, Guardar, CALIB, Fusibles, Recargar, Fusionar e Info chip. Las pestañas **ROM**, **EEPROM** y **Configuración** muestran la memoria.
+Asistente, Programar, Leer, Verificar HEX, Borrar, Verificar PIC, Cargar, Guardar, CALIB, Fusibles, Recargar, Fusionar e Info chip. Las pestañas **ROM**, **EEPROM** y **Configuración** muestran la memoria.
 
 ![Pestaña Configuración con el significado de cada fusible](img/configuracion.png)
 

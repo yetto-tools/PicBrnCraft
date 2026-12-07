@@ -24,3 +24,9 @@ PyxPic (0.1.35 o posterior) usa esta extensión para su sección **Grabador K150
 - Paleta de comandos: `PicBrnCraft: Programar`, `Verificar`, `Leer`, `Borrar`, `Comprobar si está en blanco`, `Leer ID`, `Elegir chip`, `Elegir puerto serie`, `Ver fusibles` (abre una pestaña con la tabla de fusibles y opciones), `Prueba de voltajes`.
 - Clic derecho sobre un `.hex` en el explorador: Programar / Verificar.
 - Si el archivo abierto es un `.asm` o `.c`, se usa el `.hex` del mismo nombre.
+
+## Grabar, grabar y compilar, y fusibles
+
+- **Grabar** (`PicBrnCraft: Grabar`, botón ⚡ de la barra de estado y del editor): graba el `.hex` ya compilado del archivo activo (`.py`, `.bas`, `.c`, `.asm` o el propio `.hex`). No compila.
+- **Grabar y compilar** (botón 🛠): compila con PyxPic y graba el resultado. Necesita la extensión PyxPic IDE, que es la que compila; sin ella el botón no aparece.
+- **Fusibles** (`PicBrnCraft: Configurar los fusibles del chip`, o el botón «Configurar fusibles…» del aviso de grabar): se elige cada fusible del chip y se guarda en el proyecto, en `.vscode/settings.json` (`k150.fuses`, por chip, p. ej. `{ "12F675": "31C4" }`). Al grabar y verificar esas palabras mandan sobre las del HEX (`--fuses` en la CLI); sin nada guardado se usan las del HEX. La lista parte de los valores del chip recién borrado.

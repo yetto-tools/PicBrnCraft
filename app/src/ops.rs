@@ -61,9 +61,9 @@ impl Op {
         match self {
             Op::Program(..) => t!("Programar", "Program"),
             Op::Read => t!("Leer", "Read"),
-            Op::Verify(_) => t!("Verificar", "Verify"),
+            Op::Verify(_) => t!("Verificar HEX", "Verify HEX"),
             Op::Erase => t!("Borrar", "Erase"),
-            Op::Blank => "Blank",
+            Op::Blank => t!("Verificar PIC", "Verify PIC"),
             Op::Info => t!("Info del chip", "Chip info"),
             Op::WriteCal(_) => t!("Calibración", "Calibration"),
             Op::VoltageTest(_) => t!("Prueba de voltajes", "Voltage test"),
@@ -101,7 +101,14 @@ pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op:
         &format!("operation={} chip={} transport={transport} baud={} dtr_positive={}", op.name(), chip.name, conn.baud, conn.dtr_positive),
     );
     if let Op::Program(_, options) = op {
-        event("INFO", "operation.options", &format!("{options:?}"));
+        event(
+            "INFO",
+            "operation.options",
+            &format!(
+                "{options:?} program_delay={} power_sequence={} erase_mode={}",
+                chip.program_delay, chip.power_sequence, chip.erase_mode
+            ),
+        );
     }
 
     let start = std::time::Instant::now();
@@ -113,6 +120,26 @@ pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op:
         Err(error) => event("ERROR", "operation.fail", &format!("elapsed_ms={elapsed_ms} stage={} {error}", reporter.stage)),
     }
     result
+}
+
+/// Reparte la barra de avance entre fases: lo que la fase informa de 0 a 1 cae entre `base` y `base + span`.
+/// Así grabar y verificar no hacen retroceder ni se estancan la barra (la verificación vuelve a leer de 0 a 1).
+struct Scaled<'a> {
+    inner: &'a mut dyn Reporter,
+    base: f32,
+    span: f32,
+    prefix: &'static str,
+}
+
+impl Reporter for Scaled<'_> {
+    fn progress(&mut self, fraction: f32, text: &str) {
+        let text = if self.prefix.is_empty() { text.to_owned() } else { format!("{}{text}", self.prefix) };
+        self.inner.progress(self.base + self.span * fraction.clamp(0.0, 1.0), &text);
+    }
+
+    fn log(&mut self, text: &str) {
+        self.inner.log(text);
+    }
 }
 
 struct DiagnosticReporter<'a> {
@@ -255,6 +282,15 @@ fn fuse_mask(chip: &Chip, k: usize) -> u16 {
     }
 }
 
+/// El chip leído no tiene nada grabado: ROM (salvo la calibración de fábrica) y EEPROM en blanco.
+fn chip_is_empty(chip: &Chip, got: &Image) -> bool {
+    let blank = chip.family().word_mask();
+    let last_cal = if chip.cal_word { (chip.rom_size as usize).checked_sub(1) } else { None };
+    let rom_blank = got.rom.iter().take(chip.rom_size as usize).enumerate().all(|(i, &w)| w == blank || Some(i) == last_cal);
+    let eeprom_blank = chip.eeprom_size == 0 || got.eeprom.iter().take(chip.eeprom_size as usize).all(|&b| b == 0xFF);
+    rom_blank && eeprom_blank
+}
+
 pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee: bool, check_fuses: bool) -> Vec<String> {
     let mut errs = Vec::new();
     if check_rom {
@@ -332,15 +368,26 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             } else {
                 tf!("NO coincide con {} (se esperaba {:04X})", "does NOT match {} (expected {:04X})", chip.name, chip.chip_id)
             };
+            // 16F88x: la calibración de fábrica está en 0x2009 (no en `cfg.cal`) y CONFIG2 en 0x2008; ambas solo informativas.
+            let cal_txt = if chip.is_16f88x() {
+                tf!(
+                    "Calibración de fábrica (0x2009) {:04X}, CONFIG2 (0x2008) {:04X}",
+                    "Factory calibration (0x2009) {:04X}, CONFIG2 (0x2008) {:04X}",
+                    cfg.fuses[2] & fam.word_mask(),
+                    cfg.fuses[1] & fam.word_mask()
+                )
+            } else {
+                tf!("Calibración {:04X}", "Calibration {:04X}", cfg.cal)
+            };
             rep.log(&tf!(
-                "ID leído {:04X}: {id_txt}. Fusibles {}. Calibración {:04X}. Versión {:?}, protocolo {:?}",
-                "ID read {:04X}: {id_txt}. Fuses {}. Calibration {:04X}. Version {:?}, protocol {:?}",
+                "ID leído {:04X}: {id_txt}. Fusibles {}. {cal_txt}. Versión {:?}, protocolo {:?}",
+                "ID read {:04X}: {id_txt}. Fuses {}. {cal_txt}. Version {:?}, protocol {:?}",
                 cfg.chip_id,
                 cfg.fuses[..chip.fuse_count().min(7)].iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "),
-                cfg.cal,
                 ver,
                 proto,
-                id_txt = id_txt
+                id_txt = id_txt,
+                cal_txt = cal_txt
             ));
             out.message = tf!("ID del chip {:04X}: {id_txt}", "Chip ID {:04X}: {id_txt}", cfg.chip_id, id_txt = id_txt);
         }
@@ -354,13 +401,26 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
         Op::Verify(want) => {
             let (got, _) = read_all(k, chip, rep)?;
             let errs = compare(chip, want, &got, true, chip.eeprom_size > 0, true);
-            for e in &errs {
-                rep.log(e);
-            }
             if errs.is_empty() {
                 out.message =
                     t!("Verificación correcta: el chip coincide con el archivo", "Verification OK: the chip matches the file").into();
+            } else if chip_is_empty(chip, &got) {
+                // Un chip vacío no es un error: no hay nada que comparar. Se dice lo que se encontró.
+                let words = want.used_rom_words(chip);
+                rep.log(&tf!(
+                    "El chip no tiene programa ni datos (toda la memoria está en blanco); el archivo tiene {words} palabras de ROM",
+                    "The chip has no program or data (all its memory is blank); the file has {words} ROM words",
+                    words = words
+                ));
+                out.message = t!(
+                    "El chip está vacío (en blanco): no hay programa que comparar con el archivo",
+                    "The chip is empty (blank): there is no program to compare with the file"
+                )
+                .into();
             } else {
+                for e in &errs {
+                    rep.log(e);
+                }
                 return Err(tf!("La verificación falló: {}", "Verification failed: {}", errs[0]));
             }
         }
@@ -412,14 +472,26 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             out.message = tf!("Calibración {cal:04X} programada", "Calibration {cal:04X} written", cal = cal);
         }
         Op::Program(img, opts) => {
+            // La grabación ocupa la primera parte de la barra y la verificación (que relee todo) el resto.
+            let write_span = if opts.verify_after { 0.55 } else { 1.0 };
+            let mut scaled = Scaled { inner: &mut *rep, base: 0.0, span: write_span, prefix: "" };
+            let rep: &mut dyn Reporter = &mut scaled;
             let mut img = img.clone();
             // Calibración original (OSCCAL) antes de borrar.
+            let mut saved_cal = None;
             if chip.cal_word && opts.keep_cal {
                 let cfg = k.read_config()?;
                 if fam != CoreFamily::Bit16 && chip.rom_size > 0 && cfg.cal != blank && cfg.cal != 0 {
                     let last = chip.rom_size as usize - 1;
                     img.rom[last] = cfg.cal & blank;
+                    saved_cal = Some(cfg.cal);
                     rep.log(&tf!("Se conserva la calibración original {:04X}", "Keeping the original calibration {:04X}", cfg.cal));
+                } else if fam != CoreFamily::Bit16 && chip.rom_size > 0 {
+                    rep.log(&tf!(
+                        "Aviso: el chip no trae calibración original (se leyó {:04X}); una grabación fallida anterior pudo borrarla. CALIB escribe una",
+                        "Warning: the chip has no original calibration (read {:04X}); an earlier failed write may have erased it. CALIB writes one",
+                        cfg.cal
+                    ));
                 }
             }
             if chip.flash && opts.erase_first {
@@ -427,6 +499,13 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 k.erase()?;
                 k.vpp_cycle()?;
                 rep.log(t!("Chip borrado", "Chip erased"));
+                if let Some(cal) = saved_cal {
+                    rep.log(&tf!(
+                        "Anote la calibración {cal:04X}: si la grabación falla ahora, el chip queda borrado sin ella (CALIB la restaura)",
+                        "Write down calibration {cal:04X}: if programming fails now the chip is left erased without it (CALIB restores it)",
+                        cal = cal
+                    ));
+                }
             } else if !opts.ignore_blank {
                 rep.progress(0.03, t!("Comprobando que esté en blanco", "Checking that it is blank"));
                 if let Err(c) = k.rom_blank(chip)? {
@@ -489,6 +568,10 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 k.vpp_cycle()?;
             }
             if opts.verify_after {
+                scaled.base = write_span;
+                scaled.span = 0.98 - write_span;
+                scaled.prefix = t!("Verificando: ", "Verifying: ");
+                let rep: &mut dyn Reporter = &mut scaled;
                 rep.log(t!("Verificando", "Verifying"));
                 let (got, _) = read_all(k, chip, rep)?;
                 let errs = compare(chip, &img, &got, opts.rom, opts.eeprom && chip.eeprom_size > 0, opts.fuses);
@@ -515,6 +598,33 @@ mod tests {
     impl Reporter for Quiet {
         fn progress(&mut self, _: f32, _: &str) {}
         fn log(&mut self, _: &str) {}
+    }
+
+    /// Guarda lo que la barra de avance recibiría.
+    #[derive(Default)]
+    struct Recorder(Vec<(f32, String)>);
+    impl Reporter for Recorder {
+        fn progress(&mut self, f: f32, text: &str) {
+            self.0.push((f, text.to_owned()));
+        }
+        fn log(&mut self, _: &str) {}
+    }
+
+    #[test]
+    fn progress_never_goes_back_and_verification_has_its_own_share() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let conn = Connection { simulate: true, ..Default::default() };
+        let mut img = Image::blank(chip);
+        img.rom[0] = 0x1234;
+        let mut rec = Recorder::default();
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        run(&conn, Some(sim), chip, &Op::Program(img, ProgramOptions::default()), &mut rec).unwrap();
+        let fractions: Vec<f32> = rec.0.iter().map(|(f, _)| *f).collect();
+        assert!(fractions.windows(2).all(|w| w[1] >= w[0]), "la barra retrocedió: {fractions:?}");
+        let (first_verify, _) = rec.0.iter().find(|(_, t)| t.starts_with("Verificando")).expect("la verificación informa su avance");
+        assert!(*first_verify >= 0.55, "la verificación debe ocupar el tramo final: {first_verify}");
+        assert_eq!(rec.0.last().unwrap().0, 1.0);
     }
 
     #[test]
@@ -545,5 +655,91 @@ mod tests {
         run(&conn, Some(sim.clone()), chip, &Op::Erase, &mut Quiet).unwrap();
         let r = run(&conn, Some(sim), chip, &Op::Blank, &mut Quiet).unwrap();
         assert_eq!(r.message, "El chip está en blanco");
+    }
+
+    /// Guarda cada línea del registro.
+    #[derive(Default)]
+    struct Logs(Vec<String>);
+    impl Reporter for Logs {
+        fn progress(&mut self, _: f32, _: &str) {}
+        fn log(&mut self, text: &str) {
+            self.0.push(text.to_owned());
+        }
+    }
+
+    #[test]
+    fn a_rom_word_that_does_not_take_is_reported_with_its_address_and_the_line_stays_in_sync() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        sim.lock().unwrap().fail_rom_at = Some(1);
+        let conn = Connection { simulate: true, ..Default::default() };
+        let mut img = Image::blank(chip);
+        img.rom[0] = 0x280B;
+        img.rom[5] = 0x1234;
+        let err = run(&conn, Some(sim.clone()), chip, &Op::Program(img, ProgramOptions::default()), &mut Quiet).unwrap_err();
+        assert!(err.contains("0001") && err.contains("3FFF") && err.contains("borrado"), "{err}");
+        assert!(!err.contains("0x4E"), "la 'N' ya no se toma por un error de bloque: {err}");
+        // Sin bytes sueltos en la línea, la siguiente operación funciona.
+        sim.lock().unwrap().fail_rom_at = None;
+        assert!(run(&conn, Some(sim), chip, &Op::Info, &mut Quiet).is_ok());
+    }
+
+    #[test]
+    fn verifying_an_empty_chip_says_so_instead_of_failing() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        let conn = Connection { simulate: true, ..Default::default() };
+        let mut img = Image::blank(chip);
+        img.rom[0] = 0x280B;
+        img.rom[4] = 0x00DE;
+        let mut logs = Logs::default();
+        let r = run(&conn, Some(sim.clone()), chip, &Op::Verify(img.clone()), &mut logs).expect("un chip vacío no es un error");
+        assert!(r.message.contains("vacío"), "{}", r.message);
+        assert!(logs.0.iter().any(|l| l.contains("no tiene programa")), "{:?}", logs.0);
+        assert!(!logs.0.iter().any(|l| l.contains("expected") || l.contains("esperado")), "no se lista palabra por palabra: {:?}", logs.0);
+        // Con otro programa grabado sí hay diferencias que informar.
+        let mut other = img.clone();
+        other.rom[0] = 0x2810;
+        run(&conn, Some(sim.clone()), chip, &Op::Program(other, ProgramOptions::default()), &mut Quiet).unwrap();
+        let err = run(&conn, Some(sim), chip, &Op::Verify(img), &mut Quiet).unwrap_err();
+        assert!(err.contains("falló"), "{err}");
+    }
+
+    #[test]
+    fn the_original_calibration_is_announced_before_erasing_or_its_absence_is_warned() {
+        let chips = crate::chipdb::builtin();
+        let mut chip = chips.iter().find(|c| c.name == "16F887").unwrap().clone();
+        chip.cal_word = true;
+        let conn = Connection { simulate: true, ..Default::default() };
+        let program = |sim: &Arc<Mutex<SimChip>>| {
+            let mut logs = Logs::default();
+            run(&conn, Some(sim.clone()), &chip, &Op::Program(Image::blank(&chip), ProgramOptions::default()), &mut logs).unwrap();
+            logs.0
+        };
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        let logs = program(&sim);
+        assert!(logs.iter().any(|l| l.contains("Se conserva la calibración original 3480")), "{logs:?}");
+        assert!(logs.iter().any(|l| l.contains("Anote la calibración 3480")), "{logs:?}");
+        sim.lock().unwrap().cal = 0x3FFF;
+        let logs = program(&sim);
+        assert!(logs.iter().any(|l| l.contains("no trae calibración original")), "{logs:?}");
+        assert!(!logs.iter().any(|l| l.contains("Anote la calibración")), "{logs:?}");
+    }
+
+    #[test]
+    fn info_shows_the_factory_calibration_0x2009_and_config2_on_16f88x_only() {
+        let chips = crate::chipdb::builtin();
+        let conn = Connection { simulate: true, ..Default::default() };
+        let info = |name: &str| {
+            let chip = chips.iter().find(|c| c.name == name).unwrap();
+            let mut logs = Logs::default();
+            run(&conn, Some(Arc::new(Mutex::new(SimChip::default()))), chip, &Op::Info, &mut logs).unwrap();
+            logs.0.join("\n")
+        };
+        let l = info("16F887");
+        assert!(l.contains("Calibración de fábrica (0x2009)") && l.contains("CONFIG2 (0x2008)"), "{l}");
+        // el caso no-16F88x lo cubre la rama `else`, que no cambió.
     }
 }

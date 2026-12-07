@@ -43,6 +43,8 @@ Options:
   --no-erase         Do not erase before programming
   --no-verify        Do not verify after programming
   --ignore-blank     Do not blank check non-Flash chips
+  --fuses 31C4[,..]  Configuration word(s) to use instead of the HEX ones (hex, comma-separated)
+  --accept-config2   16F88x: program even if the HEX asks for a CONFIG2 other than 3FFF (the board cannot write it)
   --no-eeprom / --no-fuses / --no-rom
   --power Vpp1Vcc    Override PowerSequence (Vcc, VccVpp1, VccVpp2, Vpp1Vcc,
                      Vpp2Vcc, VccFastVpp1, VccFastVpp2, Vpp1FastVcc, Vpp2FastVcc)
@@ -86,6 +88,8 @@ Opciones:
   --no-erase         No borrar antes de programar
   --no-verify        No verificar después de programar
   --ignore-blank     No comprobar blanco en chips no Flash
+  --fuses 31C4[,..]  Palabra(s) de configuración que mandan sobre las del HEX (hex, separadas por coma)
+  --accept-config2   16F88x: programar aunque el HEX pida un CONFIG2 distinto de 3FFF (la placa no lo graba)
   --no-eeprom / --no-fuses / --no-rom
   --power Vpp1Vcc    Cambia PowerSequence (Vcc, VccVpp1, VccVpp2, Vpp1Vcc,
                      Vpp2Vcc, VccFastVpp1, VccFastVpp2, Vpp1FastVcc, Vpp2FastVcc)
@@ -104,8 +108,21 @@ struct Args {
 
 fn parse(args: &[String]) -> Args {
     let mut a = Args { cmd: String::new(), positional: vec![], flags: Default::default() };
-    let with_value =
-        ["--port", "--baud", "--cid", "--chip", "--power", "--delay", "--seconds", "--hwid", "--inf", "--result", "--vid", "--pid"];
+    let with_value = [
+        "--port",
+        "--baud",
+        "--cid",
+        "--chip",
+        "--power",
+        "--delay",
+        "--seconds",
+        "--hwid",
+        "--inf",
+        "--result",
+        "--vid",
+        "--pid",
+        "--fuses",
+    ];
     let mut i = 0;
     while i < args.len() {
         let s = &args[i];
@@ -477,10 +494,31 @@ pub fn main(args: &[String]) -> i32 {
         "vtest" => Op::VoltageTest(a.flags.get("--seconds").and_then(|s| s.parse().ok()).unwrap_or(10)),
         "program" | "verify" => {
             let Some(f) = &file else { return fail(t!("Falta el archivo .hex", "The .hex file is missing")) };
-            let img = match hexfile::load_file(&chip, std::path::Path::new(f)) {
+            let mut img = match hexfile::load_file(&chip, std::path::Path::new(f)) {
                 Ok((img, _, _)) => img,
                 Err(e) => return fail(&e),
             };
+            // --fuses 31C4[,xxxx]: palabras de configuración que mandan sobre las del HEX (las guarda el proyecto).
+            if let Some(list) = a.flags.get("--fuses").filter(|l| !l.is_empty()) {
+                let words: Result<Vec<u16>, _> =
+                    list.split([',', ' ']).filter(|w| !w.is_empty()).map(|w| u16::from_str_radix(w, 16)).collect();
+                match words {
+                    Ok(w) if !w.is_empty() && w.len() <= img.fuses.len() => {
+                        let mask = chip.family().word_mask();
+                        for (slot, word) in img.fuses.iter_mut().zip(w) {
+                            *slot = word & mask;
+                        }
+                    }
+                    _ => {
+                        return fail(&tf!(
+                            "--fuses '{list}' no es válido: hasta {n} palabras hexadecimales separadas por coma",
+                            "--fuses '{list}' is not valid: up to {n} hexadecimal words separated by commas",
+                            list = list,
+                            n = img.fuses.len()
+                        ))
+                    }
+                }
+            }
             if a.cmd == "verify" {
                 Op::Verify(img)
             } else {
@@ -493,6 +531,29 @@ pub fn main(args: &[String]) -> i32 {
                     ignore_blank: a.flags.contains_key("--ignore-blank"),
                     keep_cal: true,
                 };
+                // Como la ventana: si el HEX pide un CONFIG2 que la placa no graba, hay que aceptarlo expresamente.
+                if let (Some(c2), true) = (img.config2, opts.fuses) {
+                    if chip.is_16f88x() && !chip.config2_is_default(c2) && !a.flags.contains_key("--accept-config2") {
+                        let msg = tf!(
+                            "El HEX pide CONFIG2 (0x2008) = {c2:04X}, que la placa no graba: el chip quedará con 3FFF (BOR 4,0 V y sin protección de escritura). Repita con --accept-config2 para programar de todos modos.",
+                            "The HEX asks for CONFIG2 (0x2008) = {c2:04X}, which the board cannot write: the chip will be left with 3FFF (BOR 4.0 V, no write protection). Repeat with --accept-config2 to program anyway.",
+                            c2 = c2
+                        );
+                        crate::diagnostics::event("ERROR", "cli.error", &msg);
+                        if json {
+                            println!(
+                                "{}",
+                                json!({"type":"result","ok":false,"message":msg,"needs_config2":true,"config2":format!("{c2:04X}")})
+                            );
+                        } else {
+                            eprintln!(
+                                "
+Error: {msg}"
+                            );
+                        }
+                        return 1;
+                    }
+                }
                 Op::Program(img, opts)
             }
         }

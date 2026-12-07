@@ -1,5 +1,5 @@
 //! Ventana principal: botones a la izquierda como el original (Programar, Leer,
-//! Verificar, Blank, Cargar, Guardar, CALIB, Fusibles, Recargar, Fusionar),
+//! Verificar HEX, Verificar PIC, Cargar, Guardar, CALIB, Fusibles, Recargar, Fusionar),
 //! vista de memoria al centro, selector de chip y zócalo a la derecha.
 
 use crate::chipdb::{self, Chip};
@@ -69,8 +69,16 @@ struct Shot {
 }
 
 /// El título de la ventana en el idioma actual.
-pub fn window_title() -> &'static str {
-    t!("PicBrnCraft — programador PIC para K150", "PicBrnCraft — PIC programmer for K150")
+/// Versión visible: `0.4.1` o `0.4.1 (a1b2c3d)`; el commit distingue los builds de prueba de la misma versión (`+` = con cambios sin commitear).
+pub fn version_label() -> String {
+    match option_env!("PICBRNCRAFT_BUILD") {
+        Some(b) if !b.is_empty() => format!("{} ({b})", env!("CARGO_PKG_VERSION")),
+        _ => env!("CARGO_PKG_VERSION").to_string(),
+    }
+}
+
+pub fn window_title() -> String {
+    format!("PicBrnCraft {} — {}", version_label(), t!("programador PIC para K150", "PIC programmer for K150"))
 }
 
 pub struct App {
@@ -703,15 +711,7 @@ impl App {
     fn use_com_port(&mut self) -> bool {
         self.s.simulate = false;
         self.s.usb_direct = false;
-        let adapter = self.presence.adapter.as_ref().map(|(v, p, _)| (*v, *p));
-        let port = serialport::available_ports().ok().and_then(|ports| {
-            ports.into_iter().find_map(|p| match p.port_type {
-                serialport::SerialPortType::UsbPort(u) if Some((u.vid, u.pid)) == adapter || adapter.is_none() && u.vid == 0x067B => {
-                    Some(p.port_name)
-                }
-                _ => None,
-            })
-        });
+        let port = self.adapter_com_port();
         let found = port.is_some();
         match port {
             Some(name) => {
@@ -733,6 +733,18 @@ impl App {
         self.s.save();
         self.ports = protocol::list_ports_detailed();
         found
+    }
+
+    fn adapter_com_port(&self) -> Option<String> {
+        let adapter = self.presence.adapter.as_ref().map(|(v, p, _)| (*v, *p));
+        serialport::available_ports().ok().and_then(|ports| {
+            ports.into_iter().find_map(|p| match p.port_type {
+                serialport::SerialPortType::UsbPort(u) if Some((u.vid, u.pid)) == adapter || adapter.is_none() && u.vid == 0x067B => {
+                    Some(p.port_name)
+                }
+                _ => None,
+            })
+        })
     }
 
     /// Lista de drivers de Windows para el adaptador detectado; elige el que está en uso.
@@ -770,8 +782,8 @@ impl App {
                     )
                 } else {
                     t!(
-                        "No hay un driver serie del fabricante instalado para este adaptador; abra el asistente para ver las opciones.",
-                        "No vendor serial driver is installed for this adapter; open the wizard to see the options."
+                        "No hay un driver COM del fabricante instalado para este adaptador. Reinstale el driver Prolific o use USB directo.",
+                        "No vendor COM driver is installed for this adapter. Reinstall the Prolific driver or use direct USB."
                     )
                 }
                 .into(),
@@ -976,8 +988,21 @@ impl App {
             return (true, t!("Simulador: no usa la placa", "Simulator: the board is not used").into());
         }
         let Some((_, _, svc)) = &self.presence.adapter else {
+            if !self.s.usb_direct && self.presence.present {
+                return (true, tf!("Puerto {} disponible", "Port {} is available", self.s.port));
+            }
             return (false, t!("No se detecta el adaptador USB del K150", "The K150 USB adapter was not found").into());
         };
+        if cfg!(windows) && svc.is_empty() {
+            return (
+                false,
+                t!(
+                    "Windows detecta el adaptador, pero no tiene un controlador asignado.",
+                    "Windows detects the adapter, but no driver is assigned."
+                )
+                .into(),
+            );
+        }
         let winusb = svc.eq_ignore_ascii_case("winusb") || !cfg!(windows);
         match (self.s.usb_direct, winusb) {
             (true, true) => (true, t!("USB directo con WinUSB: correcto", "Direct USB with WinUSB: OK").into()),
@@ -1112,12 +1137,15 @@ impl App {
                         ui.label(RichText::new(mark).color(color)).on_hover_text(&text);
                         let installing = self.driver_rx.is_some();
                         let want_winusb = self.s.usb_direct;
+                        let has_com_driver = self.driver_options.iter().any(|o| !o.winusb);
                         let label = if installing {
                             t!("Instalando...", "Installing...")
                         } else if direct_change_available && want_winusb {
                             t!("Preparar USB directo", "Set up direct USB")
-                        } else if direct_change_available {
+                        } else if direct_change_available && has_com_driver {
                             t!("Restaurar puerto COM", "Restore COM port")
+                        } else if direct_change_available {
+                            t!("Usar USB directo", "Use direct USB")
                         } else if ok {
                             t!("Cambiar...", "Change...")
                         } else {
@@ -1132,8 +1160,22 @@ impl App {
                             ))
                             .clicked()
                         {
-                            if direct_change_available {
+                            if direct_change_available && want_winusb {
                                 self.prepare_driver_action(want_winusb);
+                            } else if direct_change_available && has_com_driver {
+                                self.prepare_driver_action(want_winusb);
+                            } else if direct_change_available && !want_winusb && !has_com_driver {
+                                self.s.usb_direct = true;
+                                self.s.simulate = false;
+                                self.s.save();
+                                self.push_log(
+                                    t!(
+                                        "WinUSB ya está instalado. PicBrnCraft usará USB directo; para volver a COM hay que reinstalar el driver Prolific.",
+                                        "WinUSB is already installed. PicBrnCraft will use direct USB; reinstall the Prolific driver to return to COM."
+                                    )
+                                    .into(),
+                                    OKGREEN,
+                                );
                             } else {
                                 self.open_wizard(wizard::Kind::Driver);
                             }
@@ -1400,8 +1442,8 @@ impl App {
                 let items: [(&str, Op); 5] = [
                     (t!("Programar", "Program"), Op::Program(self.image.clone(), self.program_options())),
                     (t!("Leer", "Read"), Op::Read),
-                    (t!("Verificar", "Verify"), Op::Verify(self.image.clone())),
-                    (t!("¿En blanco?", "Blank check"), Op::Blank),
+                    (t!("Verificar HEX", "Verify HEX"), Op::Verify(self.image.clone())),
+                    (t!("Verificar PIC", "Verify PIC"), Op::Blank),
                     (t!("Leer info del chip", "Read chip info"), Op::Info),
                 ];
                 for (label, op) in items {
@@ -1452,6 +1494,17 @@ impl App {
                 }
             });
             ui.menu_button(t!("Opciones", "Options"), |ui| {
+                ui.menu_button("Driver", |ui| {
+                    if ui.button(t!("Configurar conexión…", "Set up connection…")).clicked() {
+                        ui.close_menu();
+                        self.open_wizard(wizard::Kind::Driver);
+                    }
+                    if ui.button(t!("Ajustes avanzados…", "Advanced settings…")).clicked() {
+                        ui.close_menu();
+                        self.ports = protocol::list_ports_detailed();
+                        self.show_port = true;
+                    }
+                });
                 ui.checkbox(&mut self.edit_hex, t!("Edición del visor (RW)", "Viewer editing (RW)"));
                 if ui.button(t!("Editar fusibles...", "Edit fuses...")).clicked() {
                     ui.close_menu();
@@ -1530,6 +1583,10 @@ impl App {
                 } else {
                     ui.label(t!("Registro de diagnóstico no disponible", "Diagnostics log unavailable"));
                 }
+                if ui.button(t!("Abrir carpeta de registros", "Open logs folder")).clicked() {
+                    crate::diagnostics::open_dir();
+                    ui.close_menu();
+                }
                 ui.menu_button(t!("Asistentes", "Wizards"), |ui| {
                     if ui.button(t!("Configurar el K150 (primer uso)", "Set up the K150 (first use)")).clicked() {
                         ui.close_menu();
@@ -1579,7 +1636,7 @@ impl App {
                     if let Err(e) = crate::i18n::choose(value) {
                         self.push_log(tf!("No se pudo guardar el idioma: {e}", "Could not save the language: {e}", e = e), BAD);
                     }
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title().into()));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title()));
                     if self.busy.is_none() {
                         self.status = t!("Listo", "Ready").into();
                     }
@@ -1592,7 +1649,7 @@ impl App {
                     if let Err(e) = crate::i18n::choose_pack(&p.code) {
                         self.push_log(tf!("No se pudo guardar el idioma: {e}", "Could not save the language: {e}"), BAD);
                     }
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title().into()));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title()));
                     if self.busy.is_none() {
                         self.status = t!("Listo", "Ready").into();
                     }
@@ -1630,7 +1687,14 @@ impl App {
         if big(ui, "⬇", t!("Leer", "Read"), NAVY, idle, t!("Leer el chip", "Read the chip")) {
             self.start(ctx, Op::Read);
         }
-        if big(ui, "✔", t!("Verificar", "Verify"), OKGREEN, idle, t!("Comparar el chip con la memoria", "Compare the chip with memory")) {
+        if big(
+            ui,
+            "✔",
+            t!("Verificar HEX", "Verify HEX"),
+            OKGREEN,
+            idle,
+            t!("Comparar el chip con la memoria", "Compare the chip with memory"),
+        ) {
             self.start(ctx, Op::Verify(self.image.clone()));
         }
         if big(
@@ -1646,7 +1710,7 @@ impl App {
         if big(
             ui,
             "□",
-            t!("¿En blanco?", "Blank check"),
+            t!("Verificar PIC", "Verify PIC"),
             DARK,
             idle,
             t!("Comprobar si el chip está en blanco", "Check whether the chip is blank"),
@@ -2310,7 +2374,7 @@ impl App {
         if self.show_port {
             let mut open = true;
             let mut ping = false;
-            egui::Window::new(t!("Puerto serie", "Serial port")).open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
+            egui::Window::new(t!("Ajustes avanzados de conexión", "Advanced connection settings")).open(&mut open).collapsible(false).vscroll(true).default_width(520.0).show(ctx, |ui| {
                 ui.label(t!("Puerto del programador", "Programmer port"));
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_id_salt("ports").width(260.0).selected_text(&self.s.port).show_ui(ui, |ui| {
@@ -2346,6 +2410,11 @@ impl App {
                         .color(Color32::from_rgb(0xA0, 0x50, 0x00)),
                     );
                 }
+                ui.horizontal(|ui| {
+                    ui.label(t!("Polaridad de reinicio (DTR)", "Reset polarity (DTR)"));
+                    ui.radio_value(&mut self.s.dtr_positive, true, t!("Positiva", "Positive"));
+                    ui.radio_value(&mut self.s.dtr_positive, false, t!("Negativa", "Negative"));
+                });
                 ui.checkbox(&mut self.s.simulate, t!("Usar programador simulado (sin placa)", "Use simulated programmer (no board)"));
                 ui.horizontal(|ui| {
                     ui.checkbox(
@@ -2392,7 +2461,7 @@ impl App {
                         );
                     }
                 }
-                if self.ports.is_empty() {
+                if self.ports.is_empty() && !self.s.usb_direct && !self.s.simulate {
                     ui.label(
                         RichText::new(t!(
                             "No se encontraron puertos serie: revise el cable y que el driver del chip USB-serie esté instalado",
@@ -2634,7 +2703,7 @@ impl App {
         if self.show_about {
             let mut open = true;
             egui::Window::new(t!("Acerca de", "About")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-                ui.label(RichText::new(format!("PicBrnCraft {}", env!("CARGO_PKG_VERSION"))).size(20.0).strong());
+                ui.label(RichText::new(format!("PicBrnCraft {}", version_label())).size(20.0).strong());
                 ui.label(t!(
                     "Programador de microcontroladores PIC para placas K150 y compatibles.",
                     "PIC microcontroller programmer for K150 and compatible boards."
@@ -2886,6 +2955,7 @@ impl eframe::App for App {
                     let bar = (ui.available_width() * 0.25).clamp(100.0, 220.0);
                     progress_bar(ui, self.progress, bar);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(format!("v{}", version_label())).monospace().color(DARK));
                         ui.label(RichText::new(&self.last_time).monospace().color(GRAY));
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.add(egui::Label::new(RichText::new(&self.status).monospace().color(DARK)).truncate());
@@ -2916,6 +2986,29 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(6.0).stroke(Stroke::new(1.0_f32, GRAY)))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
+                ui.horizontal(|ui| {
+                    if ui
+                        .small_button(t!("Copiar todo", "Copy all"))
+                        .on_hover_text(t!(
+                            "Copia todo el texto de la salida al portapapeles",
+                            "Copies all the output text to the clipboard"
+                        ))
+                        .clicked()
+                    {
+                        let all = self.log.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(
+                            "
+",
+                        );
+                        ctx.copy_text(all);
+                    }
+                    if ui
+                        .small_button(t!("Abrir carpeta de registros", "Open logs folder"))
+                        .on_hover_text(crate::diagnostics::dir().display().to_string())
+                        .clicked()
+                    {
+                        crate::diagnostics::open_dir();
+                    }
+                });
                 egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
                     for (t, c) in &self.log {
                         ui.add(egui::Label::new(RichText::new(t).size(15.0).line_height(Some(20.0)).color(*c)).wrap().selectable(true));
@@ -3068,6 +3161,14 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
         2.0,
         Color32::from_rgb(0x00, 0x5C, 0x5C),
     );
+    // Divisiones horizontales del zócalo ZIF: tres bloques (ranuras 1-4, 5-16 y 17-20), con la línea entre una ranura y la siguiente.
+    for k in [4u32, 16] {
+        let y = top + pitch * k as f32;
+        p.line_segment(
+            [egui::pos2(body.left() + 3.0, y), egui::pos2(body.right() - 3.0, y)],
+            Stroke::new(1.5_f32, Color32::from_rgb(0x00, 0xB0, 0xB0)),
+        );
+    }
     let knob = egui::pos2(body.left() - 9.0, body.top() - 4.0);
     p.line_segment([egui::pos2(body.left() + 2.0, body.top() + 22.0), knob], Stroke::new(4.0_f32, metal));
     p.circle_filled(knob, 5.5, metal);
@@ -3098,7 +3199,19 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
     p.rect_filled(chip_rect, 3.0, Color32::from_rgb(0x16, 0x16, 0x18));
     p.rect_stroke(chip_rect, 3.0, Stroke::new(1.0_f32, Color32::from_gray(120)), egui::StrokeKind::Outside);
     // Muesca (indica la cabecera del chip) y punto del pin 1.
-    p.circle_filled(chip_rect.center_top() + Vec2::new(0.0, 1.0), 6.0, Color32::from_gray(95));
+    // La muesca es una media luna hundida en el borde superior (como en el chip real), no una bolita que sobresale.
+    {
+        let c = chip_rect.center_top();
+        let r = 5.0_f32;
+        let arc: Vec<egui::Pos2> = (0..=16)
+            .map(|k| {
+                let a = std::f32::consts::PI * k as f32 / 16.0;
+                egui::pos2(c.x + r * a.cos(), c.y + r * a.sin())
+            })
+            .collect();
+        p.add(egui::Shape::convex_polygon(arc.clone(), Color32::from_rgb(0x00, 0x5C, 0x5C), Stroke::NONE));
+        p.add(egui::Shape::line(arc, Stroke::new(1.0_f32, Color32::from_gray(120))));
+    }
     p.circle_filled(egui::pos2(chip_rect.left() + 8.0, row_y(first)), 4.0, yellow);
 
     // Nombre del chip.
@@ -3136,4 +3249,3 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
         yellow,
     );
 }
-

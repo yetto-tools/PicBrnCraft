@@ -30,7 +30,13 @@ pub fn init(mode: &str) {
     event(
         "INFO",
         "session.start",
-        &format!("version={} mode={mode} os={} arch={}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH),
+        &format!(
+            "version={} build={} mode={mode} os={} arch={}",
+            env!("CARGO_PKG_VERSION"),
+            option_env!("PICBRNCRAFT_BUILD").filter(|b| !b.is_empty()).unwrap_or("-"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ),
     );
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
@@ -40,6 +46,18 @@ pub fn init(mode: &str) {
         event("ERROR", "panic", &format!("{location} {}", message.unwrap_or("")));
         previous(panic);
     }));
+}
+
+/// Carpeta donde quedan los registros de todas las sesiones.
+pub fn dir() -> PathBuf {
+    crate::settings::data_dir().join("logs")
+}
+
+/// Abre la carpeta de registros en el Explorador (la crea si aún no existe).
+pub fn open_dir() {
+    let dir = dir();
+    let _ = fs::create_dir_all(&dir);
+    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
 }
 
 pub fn path() -> Option<&'static Path> {

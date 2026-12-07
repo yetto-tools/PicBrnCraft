@@ -132,6 +132,20 @@ fn literal(src: &str, i: usize) -> Option<(String, usize)> {
 }
 
 fn main() {
+    // Identifica cada build: commit corto (y «+» si hay cambios sin commitear). Sin git, queda vacío.
+    println!("cargo:rerun-if-changed=../.git/HEAD");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    let build = git(&["rev-parse", "--short=7", "HEAD"])
+        .map(|h| if git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty()) { format!("{h}+") } else { h })
+        .unwrap_or_default();
+    println!("cargo:rustc-env=PICBRNCRAFT_BUILD={build}");
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=src/icon.rs");
     println!("cargo:rerun-if-changed=build.rs");
