@@ -68,21 +68,25 @@ núcleo, banderas, ProgramDelay, secuencia de encendido, EraseMode, intentos (Pr
 El documento del protocolo P18A que reproduce picpro (Salamek/picpro, `doc/`, GPL-2.0: solo se consultó, no se copió)
 llama a los dos últimos bytes «Program Tries» y «Over Program». El firmware epk150 no los lee (ver más abajo).
 
-* Banderas: bit0 = CALword, bit1 = BandGap, bit2 = 18F acceso a panel único (bit16_A),
-  bit3 = retardo Vcc/Vpp (secuencias "Fast"). bit0 usado en 0x441/0x457 (blank check
-  salta la calibración); los demás **estimados**. El documento de picpro confirma los nombres de los bits 0 a 3 y no
-  define ningún otro: el bit 4 que esta app pone con listas FUSE2 (el firmware lo lee en 0x307) no tiene respaldo documentado.
+* Banderas, según MicroBrn (Microbrn.exe del EP2, 0x478D9B: pone 0 y luego `or [ebx+0x5A4]`): bit0 = CALword
+  (`+0x573`), bit1 = BandGap (`+0x57F`), bit2 = núcleo 1 (BIT16_A), bit3 = secuencia "Fast" (`+0x57D`),
+  bit4 = chip 16F737, 16F747 o 16F767 (compara el nombre; la cuarta comparación repite «16F767», casi seguro por
+  16F777). bit0 se usa en el firmware en 0x441/0x457 (blank check salta la calibración); el bit 4, en 0x307.
+  La app pone el bit 4 a los BIT14_C con listas FUSE2: en chipdata.cid son justo 16F737/747/767/777.
 * Secuencia de encendido: tabla de 5 entradas en 0x0BA → Vcc=0, VccVpp1=1, VccVpp2=2,
   Vpp1Vcc=3, Vpp2Vcc=4; "VccFastVpp1/2" = 1/2 con bit3.
 * EraseMode: tabla de 8 entradas en 0x0AC (0–7).
-* **Núcleo** (tablas de 13 entradas en 0x050, 0x05D, 0x07E, 0x09D): bit16_A=0, bit16_B=1,
-  bit16_C=2, bit14_G=3, bit12_A=4, bit14_A=5, bit14_B=6, bit14_C=7, bit14_D=8, bit14_E=9,
-  bit14_F=10, bit12_B=11, NewF12B=12. Derivado: 0–2 usan la lectura de 16 bits (0x359);
-  las EEPROM solo existen en 0–3, 6, 9, 10 (= los CoreType con EEPROM en chipdata.cid);
-  3 (16F87/88) y 10 (16F818/819) comparten rutina de programación 0x226.
-  El orden exacto dentro de 0–2 es **estimado**: el documento de picpro da la familia de cada número (0 = 18F6x2x,
-  1 = 18Fx230x330, 2 = 18Fxx2xx8) y los demás coinciden con esta tabla, pero falta cruzar qué nombre `bit16_A/B/C`
-  de `chipdata.cid` usa cada chip para cerrar el orden.
+* **Núcleo** (tablas de 13 entradas en 0x050, 0x05D, 0x07E, 0x09D). Tabla de MicroBrn (Microbrn.exe del EP2,
+  0x477A7C, compara CoreType en mayúsculas y guarda en `+0x584`): BIT16_C=0, BIT16_A=1, BIT16_B=2, BIT14_G=3,
+  BIT12_A=4, BIT14_A=5, BIT14_B=6, BIT14_C=7, BIT12_B=8, BIT14_E=9, BIT14_F=10, BIT14_H=12; cualquier otro
+  (NEWF12B, BIT14_D) = 11. El firmware lo confirma: 8 y 11 van a las mismas rutinas (programar 0x238, leer 0x36B,
+  configuración 0x405), las de los Flash de 12 bits (BIT12_B = 16F54/57/59, NEWF12B = 10F2xx/12F50x); y 0–2
+  siguen al documento de picpro (0 = 18F6x2x: BIT16_C = 18F6525/6621/8525; 2 = 18Fxx2/xx8: BIT16_B = 18F242,
+  18F452...). Hasta la rama fix/core-type-codes la app enviaba BIT16_A=0, BIT16_B=1, BIT16_C=2, BIT12_B=11 y
+  NewF12B=12 (este último va a la rutina de programar 0x20F de 14 bits). Derivado: 0–2 usan la lectura de 16 bits
+  (0x359); las EEPROM solo existen en 0–3, 6, 9, 10; 3 (16F87/88) y 10 (16F818/819) comparten rutina 0x226.
+  MicroBrn trata el 12 con la configuración en 0xFFF (como los de 12 bits), aunque el firmware lo programa y lee
+  como 14 bits; ningún chip de chipdata.cid usa BIT14_H.
 
 **Respuesta del comando 13** (buffer 0x55–0x6E): ID del chip (2, little-endian),
 ID de usuario (8; en 14 bits solo los 4 primeros, byte bajo de cada palabra),
@@ -103,7 +107,7 @@ relleno 0xFF), 7 palabras de fusibles little-endian (relleno 0xFFFF).
 * bit14_B: palabra = 0x02, 0x08, ProgramDelay, 0x04 (compara), 0x06; las 3FFF se saltan (0x66C).
   EEPROM = 0x03, 0x08, ProgramDelay, 0x06 (0x244). Fusibles (0x2FD): ID 0x2000–0x2003 y solo 0x2007.
 * 0x2008 solo se escribe con bit14_G (0x18/0x17, siempre) o bit14_C + bandera bit 4 (0x08/0x0E, 0x307).
-  Esta app pone el bit 4 si el chip tiene listas FUSE2 (**estimado**: no se sabe qué regla usaba MicroBrn).
+  La app pone el bit 4 como MicroBrn (ver «Banderas»).
 * ProgramFlag2 (registro 0x29) y PanelSizing (0x2A) nunca se leen en el firmware; el bit 2 de banderas tampoco.
 * EraseMode (0x0AC): 0 → 0x476 quitar CP estilo 16F84; 1/3 → 0x49C (0x00, 0x09); 2 → 0x4A2 (0x09, 0x00, 0x09, 0x0B);
   4 → 0x4AD (18F); 5 → 0x4E3 (0x00, 0x1F); 6/7 → 0x4E8/0x4EE (al final, 0x09).

@@ -489,14 +489,16 @@ pub fn init_bytes(chip: &Chip) -> [u8; 11] {
     if chip.band_gap {
         flags |= 2;
     }
-    if chip.core_type.eq_ignore_ascii_case("bit16_a") {
+    // Como MicroBrn (0x478D9B): bit 2 con el núcleo 1 (BIT16_A).
+    if chip.core_type_code() == 1 {
         flags |= 4;
     }
     if fast {
         flags |= 8;
     }
-    // bit 4: escribir la 2ª palabra de configuración (solo lo mira la rutina 0x306 de bit14_C).
-    if chip.family() == CoreFamily::Bit14 && chip.lists.iter().any(|l| l.fuse == 1) {
+    // bit 4: escribir la 2ª palabra de configuración (solo lo mira la rutina 0x306 de bit14_C). MicroBrn lo pone
+    // solo para 16F737/747/767 (y repite «16F767» donde iría 16F777): son los BIT14_C con FUSE2 de chipdata.cid.
+    if chip.core_type_code() == 7 && chip.lists.iter().any(|l| l.fuse == 1) {
         flags |= 0x10;
     }
     let rom = chip.rom_size.min(0xFFFF) as u16;
