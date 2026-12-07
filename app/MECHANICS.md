@@ -162,12 +162,16 @@ relleno 0xFF), 7 palabras de fusibles little-endian (relleno 0xFFFF).
 
 Reinicio (DTR) → `'B'`+firmware → `'P'` → 3 (configurar) → 4 (Vpp) → operación → 5 → 1.
 
-* Programar: [conservar OSCCAL leyendo la configuración] → borrar (14) + ciclo (6) si es
+* Programar: [conservar BandGap y OSCCAL leyendo la configuración] → borrar (14) + ciclo (6) si es
   Flash; si no, blank check (15) salvo "Ignorar blank check" → ROM (7, rellenada a
   múltiplos de 16 palabras) → 6 → EEPROM (8; en 12/14 bits con ProgramDelay mínimo 100: 5 → 3 → 4
   antes y después, porque con 50 un 16F628A real escribía datos de EEPROM en la memoria de programa
   y con 100 verificó, diciembre de 2026) → 6 si no se reconfiguró → ID/fusibles (9 o 17) → 6 → verificar
   (leer y comparar, ignorando la palabra de calibración y los bits de fusibles sin opción).
+* BandGap (12F629/675, 16F630/676, `BandGap=Y`): bits 13–12 de 0x2007, calibración de fábrica. El firmware solo
+  mira la bandera BandGap (bit 1) en la rutina del comando 10 (0x506); el comando 9 graba la palabra tal cual. MicroBrn
+  la lee antes de borrar y la restaura con el comando 10 (Serial1RxData, estados 204–205). La app la lee antes de
+  borrar y la copia a los fusibles que graba con el comando 9 (`ops.rs`, `BANDGAP_BITS`). **Sin probar en la placa.**
 * Leer: 11, 12, 13. Verificar: leer y comparar. Borrar: 14. Blank: 15 y 16.
 * Info del chip: 13, 20, 21.
 

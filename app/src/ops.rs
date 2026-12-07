@@ -184,6 +184,8 @@ fn run_with_connection(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip
 
 /// ProgramDelay mínimo al grabar la EEPROM (unidad ≈ 98,7 µs: 100 ≈ 9,9 ms).
 const EEPROM_MIN_DELAY: u8 = 100;
+/// Bits de la calibración BandGap en la palabra de configuración 0x2007 (12F629/675, 16F630/676).
+const BANDGAP_BITS: u16 = 0x3000;
 
 /// Vuelve a enviar los datos del chip (comando 3) con los voltajes apagados.
 fn reconfigure<L: Link>(k: &mut K150<L>, chip: &Chip) -> Res<()> {
@@ -479,6 +481,21 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             let mut img = img.clone();
             // Calibración original (OSCCAL) antes de borrar.
             let mut saved_cal = None;
+            // BandGap (12F629/675, 16F630/676): calibración de fábrica en los bits 13–12 de 0x2007. El borrado
+            // la quita y el comando 9 graba la palabra tal cual, así que se lee antes y se copia a los fusibles
+            // que se graban. MicroBrn hace lo mismo, restaurándola con el comando 10 tras borrar.
+            if chip.band_gap && opts.keep_cal && opts.fuses && fam != CoreFamily::Bit16 {
+                let cfg = k.read_config()?;
+                let bg = cfg.fuses[0] & BANDGAP_BITS;
+                if img.fuses[0] & BANDGAP_BITS != bg {
+                    rep.log(&tf!(
+                        "Se conserva la calibración BandGap original (bits 13–12 = {bg})",
+                        "Keeping the original BandGap calibration (bits 13–12 = {bg})",
+                        bg = format!("{:02b}", bg >> 12)
+                    ));
+                }
+                img.fuses[0] = (img.fuses[0] & !BANDGAP_BITS) | bg;
+            }
             if chip.cal_word && opts.keep_cal {
                 let cfg = k.read_config()?;
                 if fam != CoreFamily::Bit16 && chip.rom_size > 0 && cfg.cal != blank && cfg.cal != 0 {
@@ -625,6 +642,39 @@ mod tests {
         let (first_verify, _) = rec.0.iter().find(|(_, t)| t.starts_with("Verificando")).expect("la verificación informa su avance");
         assert!(*first_verify >= 0.55, "la verificación debe ocupar el tramo final: {first_verify}");
         assert_eq!(rec.0.last().unwrap().0, 1.0);
+    }
+
+    #[test]
+    fn program_keeps_the_bandgap_calibration() {
+        let text = "CHIPname=12F675
+FlashChip=Y
+EraseMode=1
+PowerSequence=Vpp2Vcc
+ProgramDelay=50
+CoreType=bit14_B
+                    ROMsize=000400
+EEPROMsize=00000080
+FUSEblank=31FF
+CALword=Y
+BandGap=Y
+ChipID=0FC0
+                    LIST1 FUSE1 \"MCLRE\" \"Enabled\"=3FFF \"Disabled\"=3FDF
+";
+        let chip = &crate::chipdb::parse(text)[0];
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        {
+            let mut s = sim.lock().unwrap();
+            s.insert_blank(chip.chip_id, 0x3FFF);
+            s.fuses[0] = 0x11FF; // BandGap de fábrica = 01
+            s.rom[0x3FF] = 0x3480; // OSCCAL
+        }
+        let conn = Connection { simulate: true, ..Default::default() };
+        let mut img = Image::blank(chip);
+        img.rom[0] = 0x2805;
+        img.fuses[0] = 0x31C4; // el HEX trae BandGap = 11
+        run(&conn, Some(sim.clone()), chip, &Op::Program(img, ProgramOptions::default()), &mut Quiet).unwrap();
+        assert_eq!(sim.lock().unwrap().fuses[0], 0x11C4, "fusibles del HEX con la BandGap original");
+        assert_eq!(sim.lock().unwrap().rom[0x3FF], 0x3480, "OSCCAL conservada");
     }
 
     #[test]
