@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
 mod code_editor;
+mod chip_id;
 mod config2;
 mod fuse_info;
 mod icsp_board;
@@ -43,6 +44,8 @@ enum Tab {
 enum Msg {
     Progress(f32, String),
     Log(String),
+    /// El chip del zócalo no es el elegido (ID leído); llega antes de `Done`.
+    IdMismatch(u16),
     Done(String, Result<Outcome, String>, f32),
 }
 
@@ -59,6 +62,9 @@ impl Reporter for ChanReporter {
     fn log(&mut self, text: &str) {
         let _ = self.tx.send(Msg::Log(text.to_string()));
         self.ctx.request_repaint();
+    }
+    fn id_mismatch(&mut self, read: u16) {
+        let _ = self.tx.send(Msg::IdMismatch(read));
     }
 }
 
@@ -135,6 +141,12 @@ pub struct App {
     config2_confirm: Option<(Op, u16)>,
     /// Ya se aceptó el aviso de CONFIG2 para el siguiente arranque.
     config2_accepted: bool,
+    /// Operación en curso, para repetirla si el ID del chip no coincide y se acepta seguir.
+    last_op: Option<Op>,
+    /// ID leído en la operación en curso cuando no es el del chip elegido.
+    id_mismatch: Option<u16>,
+    /// Diálogo «el chip del zócalo no es el elegido»: la operación a repetir sin comprobar y el ID leído.
+    id_confirm: Option<(Op, u16)>,
     /// Filas del visor que se vieron en el último cuadro (para seguir a la celda al avanzar).
     seen_rows: std::ops::Range<usize>,
     fuse_text: Vec<String>,
@@ -259,6 +271,9 @@ impl App {
             fuse_info: None,
             config2_confirm: None,
             config2_accepted: false,
+            last_op: None,
+            id_mismatch: None,
+            id_confirm: None,
             seen_rows: 0..0,
             fuse_text: vec![],
             id_text: String::new(),
@@ -324,6 +339,11 @@ impl App {
                 let c2 = app.image.config2.unwrap_or(0x3EFF);
                 app.image.config2 = Some(c2);
                 app.config2_confirm = Some((Op::Program(app.image.clone(), app.program_options()), c2));
+            }
+            // Abre el aviso de «el chip del zócalo no es el elegido» con el ID de un 16F628A.
+            Ok("chipid") => {
+                let opts = ProgramOptions { check_id: false, ..app.program_options() };
+                app.id_confirm = Some((Op::Program(app.image.clone(), opts), 0x1065));
             }
             Ok("icsp") => {
                 app.show_icsp = true;
@@ -588,6 +608,8 @@ impl App {
         self.progress = 0.0;
         self.status = format!("{name}...");
         self.push_log(format!("— {name} {} —", chip.name), NAVY);
+        self.last_op = Some(op.clone());
+        self.id_mismatch = None;
         let conn = self.conn();
         let sim = self.sim.clone();
         let ctx = ctx.clone();
@@ -1259,6 +1281,7 @@ impl App {
                     self.status = t;
                 }
                 Msg::Log(t) => self.push_log(t, DARK),
+                Msg::IdMismatch(read) => self.id_mismatch = Some(read),
                 Msg::Done(name, res, secs) => {
                     self.busy = None;
                     self.rx = None;
@@ -1306,6 +1329,7 @@ impl App {
                             self.status = format!("{name}: error");
                             self.progress = 0.0;
                             self.push_log(format!("{name}: {e}"), BAD);
+                            self.ask_about_chip_id();
                         }
                     }
                     return;
@@ -2520,7 +2544,7 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     if ui.button(t!("Aceptar", "OK")).clicked() {
-                        go = Some(if self.erase_chip { Op::Erase } else { Op::Blank });
+                        go = Some(if self.erase_chip { Op::Erase { check_id: true } } else { Op::Blank });
                     }
                     if ui.button(t!("Cancelar", "Cancel")).clicked() {
                         self.show_erase = false;
@@ -3025,6 +3049,7 @@ impl eframe::App for App {
         self.code_editor_window(ctx);
         self.fuse_info_window(ctx);
         self.config2_window(ctx);
+        self.chip_id_window(ctx);
         self.icsp_window(ctx);
         crate::splash::overlay(ctx);
         self.take_screenshot(ctx);

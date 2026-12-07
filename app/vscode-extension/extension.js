@@ -210,18 +210,39 @@ async function programHex(hex, chip) {
   if (!cfg().get('verifyAfterProgram')) args.push('--no-verify');
   if (!cfg().get('eraseBeforeProgram')) args.push('--no-erase');
   const title = t(`PicBrnCraft: programando ${path.basename(hex)}`, `PicBrnCraft: programming ${path.basename(hex)}`);
+  const extra = [];
   let res = await runCli(['program', ...args, hex], title);
-  // 16F88x: la placa no graba CONFIG2; la CLI se niega hasta que se acepte expresamente.
-  if (!res.ok && res.needs_config2) {
-    const go = t('Programar de todos modos', 'Program anyway');
-    const pick = await vscode.window.showWarningMessage(`PicBrnCraft: ${res.message}`, { modal: true }, go);
-    if (pick !== go) {
-      output.appendLine(t('Programación cancelada: CONFIG2 no se puede grabar', 'Programming cancelled: CONFIG2 cannot be written'));
-      return;
+  for (;;) {
+    // 16F88x: la placa no graba CONFIG2; la CLI se niega hasta que se acepte expresamente.
+    if (!res.ok && res.needs_config2 && !extra.includes('--accept-config2')) {
+      const go = t('Programar de todos modos', 'Program anyway');
+      const pick = await vscode.window.showWarningMessage(`PicBrnCraft: ${res.message}`, { modal: true }, go);
+      if (pick !== go) {
+        output.appendLine(t('Programación cancelada: CONFIG2 no se puede grabar', 'Programming cancelled: CONFIG2 cannot be written'));
+        return;
+      }
+      extra.push('--accept-config2');
+    } else if (!res.ok && res.needs_id && !extra.includes('--accept-id')) {
+      // El chip del zócalo no es el elegido: no se tocó nada.
+      if (!(await acceptOtherChip(res, t('Programar de todos modos', 'Program anyway')))) return;
+      extra.push('--accept-id');
+    } else {
+      break;
     }
-    res = await runCli(['program', ...args, '--accept-config2', hex], title);
+    res = await runCli(['program', ...args, ...extra, hex], title);
   }
   report(res);
+}
+
+/** El ID del chip no es el del chip elegido: muestra lo que dijo la CLI (y a qué chips corresponde ese ID) y pregunta. */
+async function acceptOtherChip(res, go) {
+  const like = Array.isArray(res.looks_like) && res.looks_like.length ? t(` Ese ID es el de: ${res.looks_like.join(', ')}.`, ` That ID belongs to: ${res.looks_like.join(', ')}.`) : '';
+  const pick = await vscode.window.showWarningMessage(`PicBrnCraft: ${res.message}.${like}`, { modal: true }, go);
+  if (pick !== go) {
+    output.appendLine(t('Cancelado: el chip del zócalo no es el elegido', 'Cancelled: the chip in the socket is not the selected one'));
+    return false;
+  }
+  return true;
 }
 
 /** Lo llama PyxPic: graba el .hex compilado del programa (`options.hex` o el que se encuentre) en su PIC, con confirmación. */
@@ -355,7 +376,14 @@ async function erase(_uri, options) {
   const remove = t('Borrar', 'Erase');
   const question = t(`¿Borrar el PIC${chip}? Se pierde lo que tenga grabado.`, `Erase the PIC${chip}? Whatever it holds is lost.`);
   const ok = await vscode.window.showWarningMessage(question, { modal: true }, remove);
-  if (ok === remove) await simple('erase', t('PicBrnCraft: borrando chip', 'PicBrnCraft: erasing chip'))(undefined, { chip });
+  if (ok !== remove) return;
+  const title = t('PicBrnCraft: borrando chip', 'PicBrnCraft: erasing chip');
+  let res = await runCli(['erase', ...commonArgs(chip)], title);
+  if (!res.ok && res.needs_id) {
+    if (!(await acceptOtherChip(res, t('Borrar de todos modos', 'Erase anyway')))) return;
+    res = await runCli(['erase', ...commonArgs(chip), '--accept-id'], title);
+  }
+  report(res);
 }
 
 function runJson(args) {
