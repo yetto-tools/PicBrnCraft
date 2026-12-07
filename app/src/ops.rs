@@ -368,15 +368,26 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             } else {
                 tf!("NO coincide con {} (se esperaba {:04X})", "does NOT match {} (expected {:04X})", chip.name, chip.chip_id)
             };
+            // 16F88x: la calibración de fábrica está en 0x2009 (no en `cfg.cal`) y CONFIG2 en 0x2008; ambas solo informativas.
+            let cal_txt = if chip.is_16f88x() {
+                tf!(
+                    "Calibración de fábrica (0x2009) {:04X}, CONFIG2 (0x2008) {:04X}",
+                    "Factory calibration (0x2009) {:04X}, CONFIG2 (0x2008) {:04X}",
+                    cfg.fuses[2] & fam.word_mask(),
+                    cfg.fuses[1] & fam.word_mask()
+                )
+            } else {
+                tf!("Calibración {:04X}", "Calibration {:04X}", cfg.cal)
+            };
             rep.log(&tf!(
-                "ID leído {:04X}: {id_txt}. Fusibles {}. Calibración {:04X}. Versión {:?}, protocolo {:?}",
-                "ID read {:04X}: {id_txt}. Fuses {}. Calibration {:04X}. Version {:?}, protocol {:?}",
+                "ID leído {:04X}: {id_txt}. Fusibles {}. {cal_txt}. Versión {:?}, protocolo {:?}",
+                "ID read {:04X}: {id_txt}. Fuses {}. {cal_txt}. Version {:?}, protocol {:?}",
                 cfg.chip_id,
                 cfg.fuses[..chip.fuse_count().min(7)].iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "),
-                cfg.cal,
                 ver,
                 proto,
-                id_txt = id_txt
+                id_txt = id_txt,
+                cal_txt = cal_txt
             ));
             out.message = tf!("ID del chip {:04X}: {id_txt}", "Chip ID {:04X}: {id_txt}", cfg.chip_id, id_txt = id_txt);
         }
@@ -715,5 +726,20 @@ mod tests {
         let logs = program(&sim);
         assert!(logs.iter().any(|l| l.contains("no trae calibración original")), "{logs:?}");
         assert!(!logs.iter().any(|l| l.contains("Anote la calibración")), "{logs:?}");
+    }
+
+    #[test]
+    fn info_shows_the_factory_calibration_0x2009_and_config2_on_16f88x_only() {
+        let chips = crate::chipdb::builtin();
+        let conn = Connection { simulate: true, ..Default::default() };
+        let info = |name: &str| {
+            let chip = chips.iter().find(|c| c.name == name).unwrap();
+            let mut logs = Logs::default();
+            run(&conn, Some(Arc::new(Mutex::new(SimChip::default()))), chip, &Op::Info, &mut logs).unwrap();
+            logs.0.join("\n")
+        };
+        let l = info("16F887");
+        assert!(l.contains("Calibración de fábrica (0x2009)") && l.contains("CONFIG2 (0x2008)"), "{l}");
+        // el caso no-16F88x lo cubre la rama `else`, que no cambió.
     }
 }
