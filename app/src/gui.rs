@@ -544,7 +544,8 @@ impl App {
         if self.busy.is_some() {
             return;
         }
-        let chip = self.s.apply(self.chip());
+        let mut chip = self.s.apply(self.chip());
+        let icsp_change = if self.icsp_mode { chip.use_icsp_vpp1() } else { None };
         if chip.rom_size == 0 {
             self.push_log(t!("Este chip no tiene tamaño de ROM en la lista", "This chip has no ROM size in the list").into(), BAD);
             return;
@@ -588,6 +589,17 @@ impl App {
         self.progress = 0.0;
         self.status = format!("{name}...");
         self.push_log(format!("— {name} {} —", chip.name), NAVY);
+        if let Some(old) = icsp_change {
+            self.push_log(
+                tf!(
+                    "Modo ICSP: secuencia {old} › {new} (el conector lleva VPP1)",
+                    "ICSP mode: sequence {old} › {new} (the header carries VPP1)",
+                    old = old,
+                    new = chip.power_sequence
+                ),
+                NAVY,
+            );
+        }
         let conn = self.conn();
         let sim = self.sim.clone();
         let ctx = ctx.clone();

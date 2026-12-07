@@ -147,6 +147,16 @@ impl Chip {
         }
     }
 
+    /// Modo ICSP: el conector tiene un solo VPP, unido a VPP1. MicroBrn, con «ICSP Mode» marcado, cambia la
+    /// secuencia al enviar el comando 3 (VccVpp2 › VccVpp1, Vpp2Vcc › Vpp1Vcc; ver MECHANICS.md). Las secuencias
+    /// «Fast» siguen igual, porque la espera corta va en las banderas. Devuelve la secuencia anterior si cambió.
+    pub fn use_icsp_vpp1(&mut self) -> Option<String> {
+        let at = self.power_sequence.to_ascii_lowercase().find("vpp2")?;
+        let old = self.power_sequence.clone();
+        self.power_sequence.replace_range(at..at + 4, "Vpp1");
+        Some(old)
+    }
+
     /// Chips 16F882..16F887: el firmware P18A no escribe su CONFIG2 (0x2008).
     pub fn is_16f88x(&self) -> bool {
         let n = self.name.to_ascii_uppercase();
@@ -577,6 +587,32 @@ mod tests {
     fn groups_chips_by_family() {
         for (name, group) in [("16F887", "16F"), ("12CE518", "12CE"), ("18F2550", "18F"), ("10F200", "10F"), ("MIO", "Otros")] {
             assert_eq!(Chip::empty(name).family_group(), group, "{name}");
+        }
+    }
+
+    #[test]
+    fn icsp_moves_vpp2_sequences_to_vpp1() {
+        for (from, to) in [
+            ("VccVpp2", "VccVpp1"),
+            ("Vpp2Vcc", "Vpp1Vcc"),
+            ("VccFastVpp2", "VccFastVpp1"),
+            ("Vpp2FastVcc", "Vpp1FastVcc"),
+            ("vccvpp2", "vccVpp1"),
+        ] {
+            let mut c = Chip::empty("X");
+            c.power_sequence = from.into();
+            let before = c.power_code();
+            assert_eq!(c.use_icsp_vpp1().as_deref(), Some(from));
+            assert_eq!(c.power_sequence, to);
+            // Igual que MicroBrn: 2 › 1 y 4 › 3, con la misma espera.
+            let after = c.power_code();
+            assert_eq!((after.0, after.1), ([0, 1, 1, 3, 3][before.0 as usize], before.1), "{from}");
+        }
+        for same in ["Vcc", "VccVpp1", "Vpp1Vcc", "VccFastVpp1"] {
+            let mut c = Chip::empty("X");
+            c.power_sequence = same.into();
+            assert_eq!(c.use_icsp_vpp1(), None);
+            assert_eq!(c.power_sequence, same);
         }
     }
 

@@ -297,7 +297,10 @@ impl App {
         }
         let chip = self.chip().clone();
         let support = icsp::support(&chip);
-        let line = icsp::vpp_line(&self.s.apply(&chip).power_sequence);
+        // Por ICSP se graba con VPP1, como en MicroBrn (Chip::use_icsp_vpp1).
+        let mut sent = self.s.apply(&chip);
+        sent.use_icsp_vpp1();
+        let line = icsp::vpp_line(&sent.power_sequence);
         let screen = ctx.screen_rect();
         let width = (screen.width() - 30.0).clamp(760.0, 1100.0);
         let body_h = (screen.height() - 190.0).clamp(320.0, 520.0);
@@ -419,12 +422,13 @@ fn notes(ui: &mut egui::Ui, pins: &Pins, line: Option<&str>) {
         para(
             ui,
             &tf!(
-                "⚠ Sin confirmar en su placa: para este chip el programa enciende {l}, y el conector tiene un solo VPP. \
-                 Antes de la primera vez, sin PIC ni circuito conectado, use «Voltajes y tiempos» y mida entre VPP y GND \
-                 del conector: deben salir unos 13 V. Si no salen, no grabe por ICSP.",
-                "⚠ Not confirmed on your board: for this chip the program turns on {l}, and the header has a single VPP. \
-                 Before the first time, with no PIC or circuit connected, use “Voltages and timing” and measure between VPP and GND \
-                 on the header: you should read about 13 V. If you do not, do not program over ICSP.",
+                "⚠ Sin confirmar en su placa: con «Modo ICSP» marcado el programa enciende {l}, como MicroBrn, porque el \
+                 conector tiene un solo VPP. Antes de la primera vez, sin PIC ni circuito conectado, use «Voltajes y tiempos» \
+                 con una secuencia {l} y mida entre VPP y GND del conector: deben salir unos 13 V. Si no salen, no grabe por ICSP.",
+                "⚠ Not confirmed on your board: with “ICSP mode” checked the program turns on {l}, like MicroBrn, because the \
+                 header has a single VPP. Before the first time, with no PIC or circuit connected, use “Voltages and timing” \
+                 with a {l} sequence and measure between VPP and GND on the header: you should read about 13 V. If you do not, \
+                 do not program over ICSP.",
                 l = l
             ),
             BAD,

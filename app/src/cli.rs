@@ -40,6 +40,7 @@ Options:
   --sim              Use the simulated programmer
   --usb              Use the PL2303 over direct USB (built-in driver, WinUSB)
   --dtr-negative     Negative reset polarity
+  --icsp             ICSP mode: VPP2 sequences use VPP1, like MicroBrn
   --no-erase         Do not erase before programming
   --no-verify        Do not verify after programming
   --ignore-blank     Do not blank check non-Flash chips
@@ -85,6 +86,7 @@ Opciones:
   --sim              Usar el programador simulado
   --usb              Usar el PL2303 directo por USB (driver propio, WinUSB)
   --dtr-negative     Polaridad de reinicio negativa
+  --icsp             Modo ICSP: las secuencias con VPP2 usan VPP1, como MicroBrn
   --no-erase         No borrar antes de programar
   --no-verify        No verificar después de programar
   --ignore-blank     No comprobar blanco en chips no Flash
@@ -476,6 +478,10 @@ pub fn main(args: &[String]) -> i32 {
     }
     if let Some(d) = a.flags.get("--delay").and_then(|d| d.parse::<u8>().ok()) {
         chip.program_delay = d;
+    }
+    // Como la ventana con «Modo ICSP»: el conector lleva VPP1.
+    if a.flags.contains_key("--icsp") {
+        chip.use_icsp_vpp1();
     }
     let conn = Connection {
         port: a.flags.get("--port").cloned().unwrap_or(settings.port.clone()),

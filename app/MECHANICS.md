@@ -193,5 +193,11 @@ modelo la usa no se pudo leer del código empaquetado.
   (deducido al cruzar las dos fotos: el pad VPP está a la altura de la fila interior del zócalo).
 * Patas de cada PIC (`src/icsp.rs`): escritas a mano según las hojas de datos; no salen de
   `chipdata.cid` ni se probaron en hardware. El 16F59 se deja sin pines a propósito.
-* **Sin confirmar:** a qué línea del firmware (VPP1 = RB6 o VPP2 = RB7) está unido el VPP del
-  conector. El modo ICSP de la app no cambia ninguna orden: solo el dibujo y los avisos.
+* **VPP del conector = VPP1 (RB6), según MicroBrn.** En la descompilación de `Microbrn.exe` (Ghidra,
+  `Microbrn.exe.c`, FUN_0047F768, que envía el comando 3, líneas 86058–86076) la secuencia de encendido
+  se cambia si el elemento de menú `+0x3BC` está marcado: 2 › 1 (VccVpp2 › VccVpp1) y 4 › 3 (Vpp2Vcc › Vpp1Vcc).
+  El nombre del campo, `ICSPMode1`, sale de la tabla de campos de Delphi del `Microbrn.exe` del EP2 (desplazamiento
+  0x7329E del archivo); `+0x38` es `Checked` y `+0x39` `Enabled` de un `TMenuItem` (FUN_0044F744).
+  La app hace lo mismo con «Modo ICSP» o `--icsp` (`Chip::use_icsp_vpp1`). **Sin medir en la placa.**
+* Reinicio en MicroBrn (FUN_004758B8): DTR al valor contrario de la polaridad, `Sleep(1000)` y de vuelta;
+  al abrir el puerto pone DTR y RTS, y al cerrarlo los quita. La app usa 100 ms y funciona en la placa.

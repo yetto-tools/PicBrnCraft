@@ -29,7 +29,7 @@ La estrella de cada chip lo marca como **favorito**: los marcados salen arriba, 
 
 ## Conexión ICSP
 
-El botón **ICSP** (o **Ver conexión ICSP**, bajo el selector) muestra, si el chip lo admite, cómo grabarlo sin sacarlo de su placa: el conector del K150, el color de cada cable, las patas del PIC y los pasos antes de conectar. **Modo ICSP** cambia el dibujo del zócalo por el del conector; no cambia las órdenes que se envían a la placa.
+El botón **ICSP** (o **Ver conexión ICSP**, bajo el selector) muestra, si el chip lo admite, cómo grabarlo sin sacarlo de su placa: el conector del K150, el color de cada cable, las patas del PIC y los pasos antes de conectar. **Modo ICSP** cambia el dibujo del zócalo por el del conector y, como MicroBrn, graba con VPP1 los chips cuya secuencia usa VPP2 (VccVpp2 › VccVpp1, Vpp2Vcc › Vpp1Vcc), porque el conector solo lleva VPP1. En la línea de comandos es `--icsp`. Aún no se ha medido en la placa.
 
 ![Vista de conexión ICSP para el 16F887](img/icsp.png)
 

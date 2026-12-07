@@ -76,6 +76,8 @@ del zócalo. Por el uso en chipdata.cid: VPP1 = pin 1 del zócalo (MCLR de los d
 28/40 pines); VPP2 = el MCLR de los chips de 8, 14 y 18 pines en su posición
 (18 pines en el pin 2 › pin 5 del zócalo; 8/14 pines en el pin 13 › pin 16).
 Esto último es inferido; confírmelo con el circuito o midiendo.
+Por ICSP, MicroBrn usa siempre VPP1 (con «ICSP Mode» cambia VPP2 por VPP1);
+esta app hace lo mismo con «Modo ICSP» o --icsp.
 
 6. ProgramDelay
 Unidad ≈ 0,1 ms: cada unidad son 148 ciclos ≈ 98,7 µs (rutina 0x634).
