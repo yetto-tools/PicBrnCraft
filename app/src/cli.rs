@@ -179,7 +179,17 @@ impl Reporter for Out {
 
 /// Lista base más los chips propios (`user_chips.cid`), que reemplazan a los de igual nombre.
 pub fn load_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String) {
-    let (base, source) = load_base_chips(cid, settings);
+    let (mut base, mut source) = load_base_chips(cid, settings);
+    let done = crate::chip_updates::apply(&mut base);
+    if done != crate::chip_updates::Applied::default() {
+        source = tf!(
+            "{source} + revisión V2 ({fixed} correcciones, {added} chips nuevos)",
+            "{source} + V2 revision ({fixed} fixes, {added} new chips)",
+            source = source,
+            fixed = done.fixed,
+            added = done.added
+        );
+    }
     let user = chipdb::load_user();
     if user.is_empty() {
         return (base, source);

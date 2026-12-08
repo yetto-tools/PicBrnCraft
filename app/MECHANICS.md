@@ -11,6 +11,9 @@
   `epk150.hex` (PIC16F628A, 2013 palabras), con un desensamblador PIC14 propio.
   Las direcciones de abajo son direcciones de palabra de ese firmware.
 * La **lista de chips** es `chipdata.cid` (159 chips), leída tal cual en tiempo de ejecución.
+  Encima se aplican las correcciones y los 5 chips nuevos de la revisión V2 (`chip_updates.rs`).
+  El firmware de esa revisión (`ep2k150.hex`, 2016 palabras) responde igual: `P18A`, misma UART,
+  mismo arranque y 25 comandos; solo cambian tiempos internos y direcciones.
 
 ## Formato de chipdata.cid
 
