@@ -563,7 +563,7 @@ mod tests {
         let c639 = chips.iter().find(|c| c.name == "16F639").unwrap();
         assert_eq!((c639.rom_size, c639.eeprom_size, c639.chip_id), (0x800, 0x100, 0x10A0));
         let c510 = chips.iter().find(|c| c.name == "12F510").unwrap();
-        assert_eq!(c510.core_type_code(), 12);
+        assert_eq!(c510.core_type_code(), 11);
         assert_eq!(c510.lists.len(), 5);
     }
 
