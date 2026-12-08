@@ -72,6 +72,8 @@ vscode-extension (spawn `PicBrnCraft cli … --json`)
 
 Con `--json`, stdout lleva una línea JSON por evento: `progress`, `log` y un `result` final con `ok`/`message`. `extension.js` depende de esos nombres de campo y de las opciones de `cli.rs`; al cambiar uno, actualizar el otro y las claves `k150.*` de `package.json` (el prefijo `k150` se conserva aunque el programa se llame PicBrnCraft). `help`, `notes` y `driver-guide` imprimen texto plano aun con `--json`.
 
+Antes de borrar o programar, `ops::check_chip_id` compara el ID del chip con el elegido (como MicroBrn) y, si no coincide, se detiene sin tocarlo y avisa por `Reporter::id_mismatch`. La ventana lo pregunta (`gui/chip_id.rs`) y repite con `check_id: false` (`ProgramOptions` / `Op::Erase`); la CLI pide `--accept-id` (JSON: `needs_id`, `chip_id`, `looks_like`) y la extensión pregunta y reintenta.
+
 ### Datos en disco
 
 Todo en `%APPDATA%\PicBrnCraft`: `config.json` y `chips.cid` (la primera vez se copian de `%APPDATA%\Forja` o, si no, de `%APPDATA%\k150-studio`). La lista de chips se resuelve en `cli::load_chips` (también la usa la ventana): `--cid` → lista propia → importación única de un `chipdata.cid` encontrado → lista incluida (`builtin_chips.rs`, pocos chips). Ejecutar la app o la CLI puede por tanto crear o escribir esos archivos.

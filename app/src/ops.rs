@@ -33,11 +33,13 @@ pub struct ProgramOptions {
     pub ignore_blank: bool,
     /// Conserva la palabra de calibración que trae el chip (OSCCAL).
     pub keep_cal: bool,
+    /// Comprueba antes de borrar que el ID del chip del zócalo es el del chip elegido.
+    pub check_id: bool,
 }
 
 impl Default for ProgramOptions {
     fn default() -> Self {
-        ProgramOptions { rom: true, eeprom: true, fuses: true, erase_first: true, verify_after: true, ignore_blank: false, keep_cal: true }
+        ProgramOptions { rom: true, eeprom: true, fuses: true, erase_first: true, verify_after: true, ignore_blank: false, keep_cal: true, check_id: true }
     }
 }
 
@@ -46,7 +48,8 @@ pub enum Op {
     Program(Image, ProgramOptions),
     Read,
     Verify(Image),
-    Erase,
+    /// `check_id`: comprobar antes el ID del chip (ver `check_chip_id`).
+    Erase { check_id: bool },
     Blank,
     Info,
     WriteCal(u16),
@@ -62,7 +65,7 @@ impl Op {
             Op::Program(..) => t!("Programar", "Program"),
             Op::Read => t!("Leer", "Read"),
             Op::Verify(_) => t!("Verificar HEX", "Verify HEX"),
-            Op::Erase => t!("Borrar", "Erase"),
+            Op::Erase { .. } => t!("Borrar", "Erase"),
             Op::Blank => t!("Verificar PIC", "Verify PIC"),
             Op::Info => t!("Info del chip", "Chip info"),
             Op::WriteCal(_) => t!("Calibración", "Calibration"),
@@ -83,6 +86,44 @@ pub struct Outcome {
 pub trait Reporter {
     fn progress(&mut self, fraction: f32, text: &str);
     fn log(&mut self, text: &str);
+    /// El chip del zócalo no es el elegido (ID leído). La operación termina con error justo después; quien la
+    /// lanzó puede preguntar y repetirla con la comprobación desactivada.
+    fn id_mismatch(&mut self, _read: u16) {}
+}
+
+/// Antes de borrar o programar, como MicroBrn (estado 15): el ID del chip (0x2006) debe ser el del chip elegido.
+/// Microchip lo da en la especificación de programación de cada chip; los bits bajos son la revisión.
+/// Sin esto, un chip equivocado se grabaría con la secuencia de voltajes y el algoritmo de otro.
+fn check_chip_id<L: Link>(k: &mut K150<L>, chip: &Chip, rep: &mut dyn Reporter) -> Res<()> {
+    if !chip.has_chip_id() {
+        rep.log(&tf!(
+            "{} no tiene ID de chip: no se puede comprobar que sea el del zócalo",
+            "{} has no chip ID: cannot check that it is the one in the socket",
+            chip.name
+        ));
+        return Ok(());
+    }
+    let read = k.read_config()?.chip_id;
+    if chip.id_matches(read) {
+        return Ok(());
+    }
+    rep.id_mismatch(read);
+    if read == 0 || read & 0x3FFF == 0x3FFF {
+        return Err(tf!(
+            "No se detecta el chip: su ID se lee como {read:04X}. Compruebe que esté bien puesto en el zócalo (o el cable ICSP) y que sea un {}",
+            "No chip detected: its ID reads as {read:04X}. Check that it is seated correctly in the socket (or the ICSP cable) and that it is a {}",
+            chip.name,
+            read = read
+        ));
+    }
+    Err(tf!(
+        "El chip del zócalo no es un {}: su ID es {read:04X} y el de {} es {:04X}. No se ha borrado ni grabado nada",
+        "The chip in the socket is not a {}: its ID is {read:04X} and {}'s is {:04X}. Nothing was erased or written",
+        chip.name,
+        chip.name,
+        chip.chip_id,
+        read = read
+    ))
 }
 
 pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op: &Op, rep: &mut dyn Reporter) -> Res<Outcome> {
@@ -140,6 +181,10 @@ impl Reporter for Scaled<'_> {
     fn log(&mut self, text: &str) {
         self.inner.log(text);
     }
+
+    fn id_mismatch(&mut self, read: u16) {
+        self.inner.id_mismatch(read);
+    }
 }
 
 struct DiagnosticReporter<'a> {
@@ -159,6 +204,11 @@ impl Reporter for DiagnosticReporter<'_> {
     fn log(&mut self, text: &str) {
         crate::diagnostics::event("INFO", "operation.detail", text);
         self.inner.log(text);
+    }
+
+    fn id_mismatch(&mut self, read: u16) {
+        crate::diagnostics::event("WARN", "operation.chip_id", &format!("read={read:04X}"));
+        self.inner.id_mismatch(read);
     }
 }
 
@@ -426,7 +476,10 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 return Err(tf!("La verificación falló: {}", "Verification failed: {}", errs[0]));
             }
         }
-        Op::Erase => {
+        Op::Erase { check_id } => {
+            if *check_id {
+                check_chip_id(k, chip, rep)?;
+            }
             if !chip.flash {
                 return Err(tf!(
                     "{} no es Flash: no se puede borrar eléctricamente",
@@ -479,6 +532,9 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             let mut scaled = Scaled { inner: &mut *rep, base: 0.0, span: write_span, prefix: "" };
             let rep: &mut dyn Reporter = &mut scaled;
             let mut img = img.clone();
+            if opts.check_id {
+                check_chip_id(k, chip, rep)?;
+            }
             // Calibración original (OSCCAL) antes de borrar.
             let mut saved_cal = None;
             // BandGap (12F629/675, 16F630/676): calibración de fábrica en los bits 13–12 de 0x2007. El borrado
@@ -704,9 +760,58 @@ ChipID=0FC0
         assert_eq!(sim.lock().unwrap().eeprom_delay, EEPROM_MIN_DELAY, "la EEPROM se graba con la espera larga");
         let r = run(&conn, Some(sim.clone()), chip, &Op::Blank, &mut Quiet).unwrap();
         assert!(r.message.contains("NO"));
-        run(&conn, Some(sim.clone()), chip, &Op::Erase, &mut Quiet).unwrap();
+        run(&conn, Some(sim.clone()), chip, &Op::Erase { check_id: true }, &mut Quiet).unwrap();
         let r = run(&conn, Some(sim), chip, &Op::Blank, &mut Quiet).unwrap();
         assert_eq!(r.message, "El chip está en blanco");
+    }
+
+    /// Anota el ID que `check_chip_id` informa como equivocado.
+    #[derive(Default)]
+    struct Mismatch(Option<u16>);
+    impl Reporter for Mismatch {
+        fn progress(&mut self, _: f32, _: &str) {}
+        fn log(&mut self, _: &str) {}
+        fn id_mismatch(&mut self, read: u16) {
+            self.0 = Some(read);
+        }
+    }
+
+    #[test]
+    fn a_different_chip_in_the_socket_is_not_erased_or_written() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        sim.lock().unwrap().insert_blank(0x1060, 0x3FFF); // un 16F628A
+        sim.lock().unwrap().rom[0] = 0x1111;
+        let conn = Connection { simulate: true, ..Default::default() };
+        let mut img = Image::blank(chip);
+        img.rom[0] = 0x2222;
+
+        let mut rep = Mismatch::default();
+        let err = run(&conn, Some(sim.clone()), chip, &Op::Program(img.clone(), ProgramOptions::default()), &mut rep).unwrap_err();
+        assert!(err.contains("1065") && err.contains("2080"), "{err}");
+        assert_eq!(rep.0, Some(0x1065));
+        assert_eq!(sim.lock().unwrap().rom[0], 0x1111, "no se tocó el chip");
+
+        let mut rep = Mismatch::default();
+        run(&conn, Some(sim.clone()), chip, &Op::Erase { check_id: true }, &mut rep).unwrap_err();
+        assert_eq!(sim.lock().unwrap().rom[0], 0x1111, "tampoco se borró");
+
+        // Aceptado expresamente: se graba.
+        let opts = ProgramOptions { check_id: false, ..Default::default() };
+        run(&conn, Some(sim.clone()), chip, &Op::Program(img, opts), &mut Quiet).unwrap();
+        assert_eq!(sim.lock().unwrap().rom[0], 0x2222);
+    }
+
+    #[test]
+    fn the_right_chip_passes_the_id_check() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        let conn = Connection { simulate: true, ..Default::default() };
+        let mut rep = Mismatch::default();
+        run(&conn, Some(sim), chip, &Op::Erase { check_id: true }, &mut rep).unwrap();
+        assert_eq!(rep.0, None);
     }
 
     /// Guarda cada línea del registro.

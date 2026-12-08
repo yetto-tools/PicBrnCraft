@@ -45,6 +45,7 @@ Options:
   --ignore-blank     Do not blank check non-Flash chips
   --fuses 31C4[,..]  Configuration word(s) to use instead of the HEX ones (hex, comma-separated)
   --accept-config2   16F88x: program even if the HEX asks for a CONFIG2 other than 3FFF (the board cannot write it)
+  --accept-id        Program or erase even if the chip ID is not the selected chip's
   --no-eeprom / --no-fuses / --no-rom
   --power Vpp1Vcc    Override PowerSequence (Vcc, VccVpp1, VccVpp2, Vpp1Vcc,
                      Vpp2Vcc, VccFastVpp1, VccFastVpp2, Vpp1FastVcc, Vpp2FastVcc)
@@ -90,6 +91,7 @@ Opciones:
   --ignore-blank     No comprobar blanco en chips no Flash
   --fuses 31C4[,..]  Palabra(s) de configuración que mandan sobre las del HEX (hex, separadas por coma)
   --accept-config2   16F88x: programar aunque el HEX pida un CONFIG2 distinto de 3FFF (la placa no lo graba)
+  --accept-id        Programar o borrar aunque el ID del chip no sea el del chip elegido
   --no-eeprom / --no-fuses / --no-rom
   --power Vpp1Vcc    Cambia PowerSequence (Vcc, VccVpp1, VccVpp2, Vpp1Vcc,
                      Vpp2Vcc, VccFastVpp1, VccFastVpp2, Vpp1FastVcc, Vpp2FastVcc)
@@ -146,6 +148,8 @@ fn parse(args: &[String]) -> Args {
 struct Out {
     json: bool,
     last_pct: i32,
+    /// ID leído cuando el chip del zócalo no es el elegido (ver `ops::check_chip_id`).
+    id_mismatch: Option<u16>,
 }
 
 impl Reporter for Out {
@@ -167,6 +171,9 @@ impl Reporter for Out {
         } else {
             eprintln!("\r{text}");
         }
+    }
+    fn id_mismatch(&mut self, read: u16) {
+        self.id_mismatch = Some(read);
     }
 }
 
@@ -488,7 +495,7 @@ pub fn main(args: &[String]) -> i32 {
     let op = match a.cmd.as_str() {
         "info" => Op::Info,
         "read" => Op::Read,
-        "erase" => Op::Erase,
+        "erase" => Op::Erase { check_id: !a.flags.contains_key("--accept-id") },
         "blank" => Op::Blank,
         "ping" => Op::Ping,
         "vtest" => Op::VoltageTest(a.flags.get("--seconds").and_then(|s| s.parse().ok()).unwrap_or(10)),
@@ -530,6 +537,7 @@ pub fn main(args: &[String]) -> i32 {
                     verify_after: !a.flags.contains_key("--no-verify"),
                     ignore_blank: a.flags.contains_key("--ignore-blank"),
                     keep_cal: true,
+                    check_id: !a.flags.contains_key("--accept-id"),
                 };
                 // Como la ventana: si el HEX pide un CONFIG2 que la placa no graba, hay que aceptarlo expresamente.
                 if let (Some(c2), true) = (img.config2, opts.fuses) {
@@ -559,7 +567,7 @@ Error: {msg}"
         }
         other => return fail(&tf!("Orden desconocida '{other}'. Use 'help'.", "Unknown command '{other}'. Use 'help'.", other = other)),
     };
-    let mut out = Out { json, last_pct: -1 };
+    let mut out = Out { json, last_pct: -1, id_mismatch: None };
     let sim = if conn.simulate {
         let s = Arc::new(Mutex::new(crate::sim::SimChip::default()));
         s.lock().unwrap().insert_blank(chip.chip_id, chip.family().word_mask());
@@ -596,7 +604,33 @@ Error: {msg}"
             }
             0
         }
-        Err(e) => fail(&e),
+        Err(e) => match out.id_mismatch {
+            // El chip del zócalo no es el elegido: se dice qué chips de la lista tienen ese ID y cómo seguir.
+            Some(read) => {
+                let like: Vec<&str> = chips.iter().filter(|c| c.has_chip_id() && c.id_matches(read)).map(|c| c.name.as_str()).collect();
+                crate::diagnostics::event("ERROR", "cli.error", &e);
+                if json {
+                    println!(
+                        "{}",
+                        json!({"type":"result","ok":false,"message":e,"needs_id":true,"chip_id":format!("{read:04X}"),"looks_like":like})
+                    );
+                } else {
+                    eprintln!("\nError: {e}");
+                    if !like.is_empty() {
+                        eprintln!("{}", tf!("Ese ID es el de: {}", "That ID belongs to: {}", like.join(", ")));
+                    }
+                    eprintln!(
+                        "{}",
+                        t!(
+                            "Si está seguro de que el chip es el elegido, repita con --accept-id.",
+                            "If you are sure the chip is the selected one, repeat with --accept-id."
+                        )
+                    );
+                }
+                1
+            }
+            None => fail(&e),
+        },
     }
 }
 

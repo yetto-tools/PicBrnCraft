@@ -18,10 +18,13 @@ PicBrnCraft cli <orden> [opciones]
 | `fw-info`, `fixhex` | Firmware del programador y corrección de HEX |
 | `driver-install --hwid ID --inf ARCHIVO` | Instala un driver (administrador) |
 
-Opciones: `--port`, `--baud`, `--usb`, `--sim`, `--cid`, `--no-erase`, `--no-verify`, `--ignore-blank`, `--no-rom`, `--no-eeprom`, `--no-fuses`, `--fuses`, `--accept-config2`, `--power`, `--delay`, `--dtr-negative`, `--save-full`, `--json`.
+Opciones: `--port`, `--baud`, `--usb`, `--sim`, `--cid`, `--no-erase`, `--no-verify`, `--ignore-blank`, `--no-rom`, `--no-eeprom`, `--no-fuses`, `--fuses`, `--accept-config2`, `--accept-id`, `--power`, `--delay`, `--dtr-negative`, `--save-full`, `--json`.
 
 - `--fuses 31C4[,xxxx]` usa esas palabras de configuración (hexadecimal) en lugar de las del HEX al programar y verificar.
 - `--accept-config2`: en un 16F882..887, si el HEX pide un CONFIG2 distinto de `3FFF`, la CLI se niega a programar (el firmware de la placa no lo graba) salvo con esta opción. Con `--json` devuelve `needs_config2` y `config2`.
+- `--accept-id`: antes de programar o borrar, la CLI comprueba que el ID del chip del zócalo sea el del chip elegido y, si no
+  lo es, se detiene sin tocarlo y dice a qué chips corresponde ese ID. Esta opción sigue de todos modos. Con `--json` devuelve
+  `needs_id`, `chip_id` y `looks_like`; la extensión de VS Code pregunta y reintenta.
 
 La CLI **solo simula con `--sim`**. Sin `--port` usa lo guardado en la app. Código de salida: `0` correcto, `1` error.
 
