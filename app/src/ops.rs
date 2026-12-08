@@ -484,8 +484,11 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             // BandGap (12F629/675, 16F630/676): calibración de fábrica en los bits 13–12 de 0x2007. El borrado
             // la quita y el comando 9 graba la palabra tal cual, así que se lee antes y se copia a los fusibles
             // que se graban. MicroBrn hace lo mismo, restaurándola con el comando 10 tras borrar.
-            if chip.band_gap && opts.keep_cal && opts.fuses && fam != CoreFamily::Bit16 {
-                let cfg = k.read_config()?;
+            // Una sola lectura de la configuración: en la placa, una segunda seguida devolvió una calibración
+            // que no era la del chip (00A1 en vez de 343C en un 12F675) y se grabó en 0x3FF.
+            let keep_bg = chip.band_gap && opts.keep_cal && opts.fuses && fam != CoreFamily::Bit16;
+            let cfg_before = if keep_bg || (chip.cal_word && opts.keep_cal) { Some(k.read_config()?) } else { None };
+            if let (true, Some(cfg)) = (keep_bg, &cfg_before) {
                 let bg = cfg.fuses[0] & BANDGAP_BITS;
                 if img.fuses[0] & BANDGAP_BITS != bg {
                     rep.log(&tf!(
@@ -496,8 +499,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 }
                 img.fuses[0] = (img.fuses[0] & !BANDGAP_BITS) | bg;
             }
-            if chip.cal_word && opts.keep_cal {
-                let cfg = k.read_config()?;
+            if let (true, Some(cfg)) = (chip.cal_word && opts.keep_cal, &cfg_before) {
                 if fam != CoreFamily::Bit16 && chip.rom_size > 0 && cfg.cal != blank && cfg.cal != 0 {
                     let last = chip.rom_size as usize - 1;
                     img.rom[last] = cfg.cal & blank;
