@@ -15,8 +15,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
-mod code_editor;
 mod chip_id;
+mod code_editor;
 mod config2;
 mod fuse_info;
 mod icsp_board;

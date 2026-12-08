@@ -39,7 +39,16 @@ pub struct ProgramOptions {
 
 impl Default for ProgramOptions {
     fn default() -> Self {
-        ProgramOptions { rom: true, eeprom: true, fuses: true, erase_first: true, verify_after: true, ignore_blank: false, keep_cal: true, check_id: true }
+        ProgramOptions {
+            rom: true,
+            eeprom: true,
+            fuses: true,
+            erase_first: true,
+            verify_after: true,
+            ignore_blank: false,
+            keep_cal: true,
+            check_id: true,
+        }
     }
 }
 
@@ -49,7 +58,9 @@ pub enum Op {
     Read,
     Verify(Image),
     /// `check_id`: comprobar antes el ID del chip (ver `check_chip_id`).
-    Erase { check_id: bool },
+    Erase {
+        check_id: bool,
+    },
     Blank,
     Info,
     WriteCal(u16),
