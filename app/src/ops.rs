@@ -3,7 +3,7 @@
 
 use crate::chipdb::{Chip, CoreFamily};
 use crate::hexfile::Image;
-use crate::protocol::{firmware_name, Link, Res, SerialLink, K150};
+use crate::protocol::{firmware_name, ChipConfig, Link, Res, SerialLink, K150};
 use crate::sim::{SimChip, SimLink};
 use std::sync::{Arc, Mutex};
 
@@ -94,18 +94,20 @@ pub trait Reporter {
 /// Antes de borrar o programar, como MicroBrn (estado 15): el ID del chip (0x2006) debe ser el del chip elegido.
 /// Microchip lo da en la especificación de programación de cada chip; los bits bajos son la revisión.
 /// Sin esto, un chip equivocado se grabaría con la secuencia de voltajes y el algoritmo de otro.
-fn check_chip_id<L: Link>(k: &mut K150<L>, chip: &Chip, rep: &mut dyn Reporter) -> Res<()> {
+/// Devuelve la configuración leída para no volver a leerla: dos lecturas seguidas dañan la calibración.
+fn check_chip_id<L: Link>(k: &mut K150<L>, chip: &Chip, rep: &mut dyn Reporter) -> Res<Option<ChipConfig>> {
     if !chip.has_chip_id() {
         rep.log(&tf!(
             "{} no tiene ID de chip: no se puede comprobar que sea el del zócalo",
             "{} has no chip ID: cannot check that it is the one in the socket",
             chip.name
         ));
-        return Ok(());
+        return Ok(None);
     }
-    let read = k.read_config()?.chip_id;
+    let cfg = k.read_config()?;
+    let read = cfg.chip_id;
     if chip.id_matches(read) {
-        return Ok(());
+        return Ok(Some(cfg));
     }
     rep.id_mismatch(read);
     if read == 0 || read & 0x3FFF == 0x3FFF {
@@ -532,18 +534,21 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
             let mut scaled = Scaled { inner: &mut *rep, base: 0.0, span: write_span, prefix: "" };
             let rep: &mut dyn Reporter = &mut scaled;
             let mut img = img.clone();
-            if opts.check_id {
-                check_chip_id(k, chip, rep)?;
-            }
+            let cfg_id = if opts.check_id { check_chip_id(k, chip, rep)? } else { None };
             // Calibración original (OSCCAL) antes de borrar.
             let mut saved_cal = None;
             // BandGap (12F629/675, 16F630/676): calibración de fábrica en los bits 13–12 de 0x2007. El borrado
             // la quita y el comando 9 graba la palabra tal cual, así que se lee antes y se copia a los fusibles
             // que se graban. MicroBrn hace lo mismo, restaurándola con el comando 10 tras borrar.
-            // Una sola lectura de la configuración: en la placa, una segunda seguida devolvió una calibración
-            // que no era la del chip (00A1 en vez de 343C en un 12F675) y se grabó en 0x3FF.
+            // Una sola lectura de la configuración (la de la comprobación del ID, si la hubo): en la placa, una
+            // segunda seguida devolvió una calibración que no era la del chip (00A1 en vez de 343C en un 12F675)
+            // y se grabó en 0x3FF.
             let keep_bg = chip.band_gap && opts.keep_cal && opts.fuses && fam != CoreFamily::Bit16;
-            let cfg_before = if keep_bg || (chip.cal_word && opts.keep_cal) { Some(k.read_config()?) } else { None };
+            let cfg_before = match cfg_id {
+                Some(cfg) => Some(cfg),
+                None if keep_bg || (chip.cal_word && opts.keep_cal) => Some(k.read_config()?),
+                None => None,
+            };
             if let (true, Some(cfg)) = (keep_bg, &cfg_before) {
                 let bg = cfg.fuses[0] & BANDGAP_BITS;
                 if img.fuses[0] & BANDGAP_BITS != bg {
