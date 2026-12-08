@@ -423,19 +423,25 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                 tf!("NO coincide con {} (se esperaba {:04X})", "does NOT match {} (expected {:04X})", chip.name, chip.chip_id)
             };
             // 16F88x: la calibración de fábrica está en 0x2009 (no en `cfg.cal`) y CONFIG2 en 0x2008; ambas solo informativas.
+            // Los chips sin palabra de calibración (CALword=N) no la muestran: lo leído es la última palabra de la ROM.
             let cal_txt = if chip.is_16f88x() {
-                tf!(
-                    "Calibración de fábrica (0x2009) {:04X}, CONFIG2 (0x2008) {:04X}",
-                    "Factory calibration (0x2009) {:04X}, CONFIG2 (0x2008) {:04X}",
-                    cfg.fuses[2] & fam.word_mask(),
-                    cfg.fuses[1] & fam.word_mask()
+                format!(
+                    "{}. ",
+                    tf!(
+                        "Calibración de fábrica (0x2009) {:04X}, CONFIG2 (0x2008) {:04X}",
+                        "Factory calibration (0x2009) {:04X}, CONFIG2 (0x2008) {:04X}",
+                        cfg.fuses[2] & fam.word_mask(),
+                        cfg.fuses[1] & fam.word_mask()
+                    )
                 )
+            } else if chip.cal_word {
+                format!("{}. ", tf!("Calibración {:04X}", "Calibration {:04X}", cfg.cal))
             } else {
-                tf!("Calibración {:04X}", "Calibration {:04X}", cfg.cal)
+                String::new()
             };
             rep.log(&tf!(
-                "ID leído {:04X}: {id_txt}. Fusibles {}. {cal_txt}. Versión {:?}, protocolo {:?}",
-                "ID read {:04X}: {id_txt}. Fuses {}. {cal_txt}. Version {:?}, protocol {:?}",
+                "ID leído {:04X}: {id_txt}. Fusibles {}. {cal_txt}Versión {:?}, protocolo {:?}",
+                "ID read {:04X}: {id_txt}. Fuses {}. {cal_txt}Version {:?}, protocol {:?}",
                 cfg.chip_id,
                 cfg.fuses[..chip.fuse_count().min(7)].iter().map(|f| format!("{f:04X}")).collect::<Vec<_>>().join(" "),
                 ver,
@@ -902,6 +908,25 @@ ChipID=0FC0
         };
         let l = info("16F887");
         assert!(l.contains("Calibración de fábrica (0x2009)") && l.contains("CONFIG2 (0x2008)"), "{l}");
-        // el caso no-16F88x lo cubre la rama `else`, que no cambió.
+    }
+
+    #[test]
+    fn info_shows_the_calibration_only_on_chips_with_a_calibration_word() {
+        let conn = Connection { simulate: true, ..Default::default() };
+        let info = |chip: &Chip| {
+            let mut logs = Logs::default();
+            run(&conn, Some(Arc::new(Mutex::new(SimChip::default()))), chip, &Op::Info, &mut logs).unwrap();
+            logs.0.join("\n")
+        };
+        let chip = |name: &str, cal: &str| {
+            let text = format!(
+                "CHIPname={name}\nFlashChip=Y\nCoreType=bit14_B\nROMsize=000400\nFUSEblank=3FFF\nCALword={cal}\nChipID=FFFF\nLIST1 FUSE1 \"WDT\" \"On\"=3FFF \"Off\"=3FF7\n"
+            );
+            crate::chipdb::parse(&text).remove(0)
+        };
+        let l = info(&chip("12F675", "Y"));
+        assert!(l.contains("Calibración ") && l.contains(". Versión"), "{l}");
+        let l = info(&chip("16F628A", "N"));
+        assert!(!l.contains("Calibración") && l.contains("Fusibles ") && l.contains(". Versión"), "{l}");
     }
 }
