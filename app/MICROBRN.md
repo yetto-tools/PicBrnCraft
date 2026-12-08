@@ -74,10 +74,10 @@ el chip no está en blanco, según la bandera `+0x57E`). La secuencia general es
 
 | Paso | Microchip | MicroBrn | PicBrnCraft | Estado |
 |---|---|---|---|---|
-| Comprobar el ID del chip | el ID está en 0x2006; los bits bajos son la revisión (DS41191D §3.1, DS41196G tabla 3-2, DS39589C §3.1, DS41287D §4.2) | lo lee y pregunta si no coincide (estado 15) | lo lee en «Info»; al programar **no** lo compara | **falta** |
+| Comprobar el ID del chip | el ID está en 0x2006; los bits bajos son la revisión (DS41191D §3.1, DS41196G tabla 3-2, DS39589C §3.1, DS41287D §4.2) | lo lee y pregunta si no coincide (estado 15) | antes de borrar o programar lo compara (`ops::check_chip_id`) y se detiene si no coincide; la ventana pregunta y la CLI pide `--accept-id` | **corregido** (#24) |
 | Entrar en modo programación | 12F675, 16F628A: MCLR a VIHH antes que VDD (DS41191D §2.3, DS41196G §2.3). 16F88X: «VPP primero» **obligatorio** si el chip tiene INTOSC y MCLR interno (DS41287D §3.0, pág. 10) | usa la secuencia de la lista | igual que MicroBrn: 16F887 con VccVpp1 (VDD primero) | **riesgo** en 16F88X (ver abajo) |
 | Guardar OSCCAL (12F675) | leer 0x3FF antes de borrar, comprobar que es un RETLW y restaurarla (DS41191D §2.3.1.9 y fig. 2-12, pág. 11) | la lee y la escribe con el comando 10 tras borrar | la lee y la graba como última palabra de la ROM | **distinto**: si la grabación falla a medias el chip queda sin ella |
-| Guardar BandGap (12F675) | «The OSCCAL word and BG bits must be read prior to erasing the device and restored» (DS41191D fig. 2-12, nota 1; registro 3-1, nota 2) | la restaura con el comando 10 | rama `fix/bandgap`: la copia a los fusibles que graba. Antes se perdía | **corregido** en rama |
+| Guardar BandGap (12F675) | «The OSCCAL word and BG bits must be read prior to erasing the device and restored» (DS41191D fig. 2-12, nota 1; registro 3-1, nota 2) | la restaura con el comando 10 | la copia a los fusibles que graba. Antes se perdía | **corregido** (#23) |
 | Palabra de calibración 0x2009 (16F887) | el borrado no la toca; se recomienda leerla antes y verificarla después (DS41287D §2.3) | no la trata aparte | la muestra después de Leer (`Image::cal2009`), no la compara | **falta** la comprobación |
 | Borrar | Bulk Erase y esperar TERA (DS41191D §2.3.1.9, DS41196G, DS39589C §2.5.2, DS41287D §3.2.5) | solo si no está en blanco (sin confirmar) | siempre en los Flash | **distinto** |
 | ROM | ver tiempos por chip | 7, `Y` por bloque | 7, rellenada a 16 palabras | igual |
@@ -109,14 +109,15 @@ rangos indican los dos números que aparecen.
 
 ## Lo que sale de comparar
 
-1. **BandGap del 12F675**: Microchip pide conservarla y PicBrnCraft la perdía. Corregido en
-   `fix/bandgap`, pendiente de probar en la placa.
+1. **BandGap del 12F675**: Microchip pide conservarla y PicBrnCraft la perdía al programar. Corregido en
+   develop (#23). Borrar (`Op::Erase`) todavía no conserva OSCCAL ni BandGap.
 2. **EEPROM del 16F628A**: con ProgramDelay 50 la placa espera ≈ 4,9 ms y Microchip pide hasta 6 ms
    (DS41196G, pág. 20). Explica por qué en diciembre de 2026 sus datos de EEPROM acababan en la memoria de
    programa. El arreglo de la app (100 ≈ 9,9 ms) cumple; la lista V2 (70 ≈ 6,9 ms) también. El 16F887 está
    en el mismo caso (6 ms, lista 50) y el arreglo también lo cubre.
-3. **ID del chip antes de programar**: MicroBrn lo comprueba y PicBrnCraft no. Con un chip equivocado en el
-   zócalo se grabaría con la secuencia de voltajes y el algoritmo de otro.
+3. **ID del chip antes de programar**: MicroBrn lo comprueba y PicBrnCraft no lo hacía; con un chip equivocado en
+   el zócalo se grababa con la secuencia de voltajes y el algoritmo de otro. Corregido en develop (#24): borrar y
+   programar comparan el ID antes de tocar el chip.
 4. **16F887 con «VDD primero»**: si un programa anterior dejó el chip con oscilador interno y MCLR desactivado,
    Microchip dice que hay que entrar con «VPP primero». La lista usa VccVpp1; la app ofrece Vpp1Vcc pero no
    está probado en la placa.
