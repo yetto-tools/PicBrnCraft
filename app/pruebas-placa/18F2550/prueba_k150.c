@@ -26,7 +26,8 @@
 // La tabla de ROM ocupa 30000 de los 32768 bytes: prueba la grabación de casi toda la memoria de programa.
 // ID de usuario (8 bytes): 01 02 03 04 05 06 07 08.
 //
-// Compilar: xc8-cc -mcpu=18F2550 -o prueba_k150.hex prueba_k150.c
+// Compilar (XC8 con el paquete PIC18Fxxxx_DFP):
+//   xc8-cc -mcpu=18F2550 -mdfp=<ruta>/PIC18Fxxxx_DFP/1.8.178/xc8 -o prueba_k150.hex prueba_k150.c
 #include <xc.h>
 #include <stdint.h>
 #define _XTAL_FREQ 4000000UL
