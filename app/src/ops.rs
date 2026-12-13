@@ -787,6 +787,49 @@ ChipID=0FC0
         assert_eq!(r.message, "El chip está en blanco");
     }
 
+    /// 18F: ROM en bytes, ID de 8, 7 fusibles y EEPROM, de HEX a chip y de vuelta.
+    /// Solo cubre la app contra `sim.rs`; ningún 18F se ha grabado en la placa.
+    #[test]
+    fn program_and_read_back_an_18f_in_simulator() {
+        let text = "CHIPname=18F4550
+EraseMode=4
+FlashChip=Y
+PowerSequence=VccVpp1
+ProgramDelay=10
+CoreType=bit16_B
+ROMsize=004000
+EEPROMsize=00000100
+FUSEblank=2700 0F0F 0100 0085 C00F E00F 400F
+ChipID=1200
+LIST1 FUSE1 \"Oscillator\" \"RC\"=FFFF \"HS\"=FAFF
+";
+        let chip = &crate::chipdb::parse(text)[0];
+        let mut img = Image::blank(chip);
+        for i in (0..100).chain(0x3FF0..0x4000) {
+            img.rom[i] = (i as u16).wrapping_mul(0x9E37);
+        }
+        img.id = vec![1, 2, 3, 4, 5, 6, 7, 8];
+        img.fuses = vec![0x2700, 0x0F0F, 0x0100, 0x0085, 0xC00F, 0xE00F, 0x400F];
+        img.eeprom[0] = 0xAB;
+        img.eeprom[0xFF] = 0x5A;
+        let hex = crate::hexfile::write_intel_hex(&crate::hexfile::map_from_image(chip, &img, false));
+        let (loaded, report) = crate::hexfile::image_from_map(chip, &crate::hexfile::parse_intel_hex(&hex).unwrap());
+        assert_eq!(report.outside, 0);
+
+        let sim = Arc::new(Mutex::new(SimChip::default()));
+        sim.lock().unwrap().insert_blank(chip.chip_id, 0xFFFF);
+        let conn = Connection { simulate: true, ..Default::default() };
+        run(&conn, Some(sim.clone()), chip, &Op::Program(loaded, ProgramOptions::default()), &mut Quiet).unwrap();
+        let got = run(&conn, Some(sim.clone()), chip, &Op::Read, &mut Quiet).unwrap().image.unwrap();
+        assert_eq!(got.rom, img.rom);
+        assert_eq!(got.id, img.id);
+        assert_eq!(got.fuses, img.fuses);
+        assert_eq!(got.eeprom, img.eeprom);
+        run(&conn, Some(sim.clone()), chip, &Op::Erase { check_id: true }, &mut Quiet).unwrap();
+        let r = run(&conn, Some(sim), chip, &Op::Blank, &mut Quiet).unwrap();
+        assert_eq!(r.message, "El chip está en blanco");
+    }
+
     /// Anota el ID que `check_chip_id` informa como equivocado.
     #[derive(Default)]
     struct Mismatch(Option<u16>);
