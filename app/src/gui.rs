@@ -364,6 +364,8 @@ impl App {
             Ok("protocol") => app.show_protocol = true,
             Ok("about") => app.show_about = true,
             Ok("editor") => app.chip_editor = Some(crate::chip_editor::ChipEditor::new(app.chip(), false)),
+            // Chip nuevo en blanco (con la guía y el selector de referencia), para capturas.
+            Ok("newchip") => app.chip_editor = Some(crate::chip_editor::ChipEditor::blank()),
             // Textos largos en todas partes (solo para la captura, no habla con la placa).
             Ok("long") if app.shot.is_some() => {
                 app.board = Some(("K150".into(), 1_764_470_662));
@@ -673,7 +675,7 @@ impl App {
     fn chip_editor_window(&mut self, ctx: &egui::Context) {
         use crate::chip_editor::Action;
         let Some(ed) = self.chip_editor.as_mut() else { return };
-        match ed.show(ctx) {
+        match ed.show(ctx, &self.chips) {
             Action::None => {}
             Action::Close => self.chip_editor = None,
             Action::Save(chip, original) => {
@@ -1079,7 +1081,7 @@ impl App {
                 .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(total * part - 20.0);
+                        ui.set_width((total * part - 20.0).max(0.0));
                         ui.set_min_height(58.0);
                         ui.spacing_mut().item_spacing.y = 3.0;
                         add(ui);
@@ -1117,7 +1119,7 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(title).strong().color(DARK)).truncate());
                 });
                 ui.horizontal(|ui| {
-                    let text_w = ui.available_width() - 98.0;
+                    let text_w = (ui.available_width() - 98.0).max(0.0);
                     ui.vertical(|ui| {
                         ui.set_width(text_w);
                         ui.spacing_mut().item_spacing.y = 1.0;
@@ -3250,7 +3252,7 @@ fn short(s: &str, n: usize) -> String {
 
 /// Tono de un cuadro de mensaje: decide el color de la cabecera, el icono y el botón principal.
 #[derive(Clone, Copy, PartialEq)]
-enum Tone {
+pub(crate) enum Tone {
     Info,
     Warn,
     Danger,
@@ -3281,7 +3283,7 @@ impl Tone {
 }
 
 /// Botón de un cuadro de mensaje: con `Some(tono)` es el principal (relleno de color), sin tono el neutro.
-fn dialog_button(ui: &mut egui::Ui, text: &str, tone: Option<Tone>) -> egui::Response {
+pub(crate) fn dialog_button(ui: &mut egui::Ui, text: &str, tone: Option<Tone>) -> egui::Response {
     let b = match tone {
         Some(t) => egui::Button::new(RichText::new(text).strong().color(Color32::WHITE)).fill(t.color()),
         None => egui::Button::new(text),
