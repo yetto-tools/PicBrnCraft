@@ -77,31 +77,36 @@ impl App {
         let c2 = *c2;
         let chip = self.chip().clone();
         let mut answer = None;
-        readable_modal(ctx, "config2_modal").show(ctx, |ui| {
-            readable_dialog(ui);
-            ui.set_width((ctx.screen_rect().width() - 48.0).min(600.0));
-            ui.heading(t!("⚠ CONFIG2 no se grabará", "⚠ CONFIG2 will not be written"));
-            ui.label(tf!(
-                "Los datos cargados piden CONFIG2 (0x2008) = {c2:04X}:",
-                "The loaded data asks for CONFIG2 (0x2008) = {c2:04X}:",
-                c2 = c2
-            ));
-            ui.label(RichText::new(chip.config2_text(c2)).strong());
-            ui.label(RichText::new(t!(
-                "El firmware de la placa (P18A) solo escribe CONFIG1 (0x2007). Con «Programar de todos modos», el chip queda con CONFIG2 = 3FFF: \
-                 BOR a 4,0 V y sin protección de escritura de la Flash. El resto del programa y los fusibles de CONFIG1 se graban igual.",
-                "The board firmware (P18A) only writes CONFIG1 (0x2007). With “Program anyway”, the chip is left with CONFIG2 = 3FFF: \
-                 BOR at 4.0 V and no Flash write protection. The rest of the program and the CONFIG1 fuses are still written."
-            )).line_height(Some(22.0)));
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(t!("Programar de todos modos", "Program anyway")).clicked() {
-                    answer = Some(true);
-                }
-                if ui.button(t!("Cancelar", "Cancel")).clicked() {
-                    answer = Some(false);
-                }
-            });
+        message_modal(ctx, "config2_modal").show(ctx, |ui| {
+            message_card(
+                ui,
+                Tone::Warn,
+                t!("CONFIG2 no se grabará", "CONFIG2 will not be written"),
+                |ui| {
+                    ui.label(tf!(
+                        "Los datos cargados piden CONFIG2 (0x2008) = {c2:04X}:",
+                        "The loaded data asks for CONFIG2 (0x2008) = {c2:04X}:",
+                        c2 = c2
+                    ));
+                    ui.label(RichText::new(chip.config2_text(c2)).strong());
+                    ui.label(t!(
+                        "El firmware de la placa (P18A) solo escribe CONFIG1 (0x2007). Con «Programar de todos modos», el chip queda con CONFIG2 = 3FFF: BOR a 4,0 V y sin protección de escritura de la Flash.",
+                        "The board firmware (P18A) only writes CONFIG1 (0x2007). With “Program anyway”, the chip is left with CONFIG2 = 3FFF: BOR at 4.0 V and no Flash write protection."
+                    ));
+                    ui.label(RichText::new(t!(
+                        "El resto del programa y los fusibles de CONFIG1 se graban igual.",
+                        "The rest of the program and the CONFIG1 fuses are still written."
+                    )).color(GRAY));
+                },
+                |ui| {
+                    if dialog_button(ui, t!("Cancelar", "Cancel"), None).clicked() {
+                        answer = Some(false);
+                    }
+                    if dialog_button(ui, t!("Programar de todos modos", "Program anyway"), Some(Tone::Warn)).clicked() {
+                        answer = Some(true);
+                    }
+                },
+            );
         });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             answer = Some(false);
