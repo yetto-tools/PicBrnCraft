@@ -66,8 +66,8 @@ Ningún chip de chipdata.cid la usa, así que no está probado en la placa.
 VPP1 la usan todos los chips de 28 y 40 pines (MCLR en el pin 1 del zócalo),
 así que para el 16F887 en el zócalo la combinación correcta sería Vpp1Vcc.
 Límite de la hoja: VIHH (VPP en MCLR) de los 16F88x es 10 a 12 V (DS41287D, tabla
-6-1), y el DFP da 9,5 a 12,5 V para el 18F2550. Si el circuito entrega más, no
-conecte el chip.
+6-1); los 18F2xxx/4xxx piden de VDD + 4,0 V a 12,5 V (DS30009622M, D110). Si el
+circuito entrega más, no conecte el chip.
 Lo que no se puede saber sin medir: si el circuito de VPP1 entrega los 13 V con
 VCC apagado y cuánto tardan en subir. Mídalo sin chip con
 Programador › Voltajes y tiempos › Prueba de voltajes (deja los voltajes
@@ -89,6 +89,10 @@ Por eso 50 (≈ 4,9 ms) no cubre la EEPROM: los 16F882…887 pasan a 82 (≈ 8,1
 la espera de la EEPROM en el DFP de Microchip). No hay máximo para TPROG1, así
 que esperar de más no daña; cuesta ~3 s por cada 1000 palabras. Se puede cambiar
 en Voltajes y tiempos sin tocar el .cid.
+18F2xxx/4xxx (DS30009622M, tabla 6): P9 ≥ 1 ms de escritura externa (ProgramDelay 10
+la cubre), pero la EEPROM y el borrado con temporizado propio piden P11 = 5 ms
+(sondeo P11A = 4 ms). Si el firmware usa este mismo valor para la EEPROM de un 18F,
+10 queda corto; no se sabe, así que no se cambió: pruebe con un 18F antes de fiarse.
 
 7. EraseMode, CoreType, ProgramFlag2 y PanelSizing
  • EraseMode (tabla 0x0AC): 0 = quitar protección estilo 16F84 (0x01, 0x07, 0x08);
@@ -179,8 +183,8 @@ No chip in chipdata.cid uses it, so it has not been tested on the board.
 All 28 and 40-pin chips use VPP1 (MCLR at socket pin 1), so for the 16F887 in the
 socket the right combination would be Vpp1Vcc.
 Datasheet limit: VIHH (VPP on MCLR) of the 16F88x is 10 to 12 V (DS41287D, table
-6-1), and the DFP gives 9.5 to 12.5 V for the 18F2550. If the circuit delivers
-more, do not connect the chip.
+6-1); the 18F2xxx/4xxx need VDD + 4.0 V to 12.5 V (DS30009622M, D110). If the
+circuit delivers more, do not connect the chip.
 What cannot be known without measuring: whether the VPP1 circuit delivers 13 V with
 VCC off and how long it takes to rise. Measure it without a chip with
 Programmer › Voltages and timing › Voltage test (it leaves the voltages on for the
@@ -202,6 +206,10 @@ So 50 (≈ 4.9 ms) does not cover the EEPROM: the 16F882…887 move to 82 (≈ 8
 the EEPROM wait in Microchip's DFP). TPROG1 has no maximum, so waiting longer does
 no harm; it costs ~3 s per 1000 words. It can be changed in Voltages and timing
 without touching the .cid.
+18F2xxx/4xxx (DS30009622M, table 6): P9 ≥ 1 ms for externally timed writes (ProgramDelay 10
+covers it), but the EEPROM and self-timed erase need P11 = 5 ms (polling P11A = 4 ms).
+If the firmware uses this same value for a 18F's EEPROM, 10 is short; it is not known,
+so it was not changed: test with a 18F before relying on it.
 
 7. EraseMode, CoreType, ProgramFlag2 and PanelSizing
  • EraseMode (table 0x0AC): 0 = remove protection, 16F84 style (0x01, 0x07, 0x08);
