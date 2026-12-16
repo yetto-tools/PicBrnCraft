@@ -48,7 +48,7 @@ impl App {
                 let title = help.as_ref().map(|h| h.title).unwrap_or(t!("Fusible", "Fuse"));
                 ui.label(RichText::new(format!("ℹ  {} — {}", crate::i18n::label(&list.name), title)).size(19.0).strong().color(blue));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✖").size(15.0)).frame(false)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(egui_phosphor::regular::X).size(16.0)).frame(false)).clicked() {
                         close = true;
                     }
                 });

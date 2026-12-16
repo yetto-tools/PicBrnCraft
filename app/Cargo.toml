@@ -20,6 +20,7 @@ sha2 = "0.10"
 nusb = "0.1.14"
 futures-lite = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+egui-phosphor = "0.9"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

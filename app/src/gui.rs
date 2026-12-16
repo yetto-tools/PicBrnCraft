@@ -1165,7 +1165,7 @@ impl App {
                         && ((self.s.usb_direct && !current_winusb) || (!self.s.usb_direct && current_winusb));
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tf!("Conexión: {mode}", "Connection: {mode}", mode = mode)).size(12.0).color(DARK));
-                        let (mark, color) = if ok { ("✔", OKGREEN) } else { ("✖", BAD) };
+                        let (mark, color) = if ok { (egui_phosphor::regular::CHECK_CIRCLE, OKGREEN) } else { (egui_phosphor::regular::X_CIRCLE, BAD) };
                         ui.label(RichText::new(mark).color(color)).on_hover_text(&text);
                         let installing = self.driver_rx.is_some();
                         let want_winusb = self.s.usb_direct;
@@ -1247,7 +1247,7 @@ impl App {
                                 .file_name()
                                 .map(|n| n.to_string_lossy().to_string())
                                 .unwrap_or_else(|| p.path.clone());
-                            let (mark, color) = if p.ok { ("✔", OKGREEN) } else { ("✖", BAD) };
+                            let (mark, color) = if p.ok { (egui_phosphor::regular::CHECK_CIRCLE, OKGREEN) } else { (egui_phosphor::regular::X_CIRCLE, BAD) };
                             let text = tf!(
                                 "Grabado: {mark} {name} en {} · {}",
                                 "Written: {mark} {name} to {} · {}",
@@ -1656,7 +1656,7 @@ impl App {
     /// Selector de idioma: automático (el de Windows), español o inglés.
     fn language_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         use crate::i18n::Lang;
-        ui.menu_button("🌐 Idioma · Language", |ui| {
+        ui.menu_button(format!("{} Idioma · Language", egui_phosphor::regular::GLOBE), |ui| {
             let pack = crate::i18n::active_pack();
             let current = if pack.is_some() { None } else { crate::i18n::choice() };
             let options = [
@@ -1693,96 +1693,91 @@ impl App {
     }
 
     fn buttons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        use egui_phosphor::regular as ph;
         let idle = self.busy.is_none();
-        let size = Vec2::new(ui.available_width(), 34.0);
-        let big = |ui: &mut egui::Ui, icon: &str, text: &str, color: Color32, enabled: bool, hint: &str| -> bool {
-            let b = egui::Button::new(RichText::new(format!("{icon}  {text}")).size(15.0).color(if enabled { color } else { GRAY }))
+        ui.spacing_mut().item_spacing.y = 3.0;
+        let size = Vec2::new(ui.available_width(), 32.0);
+        // `primary`: botón relleno de color (la acción principal); los demás son neutros con el icono en color.
+        let big = |ui: &mut egui::Ui, icon: &str, text: &str, color: Color32, enabled: bool, primary: bool, hint: &str| -> bool {
+            let fg = if !enabled {
+                GRAY
+            } else if primary {
+                Color32::WHITE
+            } else {
+                color
+            };
+            let mut job = egui::text::LayoutJob::default();
+            job.append(icon, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(18.0), color: fg, valign: egui::Align::Center, ..Default::default() });
+            job.append(
+                text,
+                8.0,
+                egui::TextFormat { font_id: egui::FontId::proportional(14.5), color: if primary && enabled { fg } else if enabled { DARK } else { GRAY }, valign: egui::Align::Center, ..Default::default() },
+            );
+            let b = egui::Button::new(job)
+                .wrap_mode(egui::TextWrapMode::Truncate)
                 .min_size(size)
-                .fill(SILVER)
-                .stroke(Stroke::new(1.0_f32, GRAY));
+                .fill(if primary && enabled { color } else { SILVER })
+                .stroke(Stroke::new(1.0_f32, if primary && enabled { color } else { GRAY }));
             ui.add_enabled(enabled, b).on_hover_text(hint).clicked()
         };
+        let blue = Color32::from_rgb(0x24, 0x57, 0xA6);
         ui.add_space(4.0);
-        if big(
-            ui,
-            "★",
-            t!("Asistente", "Wizard"),
-            Color32::from_rgb(0x24, 0x57, 0xA6),
-            idle,
-            t!("Grabar un PIC paso a paso", "Program a PIC step by step"),
-        ) {
+        if big(ui, ph::MAGIC_WAND, t!("Asistente", "Wizard"), blue, idle, false, t!("Grabar un PIC paso a paso", "Program a PIC step by step")) {
             self.open_wizard(wizard::Kind::Burn);
         }
-        ui.add_space(4.0);
-        if big(ui, "▶", t!("Programar", "Program"), Color32::from_rgb(0xA0, 0x00, 0x00), idle, t!("Programar el chip", "Program the chip"))
-        {
+        ui.add_space(6.0);
+        if big(ui, ph::LIGHTNING, t!("Programar", "Program"), Color32::from_rgb(0xA0, 0x00, 0x00), idle, true, t!("Programar el chip", "Program the chip")) {
             self.start(ctx, Op::Program(self.image.clone(), self.program_options()));
         }
-        if big(ui, "⬇", t!("Leer", "Read"), NAVY, idle, t!("Leer el chip", "Read the chip")) {
+        if big(ui, ph::DOWNLOAD_SIMPLE, t!("Leer", "Read"), NAVY, idle, false, t!("Leer el chip", "Read the chip")) {
             self.start(ctx, Op::Read);
         }
-        if big(
-            ui,
-            "✔",
-            t!("Verificar HEX", "Verify HEX"),
-            OKGREEN,
-            idle,
-            t!("Comparar el chip con la memoria", "Compare the chip with memory"),
-        ) {
+        if big(ui, ph::CHECK_CIRCLE, t!("Verificar HEX", "Verify HEX"), OKGREEN, idle, false, t!("Comparar el chip con la memoria", "Compare the chip with memory")) {
             self.start(ctx, Op::Verify(self.image.clone()));
         }
-        if big(
-            ui,
-            "✖",
-            t!("Borrar", "Erase"),
-            Color32::from_rgb(0x90, 0x40, 0x00),
-            idle,
-            t!("Borrar o comprobar borrado", "Erase or check that it is erased"),
-        ) {
+        if big(ui, ph::ERASER, t!("Borrar", "Erase"), Color32::from_rgb(0x90, 0x40, 0x00), idle, false, t!("Borrar o comprobar borrado", "Erase or check that it is erased")) {
             self.show_erase = true;
         }
-        if big(
-            ui,
-            "□",
-            t!("Verificar PIC", "Verify PIC"),
-            DARK,
-            idle,
-            t!("Comprobar si el chip está en blanco", "Check whether the chip is blank"),
-        ) {
+        if big(ui, ph::CPU, t!("Verificar PIC", "Verify PIC"), DARK, idle, false, t!("Comprobar si el chip está en blanco", "Check whether the chip is blank")) {
             self.start(ctx, Op::Blank);
         }
-        ui.add_space(8.0);
-        if big(ui, "📂", t!("Cargar", "Load"), DARK, idle, t!("Cargar un archivo HEX", "Load a HEX file")) {
+        ui.add_space(4.0);
+        ui.separator();
+        ui.add_space(4.0);
+        if big(ui, ph::FOLDER_OPEN, t!("Cargar", "Load"), DARK, idle, false, t!("Cargar un archivo HEX", "Load a HEX file")) {
             if let Some(p) = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]).pick_file() {
                 self.load_hex(p);
             }
         }
-        if big(ui, "💾", t!("Guardar", "Save"), DARK, true, t!("Guardar la memoria en un HEX", "Save memory to a HEX file")) {
+        if big(ui, ph::FLOPPY_DISK, t!("Guardar", "Save"), DARK, true, false, t!("Guardar la memoria en un HEX", "Save memory to a HEX file")) {
             self.save_hex();
         }
-        if big(ui, "⏱", "CALIB", DARK, idle, t!("Leer o escribir OSCAL", "Read or write OSCAL")) {
-            self.show_cal = true;
+        if big(ui, ph::ARROW_CLOCKWISE, t!("Recargar", "Reload"), DARK, idle, false, t!("Recargar el archivo HEX", "Reload the HEX file")) {
+            self.reload();
         }
-        if big(ui, "⚙", t!("Fusibles", "Fuses"), DARK, true, t!("Editar fusibles", "Edit fuses")) {
+        if big(ui, ph::GIT_MERGE, t!("Fusionar", "Merge"), DARK, idle, false, t!("Fusionar otro archivo HEX", "Merge another HEX file")) {
+            self.merge_hex();
+        }
+        ui.add_space(4.0);
+        ui.separator();
+        ui.add_space(4.0);
+        if big(ui, ph::SLIDERS_HORIZONTAL, t!("Fusibles", "Fuses"), DARK, true, false, t!("Editar fusibles", "Edit fuses")) {
             self.sync_fuse_text();
             self.show_fuses = true;
         }
-        if big(ui, "⟳", t!("Recargar", "Reload"), DARK, idle, t!("Recargar el archivo HEX", "Reload the HEX file")) {
-            self.reload();
+        if big(ui, ph::GAUGE, "CALIB", DARK, idle, false, t!("Leer o escribir OSCAL", "Read or write OSCAL")) {
+            self.show_cal = true;
         }
-        if big(ui, "✚", t!("Fusionar", "Merge"), DARK, idle, t!("Fusionar otro archivo HEX", "Merge another HEX file")) {
-            self.merge_hex();
-        }
-        if big(ui, "ℹ", t!("Info chip", "Chip info"), DARK, idle, t!("Leer el ID y los fusibles del chip", "Read the chip ID and fuses"))
-        {
+        if big(ui, ph::INFO, t!("Info chip", "Chip info"), DARK, idle, false, t!("Leer el ID y los fusibles del chip", "Read the chip ID and fuses")) {
             self.start(ctx, Op::Info);
         }
         if big(
             ui,
-            "🔌",
+            ph::PLUGS,
             "ICSP",
             DARK,
             true,
+            false,
             t!("Dónde conectar los cables para grabar el PIC en su circuito", "Where to connect the wires to program the PIC in circuit"),
         ) {
             self.show_icsp = true;
@@ -1830,7 +1825,7 @@ impl App {
                     ui.set_width(width);
                     let search = ui.add(
                         egui::TextEdit::singleline(&mut self.chip_filter)
-                            .hint_text(t!("🔍 buscar (ej. 16F88, 12F6, 18F45)", "🔍 search (e.g. 16F88, 12F6, 18F45)"))
+                            .hint_text(format!("{} {}", egui_phosphor::regular::MAGNIFYING_GLASS, t!("buscar (ej. 16F88, 12F6, 18F45)", "search (e.g. 16F88, 12F6, 18F45)")))
                             .desired_width(f32::INFINITY),
                     );
                     if self.chip_popup_focus {
@@ -2002,7 +1997,7 @@ impl App {
         }
         ui.horizontal(|ui| {
             if ui
-                .small_button(t!("➕ Nuevo", "➕ New"))
+                .small_button(format!("{} {}", egui_phosphor::regular::PLUS, t!("Nuevo", "New")))
                 .on_hover_text(t!(
                     "Añadir un PIC que la lista no tiene (copia este como base)",
                     "Add a PIC missing from the list (copies this one)"
@@ -2012,7 +2007,7 @@ impl App {
                 self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
             }
             if ui
-                .small_button(t!("✏ Editar", "✏ Edit"))
+                .small_button(format!("{} {}", egui_phosphor::regular::PENCIL_SIMPLE, t!("Editar", "Edit")))
                 .on_hover_text(t!(
                     "Cambiar los parámetros de grabado de este chip (también los ocultos). Se guarda como versión propia",
                     "Change this chip's programming parameters (hidden ones too). Saved as your own version"
@@ -2022,7 +2017,7 @@ impl App {
                 self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), false));
             }
             if ui
-                .small_button(t!("✚ Duplicar", "✚ Duplicate"))
+                .small_button(format!("{} {}", egui_phosphor::regular::COPY, t!("Duplicar", "Duplicate")))
                 .on_hover_text(t!("Crear otro chip a partir de este", "Create another chip from this one"))
                 .clicked()
             {
@@ -2032,7 +2027,7 @@ impl App {
         let chip = self.chip().clone();
         ui.add_space(2.0);
         let icsp =
-            egui::Button::new(RichText::new(t!("🔌 Ver conexión ICSP", "🔌 Show ICSP wiring")).color(Color32::from_rgb(0x24, 0x57, 0xA6)))
+            egui::Button::new(RichText::new(format!("{} {}", egui_phosphor::regular::PLUGS, t!("Ver conexión ICSP", "Show ICSP wiring"))).color(Color32::from_rgb(0x24, 0x57, 0xA6)))
                 .fill(Color32::WHITE);
         if ui
             .add_sized([w, 26.0], icsp)
@@ -2106,7 +2101,7 @@ impl App {
             ui.add_space(12.0);
             self.ro_rw_toggle(ui, compact);
             if ui
-                .small_button(if compact { "📝 Editor…" } else { t!("📝 Editor de código…", "📝 Code editor…") })
+                .small_button(format!("{} {}", egui_phosphor::regular::NOTE_PENCIL, if compact { "Editor…" } else { t!("Editor de código…", "Code editor…") }))
                 .on_hover_text(t!(
                     "Tablas de ROM y EEPROM (también con doble clic en el visor)",
                     "ROM and EEPROM tables (also by double-clicking the viewer)"
