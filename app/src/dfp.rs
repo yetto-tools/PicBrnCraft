@@ -484,13 +484,11 @@ pub fn fuse_lists(d: &Device, max_words: Option<usize>) -> (Vec<FuseList>, Vec<S
     (lists, notes)
 }
 
-/// Palabras «en blanco»: 12 y 14 bits, el valor `default` del DFP; 18F, los bits implementados en 1
-/// (como `chipdata.cid`; es un estimado: revisar contra la columna «Unprogrammed value» de la hoja).
+/// Palabras «en blanco»: el valor `default` del DFP, que es el «Default/Unprogrammed Value» de la hoja de
+/// datos (comprobado contra la tabla 24-1 de DS39689F en los PIC18F2221/2321/4221/4321). `chipdata.cid`
+/// pone en 1 todos los bits implementados en los 18F, lo que deja activos XINST y DEBUG.
 pub fn blank_words(d: &Device) -> Vec<u16> {
-    config_words(d)
-        .into_iter()
-        .map(|(_, _, implemented, default)| if d.family() == CoreFamily::Bit16 { implemented } else { default })
-        .collect()
+    config_words(d).into_iter().map(|(_, _, _, default)| default).collect()
 }
 
 /// Resultado de importar un chip.
@@ -780,6 +778,26 @@ mod tests {
         let bb: Vec<(String, u16)> = lists[2].options.iter().map(|o| (o.name.clone(), o.value)).collect();
         assert_eq!(bb[0].0, "BB512");
         assert_eq!(bb[1].0, "0x2", "un valor sin nombre se rotula con su hex");
+    }
+
+    #[test]
+    fn pairs_18f_config_bytes_into_words_with_the_unprogrammed_value() {
+        // CONFIG4L en 0x300006 (palabra 0) y CONFIG5L/H en 0x300008/9 (palabra 1), como en el PIC18F2221.
+        let xml = r#"<?xml version='1.0'?>
+<edc:PIC xmlns:edc="http://crownking/edc" edc:arch="18xxxx" edc:name="PIC18F9999" edc:psid="1">
+  <edc:Power edc:hashighvoltagemclr2="true"><edc:VDD edc:maxvoltage="5.5"/></edc:Power>
+  <edc:ProgramSpace>
+    <edc:CodeSector edc:beginaddr="0x0" edc:endaddr="0x8000"/>
+    <edc:ConfigFuseSector edc:beginaddr="0x300006" edc:endaddr="0x30000a">
+      <edc:DCRDef edc:cname="CONFIG4L" edc:default="0x85" edc:impl="0xfd" edc:_addr="0x300006"/>
+      <edc:DCRDef edc:cname="CONFIG5L" edc:default="0x3" edc:impl="0x3" edc:_addr="0x300008"/>
+      <edc:DCRDef edc:cname="CONFIG5H" edc:default="0xc0" edc:impl="0xc0" edc:_addr="0x300009"/>
+    </edc:ConfigFuseSector>
+  </edc:ProgramSpace>
+</edc:PIC>"#;
+        let d = parse_pic(xml).unwrap();
+        assert_eq!(d.rom_words, 0x4000, "en 18F el DFP da bytes");
+        assert_eq!(blank_words(&d), vec![0x0085, 0xC003]);
     }
 
     #[test]

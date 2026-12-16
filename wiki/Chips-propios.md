@@ -42,7 +42,7 @@ PicBrnCraft cli import-dfp RUTA --chip 18F2550 --like 18F4550 --save-user
 - `ProgramDelay` sale de la espera más larga del DFP (pgm, cfg, eedata); es un estimado y sube el de la plantilla si queda corto.
 - Se **bloquean** (salen ocultos y no se guardan): chips con VDD máximo menor que los 5 V de la placa (todos los 18F-J y los `LF` de 3,3 V), sin entrada por alto voltaje en MCLR, y los 16F1xxx («enhanced mid-range»: el firmware P18A no tiene un núcleo para ellos, sus datos son solo de referencia).
 - Si el chip ya está en la lista **no se reemplaza**: se muestran las diferencias (ID, ROM, EEPROM, blanco y campos).
-- `FUSEblank` de los 18F es un estimado (bits implementados en 1): compárelo con «Unprogrammed value» de la hoja de datos.
+- `FUSEblank` sale del valor «Default/Unprogrammed» del DFP, que es el de la tabla de bits de configuración de la hoja de datos (comprobado en los PIC18F2221/2321/4221/4321 con DS39689F). `chipdata.cid` pone en 1 todos los bits implementados en los 18F, lo que deja activos XINST y DEBUG.
 
 Nada de esto se probó contra la placa.
 

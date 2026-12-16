@@ -18,10 +18,32 @@ enum Field {
     RomSize(u32, u32),
     /// Bytes de EEPROM.
     EepromSize(u32, u32),
+    /// Palabras de configuración «en blanco» (valor viejo → valor nuevo).
+    FuseBlank(&'static [u16], &'static [u16]),
+    /// Reemplaza (o agrega) la lista de fusibles con ese nombre en esa palabra (FUSEn desde 0) si no
+    /// tiene ya las máscaras de `options`.
+    SetList(&'static str, usize, &'static [(&'static str, u16)]),
+    /// Mueve una lista que está en los bits equivocados: (nombre, FUSEn desde 0, máscara vieja, máscara
+    /// nueva, mismo ancho). Cada opción conserva su nombre y su patrón.
+    MoveList(&'static str, usize, u16, u16),
 }
 
+/// CONFIG1…7 de los PIC18F2221/2321/4221/4321 con el valor «Default/Unprogrammed» de la tabla 24-1 de
+/// DS39689F (el DFP de Microchip trae los mismos). La lista tenía todos los bits implementados en 1,
+/// lo que deja XINST (juego de instrucciones extendido) y DEBUG activos y FOSC en un modo distinto.
+const BLANK_18F_X221: [u16; 7] = [0x0700, 0x1F1F, 0x8300, 0x0085, 0xC003, 0xE003, 0x4003];
+const OLD_BLANK_18F_X221: [u16; 7] = [0xCF00, 0x1F1F, 0x8700, 0x00C5, 0xC003, 0xE003, 0x4003];
+
+/// BBSIZ<1:0> (CONFIG4L bits 5:4) según DS39689F, registro 24-5. Sin programar vale 00 (256 palabras).
+/// BOREN<1:0> (CONFIG2L bits 2:1), registro 24-2. La lista tenía un solo bit y «Disabled» era 10, que es
+/// «solo hardware y apagado en Sleep»; el apagado de verdad es 00.
+const BOREN_X221: [(&str, u16); 4] =
+    [("Enabled (hardware only)", 0xFFFF), ("Enabled, off in Sleep", 0xFFFD), ("Software controlled", 0xFFFB), ("Disabled", 0xFFF9)];
+const BBSIZ_X221: [(&str, u16); 4] = [("256 Words", 0xFFCF), ("512 Words (01)", 0xFFDF), ("512 Words (10)", 0xFFEF), ("512 Words", 0xFFFF)];
+const BBSIZ_X321: [(&str, u16); 4] = [("256 Words", 0xFFCF), ("512 Words", 0xFFDF), ("1024 Words (10)", 0xFFEF), ("1024 Words", 0xFFFF)];
+
 /// (chip, valor viejo → valor nuevo).
-const FIXES: [(&str, Field); 20] = [
+const FIXES: [(&str, Field); 40] = [
     // Los tres tenían el ID del 18F4620. Coinciden con la hoja de datos de la familia 18F2420/2520/4420/4520.
     ("18F2420", Field::ChipId(0x0C80, 0x1140)),
     ("18F2520", Field::ChipId(0x0C80, 0x1100)),
@@ -49,6 +71,27 @@ const FIXES: [(&str, Field); 20] = [
     ("18F8520", Field::EepromSize(0x100, 0x400)),
     ("18F8525", Field::EepromSize(0x100, 0x400)),
     ("18F8621", Field::EepromSize(0x100, 0x400)),
+    // PIC18F2221/2321/4221/4321 (DS39689F): valores sin programar y la lista de BBSIZ, que faltaba.
+    ("18F2221", Field::FuseBlank(&OLD_BLANK_18F_X221, &BLANK_18F_X221)),
+    ("18F2321", Field::FuseBlank(&OLD_BLANK_18F_X221, &BLANK_18F_X221)),
+    ("18F4221", Field::FuseBlank(&OLD_BLANK_18F_X221, &BLANK_18F_X221)),
+    ("18F4321", Field::FuseBlank(&OLD_BLANK_18F_X221, &BLANK_18F_X221)),
+    ("18F2221", Field::SetList("BBSIZ", 3, &BBSIZ_X221)),
+    ("18F2321", Field::SetList("BBSIZ", 3, &BBSIZ_X221)),
+    ("18F4221", Field::SetList("BBSIZ", 3, &BBSIZ_X321)),
+    ("18F4321", Field::SetList("BBSIZ", 3, &BBSIZ_X321)),
+    ("18F2221", Field::SetList("Brownout Detect", 1, &BOREN_X221)),
+    ("18F2221", Field::MoveList("Brownout Voltage", 1, 0x000C, 0x0018)),
+    ("18F2221", Field::MoveList("Watchdog Postscale", 1, 0x0F00, 0x1E00)),
+    ("18F2321", Field::SetList("Brownout Detect", 1, &BOREN_X221)),
+    ("18F2321", Field::MoveList("Brownout Voltage", 1, 0x000C, 0x0018)),
+    ("18F2321", Field::MoveList("Watchdog Postscale", 1, 0x0F00, 0x1E00)),
+    ("18F4221", Field::SetList("Brownout Detect", 1, &BOREN_X221)),
+    ("18F4221", Field::MoveList("Brownout Voltage", 1, 0x000C, 0x0018)),
+    ("18F4221", Field::MoveList("Watchdog Postscale", 1, 0x0F00, 0x1E00)),
+    ("18F4321", Field::SetList("Brownout Detect", 1, &BOREN_X221)),
+    ("18F4321", Field::MoveList("Brownout Voltage", 1, 0x000C, 0x0018)),
+    ("18F4321", Field::MoveList("Watchdog Postscale", 1, 0x0F00, 0x1E00)),
 ];
 
 /// Chips que la V2 agregó. El 16F639 se corrigió con su hoja de datos: la V2 le daba la ROM y la
@@ -221,6 +264,42 @@ pub fn apply(chips: &mut Vec<Chip>) -> Applied {
                 c.eeprom_size = new;
                 true
             }
+            Field::FuseBlank(old, new) if c.fuse_blank == old => {
+                c.fuse_blank = new.to_vec();
+                true
+            }
+            Field::SetList(name, fuse, options) => {
+                let new = chipdb::FuseList {
+                    fuse,
+                    name: name.to_string(),
+                    options: options.iter().map(|(n, v)| chipdb::FuseOption { name: n.to_string(), value: *v }).collect(),
+                };
+                match c.lists.iter().position(|l| l.fuse == fuse && l.name.eq_ignore_ascii_case(name)) {
+                    Some(i) if c.lists[i].mask() == new.mask() => false,
+                    Some(i) => {
+                        c.lists[i] = new;
+                        true
+                    }
+                    None => {
+                        c.lists.push(new);
+                        true
+                    }
+                }
+            }
+            Field::MoveList(name, fuse, from, to) => {
+                match c.lists.iter_mut().find(|l| l.fuse == fuse && l.name.eq_ignore_ascii_case(name) && l.mask() == from) {
+                    Some(l) => {
+                        let (a, b) = (from.trailing_zeros(), to.trailing_zeros());
+                        for o in l.options.iter_mut() {
+                            let pattern = (o.value & from) >> a;
+                            // Los bits viejos vuelven a 1 (en blanco) y el patrón se pone en los nuevos.
+                            o.value = ((o.value | from | to) & !to) | (pattern << b);
+                        }
+                        true
+                    }
+                    None => false,
+                }
+            }
             _ => false,
         };
         done.fixed += changed as usize;
@@ -278,6 +357,50 @@ mod tests {
         assert_eq!(chips[0].rom_size, 0x800);
         assert_eq!(chips[1].eeprom_size, 0x400);
         assert_eq!(chips[2].eeprom_size, 0x80);
+    }
+
+    #[test]
+    fn fixes_the_x221_family_with_the_datasheet_values() {
+        let mut a = chip("18F2221");
+        a.fuse_blank = OLD_BLANK_18F_X221.to_vec();
+        // Las listas de MicroBrn: BBSIZ, BORV y WDTPS en los bits de al lado, y BOREN de un solo bit.
+        let opt = |n: &str, v: u16| chipdb::FuseOption { name: n.into(), value: v };
+        let list = |name: &str, fuse: usize, o: Vec<chipdb::FuseOption>| chipdb::FuseList { fuse, name: name.into(), options: o };
+        a.lists = vec![
+            list("BBSIZ", 3, vec![opt("512 words", 0xFFFF), opt("256 words", 0xFCFF)]),
+            list("Brownout Voltage", 1, vec![opt("2.0V", 0xFFFF), opt("2.7V", 0xFFFB), opt("4.2V", 0xFFF7), opt("4.5V", 0xFFF3)]),
+            list("Brownout Detect", 1, vec![opt("Enabled", 0xFFFF), opt("Disabled", 0xFFFD)]),
+            list("Watchdog Postscale", 1, vec![opt("1:32768", 0xFFFF), opt("1:16384", 0xFEFF), opt("1:1", 0xF0FF)]),
+        ];
+        let mut b = chip("18F4321");
+        b.fuse_blank = OLD_BLANK_18F_X221.to_vec();
+        // Editado a mano: el blanco no se toca, pero BBSIZ sí se agrega.
+        let mut c = chip("18F2321");
+        c.fuse_blank = vec![0x1234];
+        let mut chips = vec![a, b, c];
+        assert_eq!(apply(&mut chips).fixed, 10);
+        assert_eq!(chips[0].fuse_blank, BLANK_18F_X221);
+        assert_eq!(chips[2].fuse_blank, [0x1234]);
+        // CONFIG4L sin programar = 0x85: DEBUG y LVP y STVREN en 1, XINST y BBSIZ en 0.
+        assert_eq!(chips[0].fuse_blank[3], 0x0085);
+        let bb = |i: usize| chips[i].lists.iter().find(|l| l.name == "BBSIZ").unwrap();
+        assert_eq!((bb(0).fuse, bb(0).mask()), (3, 0x0030));
+        assert_eq!(bb(0).options.len(), 4);
+        // En el 18F4321 el valor 1x son 1024 palabras; en el 18F2321 todo salvo 00 son 512.
+        assert!(bb(1).options.iter().any(|o| o.name == "1024 Words" && o.value == 0xFFFF));
+        assert!(bb(2).options.iter().all(|o| !o.name.contains("1024")));
+        // BORV pasa a los bits 4:3 y WDTPS a los 12:9, con su nombre y su patrón; BOREN usa 2 bits.
+        let l = |i: usize, n: &str| chips[i].lists.iter().find(|l| l.name == n).unwrap().clone();
+        let borv = l(0, "Brownout Voltage");
+        assert_eq!(borv.mask(), 0x0018);
+        assert_eq!(borv.options.iter().map(|o| o.value).collect::<Vec<_>>(), [0xFFFF, 0xFFF7, 0xFFEF, 0xFFE7]);
+        let wdt = l(0, "Watchdog Postscale");
+        assert_eq!(wdt.mask(), 0x1E00);
+        assert_eq!(wdt.options.iter().map(|o| o.value).collect::<Vec<_>>(), [0xFFFF, 0xFDFF, 0xE1FF]);
+        assert_eq!(l(0, "Brownout Detect").mask(), 0x0006);
+        // Una segunda pasada no cambia nada ni duplica listas.
+        assert_eq!(apply(&mut chips), Applied { fixed: 0, added: 0 });
+        assert_eq!(chips[0].lists.iter().filter(|l| l.name == "BBSIZ").count(), 1);
     }
 
     #[test]
