@@ -13,10 +13,12 @@
 mod i18n;
 
 mod builtin_chips;
+mod chip_blanks;
 mod chip_editor;
 mod chip_updates;
 mod chipdb;
 mod cli;
+mod dfp;
 mod diagnostics;
 mod drvinstall;
 mod favorites;

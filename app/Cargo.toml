@@ -21,6 +21,8 @@ nusb = "0.1.14"
 futures-lite = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 egui-phosphor = "0.9"
+roxmltree = "0.21.3"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

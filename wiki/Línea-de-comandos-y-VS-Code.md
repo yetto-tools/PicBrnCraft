@@ -12,6 +12,7 @@ PicBrnCraft cli <orden> [opciones]
 | `ports`, `usb-list`, `drivers` | Puertos, adaptadores y drivers |
 | `ping` | Prueba la conexión sin voltajes |
 | `chips`, `chip NOMBRE` | Lista y datos de chips |
+| `import-dfp RUTA --chip X` | Arma un chip desde un paquete DFP de Microchip (ver [[Chips propios]]) |
 | `info`, `erase`, `blank` (con `--chip X`) | Leer ID, borrar, comprobar blanco |
 | `program`, `verify`, `read` (con `--chip X archivo.hex`) | Grabar, comparar, leer |
 | `vtest --chip X` | Enciende voltajes (**sin chip**) |
