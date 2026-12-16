@@ -26,6 +26,8 @@ enum Field {
     /// Mueve una lista que está en los bits equivocados: (nombre, FUSEn desde 0, máscara vieja, máscara
     /// nueva, mismo ancho). Cada opción conserva su nombre y su patrón.
     MoveList(&'static str, usize, u16, u16),
+    /// Quita una lista que no existe en ese chip: (nombre, FUSEn desde 0).
+    RemoveList(&'static str, usize),
 }
 
 /// CONFIG1…7 de los PIC18F2221/2321/4221/4321 con el valor «Default/Unprogrammed» de la tabla 24-1 de
@@ -41,6 +43,55 @@ const BOREN_X221: [(&str, u16); 4] =
     [("Enabled (hardware only)", 0xFFFF), ("Enabled, off in Sleep", 0xFFFD), ("Software controlled", 0xFFFB), ("Disabled", 0xFFF9)];
 const BBSIZ_X221: [(&str, u16); 4] = [("256 Words", 0xFFCF), ("512 Words (01)", 0xFFDF), ("512 Words (10)", 0xFFEF), ("512 Words", 0xFFFF)];
 const BBSIZ_X321: [(&str, u16); 4] = [("256 Words", 0xFFCF), ("512 Words", 0xFFDF), ("1024 Words (10)", 0xFFEF), ("1024 Words", 0xFFFF)];
+
+/// CONFIG1…7 de los PIC18F2455/2550/4455/4550 con la tabla 25-1 de DS39632E (también es el valor del DFP).
+/// MicroBrn los pone en 1: deja FOSC en un modo distinto, activa XINST y pone ICPRT (CONFIG4L bit 5) en 1,
+/// que la hoja manda dejar en 0 salvo en el 4455/4550 de 44 pines TQFP. En el 2455/4455 CP3, WRT3 y EBTR3
+/// no existen y la hoja manda dejarlos en 1.
+const BLANK_18F_X550: [u16; 7] = [0x0500, 0x1F1F, 0x8300, 0x0085, 0xC00F, 0xE00F, 0x400F];
+const OLD_BLANK_18F_X550: [u16; 7] = [0xCF3F, 0x1F3F, 0x8700, 0x00E5, 0xC00F, 0xE00F, 0x400F];
+const OLD_BLANK_18F_X455: [u16; 7] = [0xCF3F, 0x1F3F, 0x8700, 0x00E5, 0xC007, 0xE007, 0x4007];
+
+/// FOSC<3:0> (CONFIG1H bits 3:0), registro 25-2; los bits «x» quedan en 1. La lista tenía 4 de los 12 modos.
+const OSC_X550: [(&str, u16); 12] = [
+    ("HS + PLL", 0xFFFF),
+    ("HS", 0xFDFF),
+    ("INT osc, HS for USB", 0xFBFF),
+    ("INT osc, XT for USB", 0xFAFF),
+    ("INT osc CLKO RA6, EC for USB", 0xF9FF),
+    ("INT osc IO RA6, EC for USB", 0xF8FF),
+    ("EC + PLL, CLKO RA6", 0xF7FF),
+    ("EC + PLL, IO RA6", 0xF6FF),
+    ("EC, CLKO RA6", 0xF5FF),
+    ("EC, IO RA6", 0xF4FF),
+    ("XT + PLL", 0xF3FF),
+    ("XT", 0xF1FF),
+];
+const IESO: [(&str, u16); 2] = [("Enabled", 0xFFFF), ("Disabled", 0x7FFF)];
+const FCMEN: [(&str, u16); 2] = [("Enabled", 0xFFFF), ("Disabled", 0xBFFF)];
+const DEBUG_18F: [(&str, u16); 2] = [("Disabled", 0xFFFF), ("Enabled", 0xFF7F)];
+
+/// Correcciones por grupo de chips con la misma hoja de datos.
+const GROUPS: &[(&[&str], &[Field])] = &[
+    (
+        // DS39632E. La lista de MicroBrn tenía OSCSEN (no existe: es de los 18F2x2) y ECCMUX (tampoco; pisaba
+        // PBADEN), le faltaban IESO, FCMEN y DEBUG, y VREGEN, BORV y BOREN estaban en los bits equivocados.
+        &["18F2455", "18F2550", "18F4455", "18F4550"],
+        &[
+            Field::RemoveList("OSCSEN", 0),
+            Field::RemoveList("ECCMUX", 2),
+            Field::SetList("IE Switchover", 0, &IESO),
+            Field::SetList("Fail Safe Clock Mon", 0, &FCMEN),
+            Field::SetList("Oscillator", 0, &OSC_X550),
+            Field::MoveList("VREGEN", 1, 0x0002, 0x0020),
+            Field::MoveList("Brownout Voltage", 1, 0x000C, 0x0018),
+            Field::SetList("Brownout Detect", 1, &BOREN_X221),
+            Field::SetList("Background Debug", 3, &DEBUG_18F),
+        ],
+    ),
+    (&["18F2550", "18F4550"], &[Field::FuseBlank(&OLD_BLANK_18F_X550, &BLANK_18F_X550)]),
+    (&["18F2455", "18F4455"], &[Field::FuseBlank(&OLD_BLANK_18F_X455, &BLANK_18F_X550)]),
+];
 
 /// (chip, valor viejo → valor nuevo).
 const FIXES: [(&str, Field); 40] = [
@@ -239,70 +290,91 @@ pub struct Applied {
     pub added: usize,
 }
 
+/// Aplica una corrección a un chip si todavía tiene el valor viejo.
+fn apply_field(c: &mut Chip, field: Field) -> bool {
+    match field {
+        Field::ChipId(old, new) if c.chip_id == old => {
+            c.chip_id = new;
+            true
+        }
+        Field::ProgramDelay(old, new) if c.program_delay == old => {
+            c.program_delay = new;
+            true
+        }
+        Field::CoreType(old, new) if c.core_type.eq_ignore_ascii_case(old) => {
+            c.core_type = new.to_string();
+            true
+        }
+        Field::RomSize(old, new) if c.rom_size == old => {
+            c.rom_size = new;
+            true
+        }
+        Field::EepromSize(old, new) if c.eeprom_size == old => {
+            c.eeprom_size = new;
+            true
+        }
+        Field::FuseBlank(old, new) if c.fuse_blank == old => {
+            c.fuse_blank = new.to_vec();
+            true
+        }
+        Field::SetList(name, fuse, options) => {
+            let new = chipdb::FuseList {
+                fuse,
+                name: name.to_string(),
+                options: options.iter().map(|(n, v)| chipdb::FuseOption { name: n.to_string(), value: *v }).collect(),
+            };
+            match c.lists.iter().position(|l| l.fuse == fuse && l.name.eq_ignore_ascii_case(name)) {
+                Some(i) if c.lists[i].mask() == new.mask() => false,
+                Some(i) => {
+                    c.lists[i] = new;
+                    true
+                }
+                None => {
+                    c.lists.push(new);
+                    true
+                }
+            }
+        }
+        Field::RemoveList(name, fuse) => {
+            let before = c.lists.len();
+            c.lists.retain(|l| !(l.fuse == fuse && l.name.eq_ignore_ascii_case(name)));
+            c.lists.len() != before
+        }
+        Field::MoveList(name, fuse, from, to) => {
+            match c.lists.iter_mut().find(|l| l.fuse == fuse && l.name.eq_ignore_ascii_case(name) && l.mask() == from) {
+                Some(l) => {
+                    let (a, b) = (from.trailing_zeros(), to.trailing_zeros());
+                    for o in l.options.iter_mut() {
+                        let pattern = (o.value & from) >> a;
+                        // Los bits viejos vuelven a 1 (en blanco) y el patrón se pone en los nuevos.
+                        o.value = ((o.value | from | to) & !to) | (pattern << b);
+                    }
+                    true
+                }
+                None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 pub fn apply(chips: &mut Vec<Chip>) -> Applied {
     let mut done = Applied::default();
     for (name, field) in FIXES {
         let Some(c) = chips.iter_mut().find(|c| c.name.eq_ignore_ascii_case(name)) else { continue };
-        let changed = match field {
-            Field::ChipId(old, new) if c.chip_id == old => {
-                c.chip_id = new;
-                true
+        done.fixed += apply_field(c, field) as usize;
+    }
+    for (name, old, new) in crate::chip_blanks::BLANKS_18F {
+        let Some(c) = chips.iter_mut().find(|c| c.name.eq_ignore_ascii_case(name)) else { continue };
+        done.fixed += apply_field(c, Field::FuseBlank(old, new)) as usize;
+    }
+    for (names, fields) in GROUPS {
+        for name in *names {
+            let Some(c) = chips.iter_mut().find(|c| c.name.eq_ignore_ascii_case(name)) else { continue };
+            for field in *fields {
+                done.fixed += apply_field(c, *field) as usize;
             }
-            Field::ProgramDelay(old, new) if c.program_delay == old => {
-                c.program_delay = new;
-                true
-            }
-            Field::CoreType(old, new) if c.core_type.eq_ignore_ascii_case(old) => {
-                c.core_type = new.to_string();
-                true
-            }
-            Field::RomSize(old, new) if c.rom_size == old => {
-                c.rom_size = new;
-                true
-            }
-            Field::EepromSize(old, new) if c.eeprom_size == old => {
-                c.eeprom_size = new;
-                true
-            }
-            Field::FuseBlank(old, new) if c.fuse_blank == old => {
-                c.fuse_blank = new.to_vec();
-                true
-            }
-            Field::SetList(name, fuse, options) => {
-                let new = chipdb::FuseList {
-                    fuse,
-                    name: name.to_string(),
-                    options: options.iter().map(|(n, v)| chipdb::FuseOption { name: n.to_string(), value: *v }).collect(),
-                };
-                match c.lists.iter().position(|l| l.fuse == fuse && l.name.eq_ignore_ascii_case(name)) {
-                    Some(i) if c.lists[i].mask() == new.mask() => false,
-                    Some(i) => {
-                        c.lists[i] = new;
-                        true
-                    }
-                    None => {
-                        c.lists.push(new);
-                        true
-                    }
-                }
-            }
-            Field::MoveList(name, fuse, from, to) => {
-                match c.lists.iter_mut().find(|l| l.fuse == fuse && l.name.eq_ignore_ascii_case(name) && l.mask() == from) {
-                    Some(l) => {
-                        let (a, b) = (from.trailing_zeros(), to.trailing_zeros());
-                        for o in l.options.iter_mut() {
-                            let pattern = (o.value & from) >> a;
-                            // Los bits viejos vuelven a 1 (en blanco) y el patrón se pone en los nuevos.
-                            o.value = ((o.value | from | to) & !to) | (pattern << b);
-                        }
-                        true
-                    }
-                    None => false,
-                }
-            }
-            _ => false,
-        };
-        done.fixed += changed as usize;
+        }
     }
     for chip in chipdb::parse(NEW_CHIPS) {
         if !chips.iter().any(|c| c.name.eq_ignore_ascii_case(&chip.name)) {
@@ -401,6 +473,63 @@ mod tests {
         // Una segunda pasada no cambia nada ni duplica listas.
         assert_eq!(apply(&mut chips), Applied { fixed: 0, added: 0 });
         assert_eq!(chips[0].lists.iter().filter(|l| l.name == "BBSIZ").count(), 1);
+    }
+
+    #[test]
+    fn fixes_the_x550_family_with_the_datasheet_values() {
+        let opt = |n: &str, v: u16| chipdb::FuseOption { name: n.into(), value: v };
+        let list = |name: &str, fuse: usize, o: Vec<chipdb::FuseOption>| chipdb::FuseList { fuse, name: name.into(), options: o };
+        let mut a = chip("18F2550");
+        a.fuse_blank = OLD_BLANK_18F_X550.to_vec();
+        a.lists = vec![
+            list("OSCSEN", 0, vec![opt("Disabled", 0xFFFF), opt("Enabled", 0xDFFF)]),
+            list("Oscillator", 0, vec![opt("HS + PLL", 0xFFFF), opt("HS", 0xFCFF)]),
+            list("VREGEN", 1, vec![opt("Enabled", 0xFFFF), opt("Disabled", 0xFFFD)]),
+            list("Brownout Voltage", 1, vec![opt("2.0V", 0xFFFF), opt("4.5V", 0xFFF3)]),
+            list("PBADEN", 2, vec![opt("Analog", 0xFFFF), opt("Digital", 0xFDFF)]),
+            list("ECCMUX", 2, vec![opt("A", 0xFFFF), opt("B", 0xFDFF)]),
+        ];
+        let mut b = chip("18F4455");
+        b.fuse_blank = OLD_BLANK_18F_X455.to_vec();
+        let mut chips = vec![a, b];
+        apply(&mut chips);
+        assert_eq!(chips[0].fuse_blank, BLANK_18F_X550);
+        assert_eq!(chips[1].fuse_blank, BLANK_18F_X550, "el 4455 deja CP3, WRT3 y EBTR3 en 1");
+        // CONFIG4L sin programar = 0x85: XINST, ICPRT y BBSIZ en 0.
+        assert_eq!(chips[0].fuse_blank[3] & 0x60, 0);
+        let find = |n: &str| chips[0].lists.iter().find(|l| l.name == n);
+        assert!(find("OSCSEN").is_none() && find("ECCMUX").is_none());
+        assert!(find("PBADEN").is_some(), "lo que sí existe se queda");
+        assert_eq!(find("Oscillator").unwrap().options.len(), 12);
+        assert_eq!(find("Oscillator").unwrap().mask(), 0x0F00);
+        assert_eq!(find("VREGEN").unwrap().options[1].value, 0xFFDF, "VREGEN es el bit 5 de CONFIG2L");
+        assert_eq!(find("Brownout Voltage").unwrap().mask(), 0x0018);
+        assert_eq!(find("IE Switchover").unwrap().mask(), 0x8000);
+        assert_eq!(find("Fail Safe Clock Mon").unwrap().mask(), 0x4000);
+        assert_eq!(find("Background Debug").unwrap().mask(), 0x0080);
+        assert_eq!(find("Brownout Detect").unwrap().mask(), 0x0006);
+        let again = apply(&mut chips);
+        assert_eq!(again, Applied { fixed: 0, added: 0 });
+    }
+
+    #[test]
+    fn the_generated_blank_table_is_consistent() {
+        use crate::chip_blanks::BLANKS_18F;
+        assert!(BLANKS_18F.len() > 10);
+        for (name, old, new) in BLANKS_18F {
+            assert_eq!(old.len(), new.len(), "{name}");
+            assert_ne!(old, new, "{name}");
+        }
+        // Solo cambia lo que todavía tiene el valor de MicroBrn.
+        let (name, old, new) = BLANKS_18F[0];
+        let mut a = chip(name);
+        a.fuse_blank = old.to_vec();
+        let mut b = chip(BLANKS_18F[1].0);
+        b.fuse_blank = vec![0x1234];
+        let mut chips = vec![a, b];
+        assert_eq!(apply(&mut chips).fixed, 1);
+        assert_eq!(chips[0].fuse_blank, new);
+        assert_eq!(chips[1].fuse_blank, [0x1234]);
     }
 
     #[test]

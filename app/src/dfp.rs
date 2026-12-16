@@ -611,8 +611,8 @@ pub fn to_chip(d: &Device, tpl: Option<&Template>, socket: Option<&str>) -> Impo
     if d.family() == CoreFamily::Bit16 {
         notes.push(
             t!(
-                "FUSEblank de 18F: bits implementados en 1 (estimado); compárelo con «Unprogrammed value» de la hoja de datos",
-                "18F FUSEblank: implemented bits set to 1 (estimate); compare with “Unprogrammed value” in the datasheet"
+                "FUSEblank: valor «Default/Unprogrammed» del DFP, el de la tabla de configuración de la hoja de datos (chipdata.cid suele traer todo en 1, que activa XINST y DEBUG)",
+                "FUSEblank: the DFP's “Default/Unprogrammed” value, the one in the datasheet configuration table (chipdata.cid usually has all ones, which enables XINST and DEBUG)"
             )
             .into(),
         );
