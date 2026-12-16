@@ -14,10 +14,14 @@ enum Field {
     ChipId(u16, u16),
     ProgramDelay(u8, u8),
     CoreType(&'static str, &'static str),
+    /// Palabras de ROM.
+    RomSize(u32, u32),
+    /// Bytes de EEPROM.
+    EepromSize(u32, u32),
 }
 
 /// (chip, valor viejo → valor nuevo).
-const FIXES: [(&str, Field); 13] = [
+const FIXES: [(&str, Field); 20] = [
     // Los tres tenían el ID del 18F4620. Coinciden con la hoja de datos de la familia 18F2420/2520/4420/4520.
     ("18F2420", Field::ChipId(0x0C80, 0x1140)),
     ("18F2520", Field::ChipId(0x0C80, 0x1100)),
@@ -35,6 +39,16 @@ const FIXES: [(&str, Field); 13] = [
     ("16F54", Field::CoreType("bit12_B", "NewF12B")),
     ("16F57", Field::CoreType("bit12_B", "NewF12B")),
     ("16F59", Field::CoreType("bit12_B", "NewF12B")),
+    // Revisados con los paquetes DFP de Microchip (PIC16Fxxx 1.9.176 y PIC18Fxxxx 1.8.178) y con las hojas de
+    // datos: el 16F677 tiene 2K palabras de ROM (la lista le daba 4K) y los 18F6x20/8x20 tienen 1024 bytes de
+    // EEPROM (la lista les daba 256). Con 256 solo se leía y comparaba la cuarta parte de la EEPROM.
+    ("16F677", Field::RomSize(0x1000, 0x800)),
+    ("18F6520", Field::EepromSize(0x100, 0x400)),
+    ("18F6525", Field::EepromSize(0x100, 0x400)),
+    ("18F6621", Field::EepromSize(0x100, 0x400)),
+    ("18F8520", Field::EepromSize(0x100, 0x400)),
+    ("18F8525", Field::EepromSize(0x100, 0x400)),
+    ("18F8621", Field::EepromSize(0x100, 0x400)),
 ];
 
 /// Chips que la V2 agregó. El 16F639 se corrigió con su hoja de datos: la V2 le daba la ROM y la
@@ -199,6 +213,14 @@ pub fn apply(chips: &mut Vec<Chip>) -> Applied {
                 c.core_type = new.to_string();
                 true
             }
+            Field::RomSize(old, new) if c.rom_size == old => {
+                c.rom_size = new;
+                true
+            }
+            Field::EepromSize(old, new) if c.eeprom_size == old => {
+                c.eeprom_size = new;
+                true
+            }
             _ => false,
         };
         done.fixed += changed as usize;
@@ -240,6 +262,22 @@ mod tests {
         assert_eq!(chips[3].chip_id, 0x1234);
         // Una segunda pasada no cambia nada más.
         assert_eq!(apply(&mut chips), Applied { fixed: 0, added: 0 });
+    }
+
+    #[test]
+    fn fixes_memory_sizes_checked_against_the_dfp() {
+        let mut a = chip("16F677");
+        a.rom_size = 0x1000;
+        let mut b = chip("18F6520");
+        b.eeprom_size = 0x100;
+        // Ya corregido a mano o con otro valor: no se toca.
+        let mut c = chip("18F8621");
+        c.eeprom_size = 0x80;
+        let mut chips = vec![a, b, c];
+        assert_eq!(apply(&mut chips).fixed, 2);
+        assert_eq!(chips[0].rom_size, 0x800);
+        assert_eq!(chips[1].eeprom_size, 0x400);
+        assert_eq!(chips[2].eeprom_size, 0x80);
     }
 
     #[test]

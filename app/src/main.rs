@@ -17,6 +17,7 @@ mod chip_editor;
 mod chip_updates;
 mod chipdb;
 mod cli;
+mod dfp;
 mod diagnostics;
 mod drvinstall;
 mod favorites;

@@ -31,6 +31,7 @@ Commands:
   fw-info  file.hex              Identify a programmer firmware (epk*.hex)
   fixhex   input.hex output.hex  Fix odd lines (like fixhex2)
   notes                          Answers about the 16F887, chipdata.cid and speed
+  import-dfp SOURCE --chip X     Build a chip block from a Microchip DFP (.atpack, folder or .PIC); see below
   lang-template CODE [NAME]      Print a translation file to add another language (see wiki)
 
 Options:
@@ -52,6 +53,14 @@ Options:
   --delay 60         Override ProgramDelay (units of ~0.1 ms)
   --save-full        When reading, also save blank areas
   --json             Output as JSON lines
+
+import-dfp (reads ID, ROM, EEPROM, fuses and timing from the DFP; never overwrites an existing chip):
+  --list [--only 18F]  List the chips in the source and whether the board can program them
+  --like CHIP        Take CoreType, EraseMode, PowerSequence and socket from this chip
+                     (without it, chips of the same programming specification are used if they all agree)
+  --socket 28Npin    Package (socket); the DFP does not give it
+  --out FILE         Write the block to a file instead of printing it
+  --save-user        Add the chip to your own list (user_chips.cid); refused for blocked chips
 
 Language: follows Windows; set PICBRNCRAFT_LANG=es or en (or the code of a .json language file) to force it.
 ";
@@ -77,6 +86,7 @@ const HELP: &str = "PicBrnCraft cli - programador PIC para placas K150 (protocol
   fw-info  archivo.hex           Identifica un firmware del programador (epk*.hex)
   fixhex   entrada.hex salida.hex  Corrige líneas impares (como fixhex2)
   notes                          Respuestas sobre 16F887, chipdata.cid y velocidad
+  import-dfp FUENTE --chip X     Arma el bloque de un chip desde un DFP de Microchip (.atpack, carpeta o .PIC); ver abajo
   lang-template CODIGO [NOMBRE]  Imprime un archivo para traducir el programa a otro idioma (ver wiki)
 
 Opciones:
@@ -98,6 +108,14 @@ Opciones:
   --delay 60         Cambia ProgramDelay (unidades de ~0,1 ms)
   --save-full        Al leer, guarda también las zonas en blanco
   --json             Salida en líneas JSON
+
+import-dfp (lee ID, ROM, EEPROM, fusibles y tiempos del DFP; nunca reemplaza un chip que ya existe):
+  --list [--only 18F]  Lista los chips de la fuente y si la placa puede programarlos
+  --like CHIP        Toma CoreType, EraseMode, PowerSequence y zócalo de ese chip
+                     (sin él se usan los de la misma especificación de programación, si todos coinciden)
+  --socket 28Npin    Encapsulado (zócalo); el DFP no lo da
+  --out ARCHIVO      Escribe el bloque en un archivo en vez de imprimirlo
+  --save-user        Agrega el chip a su lista propia (user_chips.cid); no se hace con chips bloqueados
 
 Idioma: el de Windows; con PICBRNCRAFT_LANG=es o en (o el código de un archivo de idioma .json) se fuerza.
 ";
@@ -124,6 +142,10 @@ fn parse(args: &[String]) -> Args {
         "--vid",
         "--pid",
         "--fuses",
+        "--like",
+        "--socket",
+        "--out",
+        "--only",
     ];
     let mut i = 0;
     while i < args.len() {
@@ -236,6 +258,147 @@ fn load_base_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String
     (chipdb::builtin(), t!("lista incluida (familia 16F88x)", "built-in list (16F88x family)").into())
 }
 
+/// `import-dfp`: arma el bloque de chipdata.cid de un chip desde un paquete DFP de Microchip.
+fn import_dfp(a: &Args, settings: &Settings, json: bool) -> Result<(), String> {
+    use std::path::Path;
+    let src_path = a.positional.first().ok_or(t!(
+        "Falta la fuente: un .atpack, una carpeta con .atpack o un archivo .PIC",
+        "The source is missing: an .atpack, a folder with .atpack files or a .PIC file"
+    ))?;
+    let src = crate::dfp::Source::open(Path::new(src_path))?;
+    let (chips, _) = load_chips(a.flags.get("--cid").map(String::as_str), settings);
+    let psids = src.psids();
+    // Chips de la lista que comparten la especificación de programación (psid) de `psid`.
+    let group = |psid: &str| -> Vec<&Chip> {
+        chips.iter().filter(|c| !c.user && psids.get(&c.name.to_ascii_uppercase()).is_some_and(|p| p == psid)).collect()
+    };
+    let template_for = |dev: &crate::dfp::Device| -> Result<Option<crate::dfp::Template>, String> {
+        if let Some(like) = a.flags.get("--like") {
+            let c = chips
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(like))
+                .ok_or_else(|| tf!("--like: la lista no tiene el chip {like}", "--like: the list has no chip {like}", like = like))?;
+            return Ok(Some(crate::dfp::Template::from_chip(c)));
+        }
+        let g = group(&dev.psid);
+        Ok(crate::dfp::Template::from_group(&g))
+    };
+    if a.flags.contains_key("--list") {
+        let only = a.flags.get("--only").map(|s| s.to_ascii_uppercase()).unwrap_or_default();
+        let mut rows = Vec::new();
+        for name in src.names().into_iter().filter(|n| n.starts_with(&only)) {
+            let Ok(dev) = src.device(&name) else { continue };
+            let reason = crate::dfp::refusal(&dev);
+            let tpl = template_for(&dev)
+                .ok()
+                .flatten()
+                .is_some_and(|t| t.core_type.is_some() && t.erase_mode.is_some() && t.power_sequence.is_some());
+            let known = chips.iter().any(|c| c.name.eq_ignore_ascii_case(&dev.name));
+            rows.push((dev, reason, tpl, known));
+        }
+        if json {
+            let v: Vec<_> = rows
+                .iter()
+                .map(|(d, r, t, k)| json!({"name":d.name,"arch":d.arch,"rom":d.rom_words,"eeprom":d.eeprom_bytes,"chip_id":d.devid.map(|v| format!("{v:04X}")),"blocked":r,"template":t,"in_list":k}))
+                .collect();
+            println!("{}", json!({"type":"result","ok":true,"devices":v}));
+        } else {
+            println!("{:<14} {:>7} {:>6} {:>5}  {:<8} {}", "Chip", "ROM", "EEPROM", "ID", t!("Lista", "List"), t!("Estado", "Status"));
+            for (d, r, t, k) in &rows {
+                let status = match r {
+                    Some(r) => format!("{} {r}", t!("BLOQUEADO:", "BLOCKED:")),
+                    None if *t => t!("importable con plantilla", "importable with a template").to_string(),
+                    None => t!("importable con --like", "importable with --like").to_string(),
+                };
+                println!(
+                    "{:<14} {:>7} {:>6} {:>5}  {:<8} {status}",
+                    d.name,
+                    d.rom_words,
+                    d.eeprom_bytes,
+                    d.devid.map(|v| format!("{v:04X}")).unwrap_or_else(|| "-".into()),
+                    if *k { t!("sí", "yes") } else { "-" }
+                );
+            }
+            eprintln!("{} {}", rows.len(), t!("chips", "chips"));
+        }
+        return Ok(());
+    }
+    let name = a.flags.get("--chip").or(a.positional.get(1)).ok_or(t!(
+        "Falta el chip: --chip NOMBRE (o --list para ver cuáles hay)",
+        "The chip is missing: --chip NAME (or --list to see which there are)"
+    ))?;
+    let dev = src.device(name)?;
+    let tpl = template_for(&dev)?;
+    let imp = crate::dfp::to_chip(&dev, tpl.as_ref(), a.flags.get("--socket").map(String::as_str));
+    let note = tf!(
+        "importado de un DFP de Microchip: PIC{n} (psid {psid}, núcleo {arch})",
+        "imported from a Microchip DFP: PIC{n} (psid {psid}, core {arch})",
+        n = dev.name,
+        psid = dev.psid,
+        arch = dev.arch
+    );
+    let existing = chips.iter().find(|c| c.name.eq_ignore_ascii_case(&dev.name));
+    if let Some(ex) = existing {
+        let diff = crate::dfp::diff(ex, &imp.chip);
+        if json {
+            println!("{}", json!({"type":"result","ok":true,"exists":true,"name":dev.name,"diff":diff}));
+        } else {
+            println!(
+                "{}",
+                tf!(
+                    "{n} ya está en la lista; no se reemplaza. Diferencias con el DFP:",
+                    "{n} is already in the list; it is not replaced. Differences with the DFP:",
+                    n = dev.name
+                )
+            );
+            if diff.is_empty() {
+                println!("  {}", t!("ninguna", "none"));
+            }
+            for d in &diff {
+                println!("  {d}");
+            }
+        }
+        return if a.flags.contains_key("--save-user") {
+            Err(tf!(
+                "{n} ya existe: no se reemplaza. Edítelo en «Chips propios» si quiere cambiarlo",
+                "{n} already exists: it is not replaced. Edit it in “Custom chips” to change it",
+                n = dev.name
+            ))
+        } else {
+            Ok(())
+        };
+    }
+    let block = crate::dfp::render(&imp, &note);
+    if a.flags.contains_key("--save-user") {
+        if let Some(b) = &imp.blocked {
+            return Err(tf!("{n} no se guarda: {b}", "{n} is not saved: {b}", n = dev.name, b = b));
+        }
+        let mut user = chipdb::load_user();
+        user.push(imp.chip.clone());
+        chipdb::save_user(&user)?;
+    }
+    if let Some(out) = a.flags.get("--out").filter(|s| !s.is_empty()) {
+        std::fs::write(out, &block).map_err(|e| format!("{out}: {e}"))?;
+    }
+    if json {
+        println!(
+            "{}",
+            json!({"type":"result","ok":true,"exists":false,"name":dev.name,"blocked":imp.blocked,"notes":imp.notes,"block":block,"saved":a.flags.contains_key("--save-user")})
+        );
+    } else if !a.flags.contains_key("--out") {
+        print!("{block}");
+    }
+    if !json {
+        if a.flags.contains_key("--save-user") {
+            eprintln!("{}", tf!("Guardado en {}", "Saved to {}", chipdb::user_db_path().display()));
+        }
+        if let Some(b) = &imp.blocked {
+            eprintln!("{} {b}", t!("Chip oculto (INCLUDE=N):", "Hidden chip (INCLUDE=N):"));
+        }
+    }
+    Ok(())
+}
+
 pub fn main(args: &[String]) -> i32 {
     let a = parse(args);
     let json = a.flags.contains_key("--json");
@@ -252,6 +415,12 @@ pub fn main(args: &[String]) -> i32 {
     if a.cmd.is_empty() || a.cmd == "help" || a.flags.contains_key("--help") {
         println!("{}", if crate::i18n::lang() == crate::i18n::Lang::En { HELP_EN } else { HELP });
         return 0;
+    }
+    if a.cmd == "import-dfp" {
+        return match import_dfp(&a, &settings, json) {
+            Ok(()) => 0,
+            Err(e) => fail(&e),
+        };
     }
     if a.cmd == "lang-template" {
         // Archivo de partida para traducir el programa a otro idioma (sin recompilar).
