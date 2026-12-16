@@ -30,6 +30,7 @@ Commands:
   vtest    --chip X [--seconds 10]  Turn VCC/VPP on (NO chip) to measure them
   fw-info  file.hex              Identify a programmer firmware (epk*.hex)
   fixhex   input.hex output.hex  Fix odd lines (like fixhex2)
+  hex-diff A.hex B.hex --chip X  Compare two HEX files by zone (ROM, EEPROM, ID, fuses); exit code 2 if they differ
   notes                          Answers about the 16F887, chipdata.cid and speed
   import-dfp SOURCE --chip X     Build a chip block from a Microchip DFP (.atpack, folder or .PIC); see below
   lang-template CODE [NAME]      Print a translation file to add another language (see wiki)
@@ -53,6 +54,8 @@ Options:
   --delay 60         Override ProgramDelay (units of ~0.1 ms)
   --save-full        When reading, also save blank areas
   --json             Output as JSON lines
+
+hex-diff: --detail N lines of detail per zone (default 8, 0 = only ranges), --ignore-cal does not count the calibration word.
 
 import-dfp (reads ID, ROM, EEPROM, fuses and timing from the DFP; never overwrites an existing chip):
   --list [--only 18F]  List the chips in the source and whether the board can program them
@@ -85,6 +88,7 @@ const HELP: &str = "PicBrnCraft cli - programador PIC para placas K150 (protocol
   vtest    --chip X [--seconds 10]  Enciende VCC/VPP (SIN chip) para medirlos
   fw-info  archivo.hex           Identifica un firmware del programador (epk*.hex)
   fixhex   entrada.hex salida.hex  Corrige líneas impares (como fixhex2)
+  hex-diff A.hex B.hex --chip X  Compara dos HEX por zonas (ROM, EEPROM, ID, fusibles); código de salida 2 si difieren
   notes                          Respuestas sobre 16F887, chipdata.cid y velocidad
   import-dfp FUENTE --chip X     Arma el bloque de un chip desde un DFP de Microchip (.atpack, carpeta o .PIC); ver abajo
   lang-template CODIGO [NOMBRE]  Imprime un archivo para traducir el programa a otro idioma (ver wiki)
@@ -108,6 +112,8 @@ Opciones:
   --delay 60         Cambia ProgramDelay (unidades de ~0,1 ms)
   --save-full        Al leer, guarda también las zonas en blanco
   --json             Salida en líneas JSON
+
+hex-diff: --detail N líneas de detalle por zona (8 por defecto, 0 = solo rangos), --ignore-cal no cuenta la palabra de calibración.
 
 import-dfp (lee ID, ROM, EEPROM, fusibles y tiempos del DFP; nunca reemplaza un chip que ya existe):
   --list [--only 18F]  Lista los chips de la fuente y si la placa puede programarlos
@@ -146,6 +152,7 @@ fn parse(args: &[String]) -> Args {
         "--socket",
         "--out",
         "--only",
+        "--detail",
     ];
     let mut i = 0;
     while i < args.len() {
@@ -256,6 +263,87 @@ fn load_base_chips(cid: Option<&str>, settings: &Settings) -> (Vec<Chip>, String
         }
     }
     (chipdb::builtin(), t!("lista incluida (familia 16F88x)", "built-in list (16F88x family)").into())
+}
+
+/// `hex-diff`: compara dos HEX por zonas. Devuelve 0 si son iguales y 2 si difieren.
+fn hex_diff(a: &Args, settings: &Settings, json: bool) -> Result<i32, String> {
+    let (pa, pb) = match (a.positional.first(), a.positional.get(1)) {
+        (Some(x), Some(y)) => (x, y),
+        _ => {
+            return Err(t!(
+                "Faltan los dos archivos: hex-diff A.hex B.hex --chip X",
+                "Both files are needed: hex-diff A.hex B.hex --chip X"
+            )
+            .into())
+        }
+    };
+    let (chips, source) = load_chips(a.flags.get("--cid").map(String::as_str), settings);
+    let name = a.flags.get("--chip").cloned().unwrap_or(settings.chip.clone());
+    let chip = chips
+        .iter()
+        .find(|c| c.name.eq_ignore_ascii_case(name.trim_start_matches("PIC").trim_start_matches("pic")))
+        .ok_or_else(|| tf!("Chip '{name}' no está en {source}", "Chip '{name}' is not in {source}", name = name, source = source))?;
+    let load = |path: &str| -> Result<(hexfile::Image, usize), String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let map = hexfile::parse_intel_hex(&text).map_err(|e| format!("{path}: {e}"))?;
+        let (img, rep) = hexfile::image_from_map(chip, &map);
+        Ok((img, rep.outside))
+    };
+    let (ia, oa) = load(pa)?;
+    let (ib, ob) = load(pb)?;
+    let detail = a.flags.get("--detail").and_then(|d| d.parse().ok()).unwrap_or(8);
+    let report =
+        crate::hexdiff::compare(chip, &ia, &ib, crate::hexdiff::Options { detail, ignore_cal: a.flags.contains_key("--ignore-cal") });
+    if json {
+        let zones: Vec<_> = report
+            .zones
+            .iter()
+            .map(|z| json!({"name":z.name,"differing":z.differing,"checked":z.checked,"informative":z.informative,"lines":z.lines}))
+            .collect();
+        println!(
+            "{}",
+            json!({"type":"result","ok":true,"chip":chip.name,"identical":!report.differs(),"outside_a":oa,"outside_b":ob,"zones":zones})
+        );
+    } else {
+        println!(
+            "A: {pa}
+B: {pb}
+{}: {}",
+            t!("Chip", "Chip"),
+            chip.name
+        );
+        for (side, n) in [("A", oa), ("B", ob)] {
+            if n > 0 {
+                println!(
+                    "{}",
+                    tf!(
+                        "Aviso: {n} bytes de {side} caen fuera de la memoria del chip y no se comparan",
+                        "Warning: {n} bytes of {side} fall outside the chip memory and are not compared",
+                        n = n,
+                        side = side
+                    )
+                );
+            }
+        }
+        for z in &report.zones {
+            let state = if z.differing == 0 {
+                t!("IGUAL", "SAME").to_string()
+            } else if z.informative {
+                tf!("{n} distinto(s) (informativo)", "{n} differing (informative)", n = z.differing)
+            } else {
+                tf!("DIFERENTE ({n})", "DIFFERENT ({n})", n = z.differing)
+            };
+            println!("{:<44} {:>6} {:<22}", z.name, z.checked, state);
+            for l in &z.lines {
+                println!("    {l}");
+            }
+        }
+        println!(
+            "{}",
+            if report.differs() { t!("Resultado: DIFERENTES", "Result: DIFFERENT") } else { t!("Resultado: IGUALES", "Result: IDENTICAL") }
+        );
+    }
+    Ok(if report.differs() { 2 } else { 0 })
 }
 
 /// `import-dfp`: arma el bloque de chipdata.cid de un chip desde un paquete DFP de Microchip.
@@ -415,6 +503,12 @@ pub fn main(args: &[String]) -> i32 {
     if a.cmd.is_empty() || a.cmd == "help" || a.flags.contains_key("--help") {
         println!("{}", if crate::i18n::lang() == crate::i18n::Lang::En { HELP_EN } else { HELP });
         return 0;
+    }
+    if a.cmd == "hex-diff" {
+        return match hex_diff(&a, &settings, json) {
+            Ok(code) => code,
+            Err(e) => fail(&e),
+        };
     }
     if a.cmd == "import-dfp" {
         return match import_dfp(&a, &settings, json) {

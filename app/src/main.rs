@@ -26,6 +26,7 @@ mod firmware;
 mod fonts;
 mod fusehelp;
 mod gui;
+mod hexdiff;
 mod hexfile;
 mod icon;
 mod icsp;
