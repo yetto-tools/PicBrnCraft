@@ -338,7 +338,7 @@ fn read_all<L: Link>(k: &mut K150<L>, chip: &Chip, rep: &mut dyn Reporter) -> Re
 }
 
 /// Bits de cada palabra de fusibles que importan al comparar.
-fn fuse_mask(chip: &Chip, k: usize) -> u16 {
+pub(crate) fn fuse_mask(chip: &Chip, k: usize) -> u16 {
     let m: u16 = chip.lists.iter().filter(|l| l.fuse == k).map(|l| l.mask()).fold(0, |a, b| a | b);
     if m == 0 {
         chip.family().word_mask()

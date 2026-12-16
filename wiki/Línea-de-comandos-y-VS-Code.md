@@ -17,6 +17,7 @@ PicBrnCraft cli <orden> [opciones]
 | `program`, `verify`, `read` (con `--chip X archivo.hex`) | Grabar, comparar, leer |
 | `vtest --chip X` | Enciende voltajes (**sin chip**) |
 | `fw-info`, `fixhex` | Firmware del programador y corrección de HEX |
+| `hex-diff A.hex B.hex --chip X` | Compara dos HEX por zonas (ROM, EEPROM, ID, fusibles); sale con código 2 si difieren. Sirve para cotejar con otro programador: ver `app/pruebas-placa/COMPARACION-PICKIT3.md` |
 | `driver-install --hwid ID --inf ARCHIVO` | Instala un driver (administrador) |
 
 Opciones: `--port`, `--baud`, `--usb`, `--sim`, `--cid`, `--no-erase`, `--no-verify`, `--ignore-blank`, `--no-rom`, `--no-eeprom`, `--no-fuses`, `--fuses`, `--accept-config2`, `--accept-id`, `--power`, `--delay`, `--dtr-negative`, `--save-full`, `--json`.
