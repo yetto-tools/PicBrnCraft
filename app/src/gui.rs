@@ -364,6 +364,8 @@ impl App {
             Ok("protocol") => app.show_protocol = true,
             Ok("about") => app.show_about = true,
             Ok("editor") => app.chip_editor = Some(crate::chip_editor::ChipEditor::new(app.chip(), false)),
+            // Chip nuevo en blanco (con la guía y el selector de referencia), para capturas.
+            Ok("newchip") => app.chip_editor = Some(crate::chip_editor::ChipEditor::blank()),
             // Textos largos en todas partes (solo para la captura, no habla con la placa).
             Ok("long") if app.shot.is_some() => {
                 app.board = Some(("K150".into(), 1_764_470_662));
@@ -673,7 +675,7 @@ impl App {
     fn chip_editor_window(&mut self, ctx: &egui::Context) {
         use crate::chip_editor::Action;
         let Some(ed) = self.chip_editor.as_mut() else { return };
-        match ed.show(ctx) {
+        match ed.show(ctx, &self.chips) {
             Action::None => {}
             Action::Close => self.chip_editor = None,
             Action::Save(chip, original) => {
@@ -893,61 +895,64 @@ impl App {
                 Tone::Warn,
                 t!("Cambiar el driver de Windows", "Change the Windows driver"),
                 |ui| {
-                ui.label(
-                    RichText::new(tf!(
-                        "Adaptador {hwid} · driver actual: {}",
-                        "Adapter {hwid} · current driver: {}",
-                        if current.is_empty() { t!("ninguno", "none") } else { &current },
-                        hwid = hwid
-                    ))
-                    .strong(),
-                );
-                ui.label(tf!("Nuevo driver: {}", "New driver: {}", opt.label));
-                ui.add_space(4.0);
-                if opt.winusb {
-                    ui.label(t!(
-                        "• El adaptador dejará de ser un puerto COM: MicroBrn y otros programas no lo verán.",
-                        "• The adapter will no longer be a COM port: MicroBrn and other programs will not see it."
-                    ));
-                    ui.label(t!(
-                        "• PicBrnCraft lo usará con su driver propio (Integrado, USB directo).",
-                        "• PicBrnCraft will use it with its built-in driver (direct USB)."
-                    ));
-                    if opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false) {
-                        ui.label(
-                            RichText::new(t!(
-                                "• El INF de WinUSB lo genera la app y no lleva firma: Windows puede pedir confirmación o rechazarlo.",
-                                "• The app generates the WinUSB INF and it is unsigned: Windows may ask for confirmation or reject it."
-                            ))
-                            .color(GRAY),
-                        );
+                    ui.label(
+                        RichText::new(tf!(
+                            "Adaptador {hwid} · driver actual: {}",
+                            "Adapter {hwid} · current driver: {}",
+                            if current.is_empty() { t!("ninguno", "none") } else { &current },
+                            hwid = hwid
+                        ))
+                        .strong(),
+                    );
+                    ui.label(tf!("Nuevo driver: {}", "New driver: {}", opt.label));
+                    ui.add_space(4.0);
+                    if opt.winusb {
+                        ui.label(t!(
+                            "• El adaptador dejará de ser un puerto COM: MicroBrn y otros programas no lo verán.",
+                            "• The adapter will no longer be a COM port: MicroBrn and other programs will not see it."
+                        ));
+                        ui.label(t!(
+                            "• PicBrnCraft lo usará con su driver propio (Integrado, USB directo).",
+                            "• PicBrnCraft will use it with its built-in driver (direct USB)."
+                        ));
+                        if opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false) {
+                            ui.label(
+                                RichText::new(t!(
+                                    "• El INF de WinUSB lo genera la app y no lleva firma: Windows puede pedir confirmación o rechazarlo.",
+                                    "• The app generates the WinUSB INF and it is unsigned: Windows may ask for confirmation or reject it."
+                                ))
+                                .color(GRAY),
+                            );
+                        } else {
+                            ui.label(
+                                RichText::new(t!(
+                                    "• Se usa el paquete WinUSB que ya está instalado en Windows.",
+                                    "• The WinUSB package already installed in Windows is used."
+                                ))
+                                .color(GRAY),
+                            );
+                        }
                     } else {
-                        ui.label(
-                            RichText::new(t!(
-                                "• Se usa el paquete WinUSB que ya está instalado en Windows.",
-                                "• The WinUSB package already installed in Windows is used."
-                            ))
-                            .color(GRAY),
-                        );
+                        ui.label(t!(
+                            "• El adaptador volverá a ser un puerto COM con el driver del fabricante.",
+                            "• The adapter will be a COM port again, with the vendor driver."
+                        ));
+                        ui.label(t!(
+                            "• PicBrnCraft lo usará como Windows (puerto COM).",
+                            "• PicBrnCraft will use it as a Windows COM port."
+                        ));
                     }
-                } else {
                     ui.label(t!(
-                        "• El adaptador volverá a ser un puerto COM con el driver del fabricante.",
-                        "• The adapter will be a COM port again, with the vendor driver."
+                        "• Windows pedirá permisos de administrador. No hace falta tener un chip en el zócalo.",
+                        "• Windows will ask for administrator permission. No chip is needed in the socket."
                     ));
-                    ui.label(t!("• PicBrnCraft lo usará como Windows (puerto COM).", "• PicBrnCraft will use it as a Windows COM port."));
-                }
-                ui.label(t!(
-                    "• Windows pedirá permisos de administrador. No hace falta tener un chip en el zócalo.",
-                    "• Windows will ask for administrator permission. No chip is needed in the socket."
-                ));
-                ui.label(
-                    RichText::new(t!(
-                        "• Se puede volver atrás eligiendo el otro driver aquí mismo.",
-                        "• You can go back by choosing the other driver right here."
-                    ))
-                    .color(GRAY),
-                );
+                    ui.label(
+                        RichText::new(t!(
+                            "• Se puede volver atrás eligiendo el otro driver aquí mismo.",
+                            "• You can go back by choosing the other driver right here."
+                        ))
+                        .color(GRAY),
+                    );
                 },
                 |ui| {
                     if dialog_button(ui, t!("Cancelar", "Cancel"), None).clicked() {
@@ -1076,7 +1081,7 @@ impl App {
                 .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(total * part - 20.0);
+                        ui.set_width((total * part - 20.0).max(0.0));
                         ui.set_min_height(58.0);
                         ui.spacing_mut().item_spacing.y = 3.0;
                         add(ui);
@@ -1114,7 +1119,7 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(title).strong().color(DARK)).truncate());
                 });
                 ui.horizontal(|ui| {
-                    let text_w = ui.available_width() - 98.0;
+                    let text_w = (ui.available_width() - 98.0).max(0.0);
                     ui.vertical(|ui| {
                         ui.set_width(text_w);
                         ui.spacing_mut().item_spacing.y = 1.0;
@@ -1707,11 +1712,31 @@ impl App {
                 color
             };
             let mut job = egui::text::LayoutJob::default();
-            job.append(icon, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(18.0), color: fg, valign: egui::Align::Center, ..Default::default() });
+            job.append(
+                icon,
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::proportional(18.0),
+                    color: fg,
+                    valign: egui::Align::Center,
+                    ..Default::default()
+                },
+            );
             job.append(
                 text,
                 8.0,
-                egui::TextFormat { font_id: egui::FontId::proportional(14.5), color: if primary && enabled { fg } else if enabled { DARK } else { GRAY }, valign: egui::Align::Center, ..Default::default() },
+                egui::TextFormat {
+                    font_id: egui::FontId::proportional(14.5),
+                    color: if primary && enabled {
+                        fg
+                    } else if enabled {
+                        DARK
+                    } else {
+                        GRAY
+                    },
+                    valign: egui::Align::Center,
+                    ..Default::default()
+                },
             );
             let b = egui::Button::new(job)
                 .wrap_mode(egui::TextWrapMode::Truncate)
@@ -1722,23 +1747,63 @@ impl App {
         };
         let blue = Color32::from_rgb(0x24, 0x57, 0xA6);
         ui.add_space(4.0);
-        if big(ui, ph::MAGIC_WAND, t!("Asistente", "Wizard"), blue, idle, false, t!("Grabar un PIC paso a paso", "Program a PIC step by step")) {
+        if big(
+            ui,
+            ph::MAGIC_WAND,
+            t!("Asistente", "Wizard"),
+            blue,
+            idle,
+            false,
+            t!("Grabar un PIC paso a paso", "Program a PIC step by step"),
+        ) {
             self.open_wizard(wizard::Kind::Burn);
         }
         ui.add_space(6.0);
-        if big(ui, ph::LIGHTNING, t!("Programar", "Program"), Color32::from_rgb(0xA0, 0x00, 0x00), idle, true, t!("Programar el chip", "Program the chip")) {
+        if big(
+            ui,
+            ph::LIGHTNING,
+            t!("Programar", "Program"),
+            Color32::from_rgb(0xA0, 0x00, 0x00),
+            idle,
+            true,
+            t!("Programar el chip", "Program the chip"),
+        ) {
             self.start(ctx, Op::Program(self.image.clone(), self.program_options()));
         }
         if big(ui, ph::DOWNLOAD_SIMPLE, t!("Leer", "Read"), NAVY, idle, false, t!("Leer el chip", "Read the chip")) {
             self.start(ctx, Op::Read);
         }
-        if big(ui, ph::CHECK_CIRCLE, t!("Verificar HEX", "Verify HEX"), OKGREEN, idle, false, t!("Comparar el chip con la memoria", "Compare the chip with memory")) {
+        if big(
+            ui,
+            ph::CHECK_CIRCLE,
+            t!("Verificar HEX", "Verify HEX"),
+            OKGREEN,
+            idle,
+            false,
+            t!("Comparar el chip con la memoria", "Compare the chip with memory"),
+        ) {
             self.start(ctx, Op::Verify(self.image.clone()));
         }
-        if big(ui, ph::ERASER, t!("Borrar", "Erase"), Color32::from_rgb(0x90, 0x40, 0x00), idle, false, t!("Borrar o comprobar borrado", "Erase or check that it is erased")) {
+        if big(
+            ui,
+            ph::ERASER,
+            t!("Borrar", "Erase"),
+            Color32::from_rgb(0x90, 0x40, 0x00),
+            idle,
+            false,
+            t!("Borrar o comprobar borrado", "Erase or check that it is erased"),
+        ) {
             self.show_erase = true;
         }
-        if big(ui, ph::CPU, t!("Verificar PIC", "Verify PIC"), DARK, idle, false, t!("Comprobar si el chip está en blanco", "Check whether the chip is blank")) {
+        if big(
+            ui,
+            ph::CPU,
+            t!("Verificar PIC", "Verify PIC"),
+            DARK,
+            idle,
+            false,
+            t!("Comprobar si el chip está en blanco", "Check whether the chip is blank"),
+        ) {
             self.start(ctx, Op::Blank);
         }
         ui.add_space(4.0);
@@ -1749,7 +1814,15 @@ impl App {
                 self.load_hex(p);
             }
         }
-        if big(ui, ph::FLOPPY_DISK, t!("Guardar", "Save"), DARK, true, false, t!("Guardar la memoria en un HEX", "Save memory to a HEX file")) {
+        if big(
+            ui,
+            ph::FLOPPY_DISK,
+            t!("Guardar", "Save"),
+            DARK,
+            true,
+            false,
+            t!("Guardar la memoria en un HEX", "Save memory to a HEX file"),
+        ) {
             self.save_hex();
         }
         if big(ui, ph::ARROW_CLOCKWISE, t!("Recargar", "Reload"), DARK, idle, false, t!("Recargar el archivo HEX", "Reload the HEX file")) {
@@ -1768,7 +1841,15 @@ impl App {
         if big(ui, ph::GAUGE, "CALIB", DARK, idle, false, t!("Leer o escribir OSCAL", "Read or write OSCAL")) {
             self.show_cal = true;
         }
-        if big(ui, ph::INFO, t!("Info chip", "Chip info"), DARK, idle, false, t!("Leer el ID y los fusibles del chip", "Read the chip ID and fuses")) {
+        if big(
+            ui,
+            ph::INFO,
+            t!("Info chip", "Chip info"),
+            DARK,
+            idle,
+            false,
+            t!("Leer el ID y los fusibles del chip", "Read the chip ID and fuses"),
+        ) {
             self.start(ctx, Op::Info);
         }
         if big(
@@ -1825,7 +1906,11 @@ impl App {
                     ui.set_width(width);
                     let search = ui.add(
                         egui::TextEdit::singleline(&mut self.chip_filter)
-                            .hint_text(format!("{} {}", egui_phosphor::regular::MAGNIFYING_GLASS, t!("buscar (ej. 16F88, 12F6, 18F45)", "search (e.g. 16F88, 12F6, 18F45)")))
+                            .hint_text(format!(
+                                "{} {}",
+                                egui_phosphor::regular::MAGNIFYING_GLASS,
+                                t!("buscar (ej. 16F88, 12F6, 18F45)", "search (e.g. 16F88, 12F6, 18F45)")
+                            ))
                             .desired_width(f32::INFINITY),
                     );
                     if self.chip_popup_focus {
@@ -2026,9 +2111,11 @@ impl App {
         });
         let chip = self.chip().clone();
         ui.add_space(2.0);
-        let icsp =
-            egui::Button::new(RichText::new(format!("{} {}", egui_phosphor::regular::PLUGS, t!("Ver conexión ICSP", "Show ICSP wiring"))).color(Color32::from_rgb(0x24, 0x57, 0xA6)))
-                .fill(Color32::WHITE);
+        let icsp = egui::Button::new(
+            RichText::new(format!("{} {}", egui_phosphor::regular::PLUGS, t!("Ver conexión ICSP", "Show ICSP wiring")))
+                .color(Color32::from_rgb(0x24, 0x57, 0xA6)),
+        )
+        .fill(Color32::WHITE);
         if ui
             .add_sized([w, 26.0], icsp)
             .on_hover_text(t!("Dónde va cada cable del conector ICSP en este PIC", "Where each ICSP wire goes on this PIC"))
@@ -2101,7 +2188,11 @@ impl App {
             ui.add_space(12.0);
             self.ro_rw_toggle(ui, compact);
             if ui
-                .small_button(format!("{} {}", egui_phosphor::regular::NOTE_PENCIL, if compact { "Editor…" } else { t!("Editor de código…", "Code editor…") }))
+                .small_button(format!(
+                    "{} {}",
+                    egui_phosphor::regular::NOTE_PENCIL,
+                    if compact { "Editor…" } else { t!("Editor de código…", "Code editor…") }
+                ))
                 .on_hover_text(t!(
                     "Tablas de ROM y EEPROM (también con doble clic en el visor)",
                     "ROM and EEPROM tables (also by double-clicking the viewer)"
@@ -2548,10 +2639,13 @@ impl App {
                         ui.radio_value(&mut v, true, t!("Borrar el chip", "Erase the chip"));
                         erase_chip.set(v);
                         if v {
-                            ui.label(RichText::new(t!(
-                                "Se pierde todo lo que tenga el chip (programa, EEPROM y fusibles).",
-                                "Everything on the chip is lost (program, EEPROM and fuses)."
-                            )).color(GRAY));
+                            ui.label(
+                                RichText::new(t!(
+                                    "Se pierde todo lo que tenga el chip (programa, EEPROM y fusibles).",
+                                    "Everything on the chip is lost (program, EEPROM and fuses)."
+                                ))
+                                .color(GRAY),
+                            );
                         }
                         if !flash {
                             ui.label(
@@ -2567,11 +2661,8 @@ impl App {
                         if dialog_button(ui, t!("Cancelar", "Cancel"), None).clicked() {
                             cancel = true;
                         }
-                        let (label, tone) = if erase_chip.get() {
-                            (t!("Borrar", "Erase"), Tone::Danger)
-                        } else {
-                            (t!("Comprobar", "Check"), Tone::Info)
-                        };
+                        let (label, tone) =
+                            if erase_chip.get() { (t!("Borrar", "Erase"), Tone::Danger) } else { (t!("Comprobar", "Check"), Tone::Info) };
                         if dialog_button(ui, label, Some(tone)).clicked() {
                             go = Some(if erase_chip.get() { Op::Erase { check_id: true } } else { Op::Blank });
                         }
@@ -2728,14 +2819,20 @@ impl App {
                 doc_scroll(ui, |ui| {
                     ui.label(RichText::new(t!("Protocolo serie P18A", "P18A serial protocol")).size(22.0).strong().color(NAVY));
                     ui.separator();
-                    ui.add(egui::Label::new(t!(
-                        "Protocolo del firmware K150 (8N1, reinicio por DTR).",
-                        "K150 firmware protocol (8N1, DTR reset)."
-                    )).wrap());
-                    ui.add(egui::Label::new(t!(
-                        "Al reiniciar la placa envía 'B' y el tipo de firmware (3 = K150).",
-                        "On reset the board sends 'B' and the firmware type (3 = K150)."
-                    )).wrap());
+                    ui.add(
+                        egui::Label::new(t!(
+                            "Protocolo del firmware K150 (8N1, reinicio por DTR).",
+                            "K150 firmware protocol (8N1, DTR reset)."
+                        ))
+                        .wrap(),
+                    );
+                    ui.add(
+                        egui::Label::new(t!(
+                            "Al reiniciar la placa envía 'B' y el tipo de firmware (3 = K150).",
+                            "On reset the board sends 'B' and the firmware type (3 = K150)."
+                        ))
+                        .wrap(),
+                    );
                     ui.add_space(6.0);
                     ui.label(RichText::new(t!("Cada operación", "Each operation")).strong());
                     for step in [
@@ -2754,40 +2851,58 @@ impl App {
                     }
                     ui.add_space(6.0);
                     ui.separator();
-                    ui.add(egui::Label::new(tf!(
-                        "Programador elegido: {}  •  {} a {} baudios",
-                        "Selected programmer: {}  •  {} at {} baud",
-                        self.s.programmer,
-                        self.s.port,
-                        self.s.baud
-                    )).wrap());
+                    ui.add(
+                        egui::Label::new(tf!(
+                            "Programador elegido: {}  •  {} a {} baudios",
+                            "Selected programmer: {}  •  {} at {} baud",
+                            self.s.programmer,
+                            self.s.port,
+                            self.s.baud
+                        ))
+                        .wrap(),
+                    );
                 });
             });
             self.show_protocol = open;
         }
         if self.show_about {
             let mut open = true;
-            egui::Window::new(t!("Acerca de", "About")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(ctx, |ui| {
-                readable_dialog(ui);
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 18)).show(ui, |ui| {
-                    ui.label(RichText::new(format!("PicBrnCraft {}", version_label())).size(24.0).strong().color(NAVY));
-                    ui.separator();
-                    ui.add(egui::Label::new(t!(
-                        "Programador de microcontroladores PIC para placas K150 y compatibles.",
-                        "PIC microcontroller programmer for K150 and compatible boards."
-                    )).wrap());
-                    ui.add(egui::Label::new(t!(
-                        "Habla directo con la placa (protocolo P18A); no necesita MicroBrn.",
-                        "Talks to the board directly (P18A protocol); MicroBrn is not needed."
-                    )).wrap());
-                    ui.add_space(6.0);
-                    ui.add(egui::Label::new(tf!("Lista de chips propia: {}", "App chip list: {}", crate::chipdb::own_db_path().display())).wrap());
-                    ui.add(egui::Label::new(t!(
-                        "También se usa desde la línea de comandos: PicBrnCraft cli help",
-                        "It also works from the command line: PicBrnCraft cli help"
-                    )).wrap());
-                });
-            });
+            egui::Window::new(t!("Acerca de", "About")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(
+                ctx,
+                |ui| {
+                    readable_dialog(ui);
+                    egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 18)).show(ui, |ui| {
+                        ui.label(RichText::new(format!("PicBrnCraft {}", version_label())).size(24.0).strong().color(NAVY));
+                        ui.separator();
+                        ui.add(
+                            egui::Label::new(t!(
+                                "Programador de microcontroladores PIC para placas K150 y compatibles.",
+                                "PIC microcontroller programmer for K150 and compatible boards."
+                            ))
+                            .wrap(),
+                        );
+                        ui.add(
+                            egui::Label::new(t!(
+                                "Habla directo con la placa (protocolo P18A); no necesita MicroBrn.",
+                                "Talks to the board directly (P18A protocol); MicroBrn is not needed."
+                            ))
+                            .wrap(),
+                        );
+                        ui.add_space(6.0);
+                        ui.add(
+                            egui::Label::new(tf!("Lista de chips propia: {}", "App chip list: {}", crate::chipdb::own_db_path().display()))
+                                .wrap(),
+                        );
+                        ui.add(
+                            egui::Label::new(t!(
+                                "También se usa desde la línea de comandos: PicBrnCraft cli help",
+                                "It also works from the command line: PicBrnCraft cli help"
+                            ))
+                            .wrap(),
+                        );
+                    });
+                },
+            );
             self.show_about = open;
         }
     }
@@ -3137,7 +3252,7 @@ fn short(s: &str, n: usize) -> String {
 
 /// Tono de un cuadro de mensaje: decide el color de la cabecera, el icono y el botón principal.
 #[derive(Clone, Copy, PartialEq)]
-enum Tone {
+pub(crate) enum Tone {
     Info,
     Warn,
     Danger,
@@ -3159,12 +3274,16 @@ impl Tone {
         }
     }
     fn icon(self) -> &'static str {
-        if self == Tone::Info { "ℹ" } else { "⚠" }
+        if self == Tone::Info {
+            "ℹ"
+        } else {
+            "⚠"
+        }
     }
 }
 
 /// Botón de un cuadro de mensaje: con `Some(tono)` es el principal (relleno de color), sin tono el neutro.
-fn dialog_button(ui: &mut egui::Ui, text: &str, tone: Option<Tone>) -> egui::Response {
+pub(crate) fn dialog_button(ui: &mut egui::Ui, text: &str, tone: Option<Tone>) -> egui::Response {
     let b = match tone {
         Some(t) => egui::Button::new(RichText::new(text).strong().color(Color32::WHITE)).fill(t.color()),
         None => egui::Button::new(text),
@@ -3246,10 +3365,8 @@ fn doc_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 fn doc_view(ui: &mut egui::Ui, text: &str) {
     ui.spacing_mut().item_spacing.y = 4.0;
     let lines: Vec<&str> = text.lines().collect();
-    let has_title = lines.len() > 1
-        && lines[1].trim().is_empty()
-        && lines[0].chars().count() < 90
-        && !lines[0].trim_end().ends_with(['.', ':']);
+    let has_title =
+        lines.len() > 1 && lines[1].trim().is_empty() && lines[0].chars().count() < 90 && !lines[0].trim_end().ends_with(['.', ':']);
     let wrap = |ui: &mut egui::Ui, t: RichText| {
         ui.add(egui::Label::new(t).wrap());
     };

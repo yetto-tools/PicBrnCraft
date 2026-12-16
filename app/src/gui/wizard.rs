@@ -822,7 +822,10 @@ impl App {
                     ),
                 );
                 ui.add_space(6.0);
-                if ui.button(format!("{} {}", egui_phosphor::regular::FOLDER_OPEN, t!("Elegir archivo HEX...", "Choose HEX file..."))).clicked() {
+                if ui
+                    .button(format!("{} {}", egui_phosphor::regular::FOLDER_OPEN, t!("Elegir archivo HEX...", "Choose HEX file...")))
+                    .clicked()
+                {
                     if let Some(p) = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]).pick_file() {
                         self.load_hex(p);
                     }
