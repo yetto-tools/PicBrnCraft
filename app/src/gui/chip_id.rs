@@ -27,47 +27,51 @@ impl App {
         let like: Vec<String> = self.chips.iter().filter(|c| c.has_chip_id() && c.id_matches(read)).map(|c| c.name.clone()).collect();
         let no_chip = read == 0 || read & 0x3FFF == 0x3FFF;
         let mut answer = None;
-        readable_modal(ctx, "chip_id_modal").show(ctx, |ui| {
-            readable_dialog(ui);
-            ui.set_width((ctx.screen_rect().width() - 48.0).min(600.0));
-            if no_chip {
-                ui.heading(t!("⚠ No se detecta el chip", "⚠ No chip detected"));
-                ui.label(tf!(
-                    "El ID del chip se lee como {read:04X}, lo que suele indicar que no hay chip, que está mal colocado o que el cable ICSP no hace contacto.",
-                    "The chip ID reads as {read:04X}, which usually means there is no chip, it is seated wrongly or the ICSP cable is not making contact.",
-                    read = read
-                ));
-            } else {
-                ui.heading(tf!("⚠ El chip no es un {}", "⚠ The chip is not a {}", chip.name));
-                ui.label(tf!(
-                    "El chip del zócalo tiene ID {read:04X} y el de {} es {:04X}.",
-                    "The chip in the socket has ID {read:04X} and {}'s is {:04X}.",
-                    chip.name,
-                    chip.chip_id,
-                    read = read
-                ));
-                if !like.is_empty() {
-                    ui.label(
-                        RichText::new(tf!("Ese ID es el de: {}", "That ID belongs to: {}", like.join(", "))).strong(),
-                    );
-                }
-            }
-            ui.label(RichText::new(t!(
-                "No se ha borrado ni grabado nada. Elija el chip correcto en el selector, o revise el zócalo. Seguir con otro chip \
-                 aplica la secuencia de voltajes y el algoritmo del chip elegido, que pueden no ser los suyos.",
-                "Nothing was erased or written. Pick the right chip in the selector, or check the socket. Going on with another chip \
-                 applies the voltage sequence and algorithm of the selected chip, which may not be its own."
-            )).line_height(Some(22.0)));
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                let go = if erase { t!("Borrar de todos modos", "Erase anyway") } else { t!("Programar de todos modos", "Program anyway") };
-                if ui.button(go).clicked() {
-                    answer = Some(true);
-                }
-                if ui.button(t!("Cancelar", "Cancel")).clicked() {
-                    answer = Some(false);
-                }
-            });
+        let title = if no_chip {
+            t!("No se detecta el chip", "No chip detected").to_string()
+        } else {
+            tf!("El chip no es un {}", "The chip is not a {}", chip.name)
+        };
+        let go_label = if erase { t!("Borrar de todos modos", "Erase anyway") } else { t!("Programar de todos modos", "Program anyway") };
+        message_modal(ctx, "chip_id_modal").show(ctx, |ui| {
+            message_card(
+                ui,
+                Tone::Warn,
+                &title,
+                |ui| {
+                    if no_chip {
+                        ui.label(tf!(
+                            "El ID del chip se lee como {read:04X}, lo que suele indicar que no hay chip, que está mal colocado o que el cable ICSP no hace contacto.",
+                            "The chip ID reads as {read:04X}, which usually means there is no chip, it is seated wrongly or the ICSP cable is not making contact.",
+                            read = read
+                        ));
+                    } else {
+                        ui.label(tf!(
+                            "El chip del zócalo tiene ID {read:04X} y el de {} es {:04X}.",
+                            "The chip in the socket has ID {read:04X} and {}'s is {:04X}.",
+                            chip.name,
+                            chip.chip_id,
+                            read = read
+                        ));
+                        if !like.is_empty() {
+                            ui.label(RichText::new(tf!("Ese ID es el de: {}", "That ID belongs to: {}", like.join(", "))).strong());
+                        }
+                    }
+                    ui.label(t!("No se ha borrado ni grabado nada.", "Nothing was erased or written."));
+                    ui.label(RichText::new(t!(
+                        "Elija el chip correcto en el selector, o revise el zócalo. Seguir con otro chip aplica la secuencia de voltajes y el algoritmo del chip elegido, que pueden no ser los suyos.",
+                        "Pick the right chip in the selector, or check the socket. Going on with another chip applies the voltage sequence and algorithm of the selected chip, which may not be its own."
+                    )).color(GRAY));
+                },
+                |ui| {
+                    if dialog_button(ui, t!("Cancelar", "Cancel"), None).clicked() {
+                        answer = Some(false);
+                    }
+                    if dialog_button(ui, go_label, Some(Tone::Warn)).clicked() {
+                        answer = Some(true);
+                    }
+                },
+            );
         });
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             answer = Some(false);
