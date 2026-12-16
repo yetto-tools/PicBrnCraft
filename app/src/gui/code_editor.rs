@@ -200,7 +200,7 @@ impl App {
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add(egui::Button::new(RichText::new("✖").size(15.0)).frame(false))
+                        .add(egui::Button::new(RichText::new(egui_phosphor::regular::X).size(16.0)).frame(false))
                         .on_hover_text(t!("Cancelar", "Cancel"))
                         .clicked()
                     {
@@ -473,13 +473,13 @@ impl App {
     pub(super) fn ro_rw_toggle(&mut self, ui: &mut egui::Ui, compact: bool) {
         let (text, fill, hint) = if self.edit_hex {
             (
-                if compact { "✏ RW" } else { t!("✏ Edición (RW)", "✏ Editing (RW)") },
+                if compact { format!("{} RW", egui_phosphor::regular::PENCIL_SIMPLE) } else { format!("{} {}", egui_phosphor::regular::PENCIL_SIMPLE, t!("Edición (RW)", "Editing (RW)")) },
                 Color32::from_rgb(0xE0, 0x80, 0x10),
                 t!("Se pueden cambiar valores. Clic para volver a solo lectura", "Values can be changed. Click to go back to read only"),
             )
         } else {
             (
-                if compact { "🔒 RO" } else { t!("🔒 Solo lectura (RO)", "🔒 Read only (RO)") },
+                if compact { format!("{} RO", egui_phosphor::regular::LOCK_SIMPLE) } else { format!("{} {}", egui_phosphor::regular::LOCK_SIMPLE, t!("Solo lectura (RO)", "Read only (RO)")) },
                 Color32::from_rgb(0x50, 0x70, 0x90),
                 t!("Clic para permitir editar los valores", "Click to allow editing values"),
             )

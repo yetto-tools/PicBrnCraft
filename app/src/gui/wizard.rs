@@ -74,7 +74,7 @@ fn hint(ui: &mut egui::Ui, text: &str) {
 }
 
 fn ok_line(ui: &mut egui::Ui, ok: bool, text: &str) {
-    let (mark, color) = if ok { ("✔", OKGREEN) } else { ("✖", BAD) };
+    let (mark, color) = if ok { (egui_phosphor::regular::CHECK_CIRCLE, OKGREEN) } else { (egui_phosphor::regular::X_CIRCLE, BAD) };
     ui.label(RichText::new(format!("{mark} {text}")).size(15.0).color(color));
 }
 
@@ -117,7 +117,7 @@ impl App {
                 ui.label(RichText::new(title).size(20.0).strong().color(STEP_ON));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add_enabled(!busy, egui::Button::new(RichText::new("✖").size(15.0)).frame(false))
+                        .add_enabled(!busy, egui::Button::new(RichText::new(egui_phosphor::regular::X).size(16.0)).frame(false))
                         .on_hover_text(t!("Cerrar", "Close"))
                         .clicked()
                     {
@@ -822,7 +822,7 @@ impl App {
                     ),
                 );
                 ui.add_space(6.0);
-                if ui.button(t!("📂 Elegir archivo HEX...", "📂 Choose HEX file...")).clicked() {
+                if ui.button(format!("{} {}", egui_phosphor::regular::FOLDER_OPEN, t!("Elegir archivo HEX...", "Choose HEX file..."))).clicked() {
                     if let Some(p) = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]).pick_file() {
                         self.load_hex(p);
                     }
