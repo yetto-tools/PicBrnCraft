@@ -33,7 +33,7 @@ El botón **ICSP** (o **Ver conexión ICSP**, bajo el selector) muestra, si el c
 
 ![Vista de conexión ICSP para el 16F887](img/icsp.png)
 
-> **Sin confirmar en hardware.** Antes de la primera grabación por ICSP, sin PIC ni circuito conectado, use **Voltajes y tiempos** y mida unos 13 V entre VPP y GND del conector. Compare las patas con la hoja de datos de su PIC.
+> **Sin confirmar en hardware.** Antes de la primera grabación por ICSP, sin PIC ni circuito conectado, use **Voltajes y tiempos** y mida VPP entre el conector y GND. Los 16F88x admiten 10 a 12 V en MCLR (DS41287D): si mide más, no conecte el chip. Compare las patas con la hoja de datos de su PIC.
 
 ## Editar la memoria
 

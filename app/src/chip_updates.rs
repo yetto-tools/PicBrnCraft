@@ -94,7 +94,7 @@ const GROUPS: &[(&[&str], &[Field])] = &[
 ];
 
 /// (chip, valor viejo → valor nuevo).
-const FIXES: [(&str, Field); 40] = [
+const FIXES: [(&str, Field); 45] = [
     // Los tres tenían el ID del 18F4620. Coinciden con la hoja de datos de la familia 18F2420/2520/4420/4520.
     ("18F2420", Field::ChipId(0x0C80, 0x1140)),
     ("18F2520", Field::ChipId(0x0C80, 0x1100)),
@@ -108,6 +108,13 @@ const FIXES: [(&str, Field); 40] = [
     ("16F628", Field::ProgramDelay(50, 80)),
     ("16F627A", Field::ProgramDelay(50, 70)),
     ("16F628A", Field::ProgramDelay(50, 70)),
+    // 16F882…887: DS41287D (tabla 6-1) pide TPROG1 ≥ 6 ms para la EEPROM de datos y ≥ 3 ms para programa; con 50
+    // (≈ 4,9 ms) la EEPROM quedaba corta. 82 (≈ 8,1 ms) es la espera de EEPROM del DFP de Microchip.
+    ("16F882", Field::ProgramDelay(50, 82)),
+    ("16F883", Field::ProgramDelay(50, 82)),
+    ("16F884", Field::ProgramDelay(50, 82)),
+    ("16F886", Field::ProgramDelay(50, 82)),
+    ("16F887", Field::ProgramDelay(50, 82)),
     // Núcleo de 12 bits con el algoritmo de los Flash nuevos.
     ("16F54", Field::CoreType("bit12_B", "NewF12B")),
     ("16F57", Field::CoreType("bit12_B", "NewF12B")),
@@ -533,6 +540,20 @@ mod tests {
     }
 
     #[test]
+    fn raises_the_16f88x_delay_above_the_eeprom_minimum() {
+        let mut a = chip("16F887");
+        a.program_delay = 50;
+        let mut b = chip("16F886");
+        b.program_delay = 60;
+        let mut chips = vec![a, b];
+        assert_eq!(apply(&mut chips).fixed, 1);
+        assert_eq!(chips[0].program_delay, 82);
+        // 82 × 98,7 µs ≈ 8,1 ms: por encima de los 6 ms de TPROG1 para la EEPROM de datos.
+        assert!(chips[0].program_delay as f32 * 0.0987 > 6.0);
+        assert_eq!(chips[1].program_delay, 60, "uno ya cambiado a mano no se toca");
+    }
+
+    #[test]
     fn adds_missing_chips_without_replacing() {
         let mut chips = vec![chip("12F508")];
         let done = apply(&mut chips);
@@ -550,7 +571,8 @@ mod tests {
     fn builtin_list_gets_the_new_chips() {
         let mut chips = chipdb::builtin();
         let before = chips.len();
-        assert_eq!(apply(&mut chips), Applied { fixed: 0, added: 5 });
+        // Los cinco 16F88x de la lista incluida suben su ProgramDelay a 82.
+        assert_eq!(apply(&mut chips), Applied { fixed: 5, added: 5 });
         assert_eq!(chips.len(), before + 5);
         assert!(chips.iter().any(|c| c.name == "16F887"));
     }

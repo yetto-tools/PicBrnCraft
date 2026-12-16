@@ -65,6 +65,9 @@ Entonces sí: en el firmware, Vpp1Vcc activa VPP1 unos 8,2 ms antes que VCC.
 Ningún chip de chipdata.cid la usa, así que no está probado en la placa.
 VPP1 la usan todos los chips de 28 y 40 pines (MCLR en el pin 1 del zócalo),
 así que para el 16F887 en el zócalo la combinación correcta sería Vpp1Vcc.
+Límite de la hoja: VIHH (VPP en MCLR) de los 16F88x es 10 a 12 V (DS41287D, tabla
+6-1), y el DFP da 9,5 a 12,5 V para el 18F2550. Si el circuito entrega más, no
+conecte el chip.
 Lo que no se puede saber sin medir: si el circuito de VPP1 entrega los 13 V con
 VCC apagado y cuánto tardan en subir. Mídalo sin chip con
 Programador › Voltajes y tiempos › Prueba de voltajes (deja los voltajes
@@ -80,10 +83,12 @@ Esto último es inferido; confírmelo con el circuito o midiendo.
 6. ProgramDelay
 Unidad ≈ 0,1 ms: cada unidad son 148 ciclos ≈ 98,7 µs (rutina 0x634).
 50 › ≈ 4,9 ms después de cada Begin Programming (programa, EEPROM y fusibles).
-El 16F88x usa temporizado interno; revise en la hoja DS41287 el TPINT de
-memoria de programa y de configuración/EEPROM (de memoria: ≈ 2,5 ms y ≈ 5 ms).
-Si es 5 ms, 50 queda justo; 60 (≈ 5,9 ms) da margen a costa de ~1 s por cada
-1000 palabras. Se puede cambiar en Voltajes y tiempos sin tocar el .cid.
+El 16F88x usa temporizado interno. DS41287D (tabla 6-1): TPROG1 mínimo 3 ms para
+programa y configuración y 6 ms para la EEPROM de datos; borrado TERA 5 a 6 ms.
+Por eso 50 (≈ 4,9 ms) no cubre la EEPROM: los 16F882…887 pasan a 82 (≈ 8,1 ms,
+la espera de la EEPROM en el DFP de Microchip). No hay máximo para TPROG1, así
+que esperar de más no daña; cuesta ~3 s por cada 1000 palabras. Se puede cambiar
+en Voltajes y tiempos sin tocar el .cid.
 
 7. EraseMode, CoreType, ProgramFlag2 y PanelSizing
  • EraseMode (tabla 0x0AC): 0 = quitar protección estilo 16F84 (0x01, 0x07, 0x08);
@@ -173,6 +178,9 @@ So yes: in the firmware, Vpp1Vcc turns VPP1 on about 8.2 ms before VCC.
 No chip in chipdata.cid uses it, so it has not been tested on the board.
 All 28 and 40-pin chips use VPP1 (MCLR at socket pin 1), so for the 16F887 in the
 socket the right combination would be Vpp1Vcc.
+Datasheet limit: VIHH (VPP on MCLR) of the 16F88x is 10 to 12 V (DS41287D, table
+6-1), and the DFP gives 9.5 to 12.5 V for the 18F2550. If the circuit delivers
+more, do not connect the chip.
 What cannot be known without measuring: whether the VPP1 circuit delivers 13 V with
 VCC off and how long it takes to rise. Measure it without a chip with
 Programmer › Voltages and timing › Voltage test (it leaves the voltages on for the
@@ -188,10 +196,12 @@ The latter is inferred; confirm it with the schematic or by measuring.
 6. ProgramDelay
 Unit ≈ 0.1 ms: each unit is 148 cycles ≈ 98.7 µs (routine 0x634).
 50 › ≈ 4.9 ms after each Begin Programming (program, EEPROM and fuses).
-The 16F88x is internally timed; check TPINT for program memory and for
-configuration/EEPROM in datasheet DS41287 (from memory: ≈ 2.5 ms and ≈ 5 ms).
-If it is 5 ms, 50 is tight; 60 (≈ 5.9 ms) gives margin at the cost of ~1 s per
-1000 words. It can be changed in Voltages and timing without touching the .cid.
+The 16F88x is internally timed. DS41287D (table 6-1): TPROG1 minimum 3 ms for
+program and configuration and 6 ms for data EEPROM; erase TERA 5 to 6 ms.
+So 50 (≈ 4.9 ms) does not cover the EEPROM: the 16F882…887 move to 82 (≈ 8.1 ms,
+the EEPROM wait in Microchip's DFP). TPROG1 has no maximum, so waiting longer does
+no harm; it costs ~3 s per 1000 words. It can be changed in Voltages and timing
+without touching the .cid.
 
 7. EraseMode, CoreType, ProgramFlag2 and PanelSizing
  • EraseMode (table 0x0AC): 0 = remove protection, 16F84 style (0x01, 0x07, 0x08);
