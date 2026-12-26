@@ -48,6 +48,7 @@ cli.rs ─┘                                                                   
 vscode-extension (spawn `PicBrnCraft cli … --json`)
 ```
 
+- `pk3.rs` (`cli --pk3`): PICkit 3 en modo MPLAB por HID, sin MPLAB; no usa `K150`/`Link`. Protocolo deducido de capturas. Solo ping, info y read; probado en hardware con un 16F887. Los datos de cada PIC salen del paquete DFP (`pk3_device.rs`); `ALGORITHMS` limita los chips a los de `algorithmtype` 7.
 - `ops.rs` es la única capa con la secuencia de cada operación (reset → comando 3 → Vpp → operación → apagar → salir). Ventana y CLI solo construyen un `Op` e implementan `Reporter`; la lógica nueva va aquí para que ambas la tengan. Los voltajes se apagan aunque la operación falle.
 - `protocol.rs` traduce cada comando del firmware a bytes. `sim.rs` responde byte a byte como el firmware: **un cambio en el protocolo exige el cambio equivalente en el simulador**, o los tests dejan de significar algo.
 - `chipdb.rs` parsea el formato `chipdata.cid`. El `Chip` resultante gobierna todo: familia (12/14/16 bits), los 11 bytes de inicialización, fusibles (la máscara de cada lista se deduce de las diferencias entre sus opciones).

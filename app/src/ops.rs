@@ -15,11 +15,26 @@ pub struct Connection {
     pub simulate: bool,
     /// Usar el PL2303 directo por USB con el driver propio (pl2303.rs) en vez de un puerto COM.
     pub usb_direct: bool,
+    /// Usar un PICkit 3 (ICSP, ver pk3.rs) en vez de la placa K150.
+    pub pk3: bool,
+    /// El PICkit 3 alimenta el circuito a 5 V.
+    pub pk3_power: bool,
+    /// VDD que da el PICkit 3 (None = el nominal del chip).
+    pub pk3_volts: Option<f32>,
 }
 
 impl Default for Connection {
     fn default() -> Self {
-        Connection { port: crate::settings::default_port(), baud: 19200, dtr_positive: true, simulate: false, usb_direct: false }
+        Connection {
+            port: crate::settings::default_port(),
+            baud: 19200,
+            dtr_positive: true,
+            simulate: false,
+            usb_direct: false,
+            pk3: false,
+            pk3_power: false,
+            pk3_volts: None,
+        }
     }
 }
 
@@ -144,6 +159,8 @@ pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op:
 
     let transport = if conn.simulate {
         "simulator"
+    } else if conn.pk3 {
+        "pickit3"
     } else if conn.usb_direct {
         "usb"
     } else {
@@ -230,6 +247,8 @@ fn run_with_connection(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip
         let sim = sim.unwrap_or_default();
         let link = SimLink::new(sim);
         run_on(K150::new(link), conn, chip, op, rep)
+    } else if conn.pk3 {
+        crate::pk3::run(chip, op, conn.pk3_power, conn.pk3_volts, rep)
     } else if conn.usb_direct {
         rep.log(&tf!(
             "Abriendo el PL2303 directo por USB (WinUSB) a {} baudios",

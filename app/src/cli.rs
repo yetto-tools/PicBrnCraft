@@ -40,6 +40,10 @@ Options:
   --baud 19200       Speed
   --cid PATH         chipdata.cid file
   --sim              Use the simulated programmer
+  --pk3              Use a PICkit 3 over ICSP: ping, info and read (PIC16F like the 16F887)
+  --pk3-power        The PICkit 3 powers the circuit
+  --pk3-volts 3.3    VDD it supplies (default: the chip nominal)
+  --download-pack    Download Microchip's device pack if it is missing
   --usb              Use the PL2303 over direct USB (built-in driver, WinUSB)
   --dtr-negative     Negative reset polarity
   --no-erase         Do not erase before programming
@@ -98,6 +102,10 @@ Opciones:
   --baud 19200       Velocidad
   --cid RUTA         Archivo chipdata.cid
   --sim              Usar el programador simulado
+  --pk3              Usar un PICkit 3 por ICSP: ping, info y read (PIC16F como el 16F887)
+  --pk3-power        El PICkit 3 alimenta el circuito
+  --pk3-volts 3.3    VDD que entrega (por defecto, el nominal del chip)
+  --download-pack    Descargar el paquete de Microchip del chip si falta
   --usb              Usar el PL2303 directo por USB (driver propio, WinUSB)
   --dtr-negative     Polaridad de reinicio negativa
   --no-erase         No borrar antes de programar
@@ -148,6 +156,7 @@ fn parse(args: &[String]) -> Args {
         "--vid",
         "--pid",
         "--fuses",
+        "--pk3-volts",
         "--like",
         "--socket",
         "--out",
@@ -757,12 +766,26 @@ pub fn main(args: &[String]) -> i32 {
     if let Some(d) = a.flags.get("--delay").and_then(|d| d.parse::<u8>().ok()) {
         chip.program_delay = d;
     }
+    let pk3_volts = match a.flags.get("--pk3-volts").map(|v| v.parse::<f32>()) {
+        None => None,
+        Some(Ok(v)) => Some(v),
+        Some(Err(_)) => return fail(t!("--pk3-volts no es un número", "--pk3-volts is not a number")),
+    };
+    // La descarga solo ocurre si se pide, y no repite la que ya está.
+    if a.flags.contains_key("--download-pack") && crate::pk3_device::find_pack().is_none() {
+        if let Err(e) = crate::pk3_device::download() {
+            return fail(&e);
+        }
+    }
     let conn = Connection {
         port: a.flags.get("--port").cloned().unwrap_or(settings.port.clone()),
         baud: a.flags.get("--baud").and_then(|b| b.parse().ok()).unwrap_or(settings.baud),
         dtr_positive: !a.flags.contains_key("--dtr-negative") && settings.dtr_positive,
         simulate: a.flags.contains_key("--sim"),
         usb_direct: a.flags.contains_key("--usb") || (settings.usb_direct && !a.flags.contains_key("--port")),
+        pk3: a.flags.contains_key("--pk3"),
+        pk3_power: a.flags.contains_key("--pk3-power"),
+        pk3_volts,
     };
     let file = a.positional.first().cloned();
     let op = match a.cmd.as_str() {
