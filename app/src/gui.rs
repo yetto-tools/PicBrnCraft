@@ -568,6 +568,8 @@ impl App {
             dtr_positive: self.s.dtr_positive,
             simulate: self.s.simulate,
             usb_direct: self.s.usb_direct,
+            pk3: false,
+            pk3_power: false,
         }
     }
 

@@ -32,6 +32,7 @@ mod icon;
 mod icsp;
 mod notes;
 mod ops;
+mod pickit3;
 mod pl2303;
 mod protocol;
 mod settings;

@@ -40,6 +40,9 @@ Options:
   --baud 19200       Speed
   --cid PATH         chipdata.cid file
   --sim              Use the simulated programmer
+  --pk3              Use a PICkit 3 over ICSP (needs ipecmd from MPLAB X 6.20 or older):
+                     program, read, verify, erase and blank only
+  --pk3-power        The PICkit 3 powers the circuit
   --usb              Use the PL2303 over direct USB (built-in driver, WinUSB)
   --dtr-negative     Negative reset polarity
   --no-erase         Do not erase before programming
@@ -98,6 +101,9 @@ Opciones:
   --baud 19200       Velocidad
   --cid RUTA         Archivo chipdata.cid
   --sim              Usar el programador simulado
+  --pk3              Usar un PICkit 3 por ICSP (necesita ipecmd de MPLAB X 6.20 o anterior):
+                     solo program, read, verify, erase y blank
+  --pk3-power        El PICkit 3 alimenta el circuito
   --usb              Usar el PL2303 directo por USB (driver propio, WinUSB)
   --dtr-negative     Polaridad de reinicio negativa
   --no-erase         No borrar antes de programar
@@ -763,6 +769,8 @@ pub fn main(args: &[String]) -> i32 {
         dtr_positive: !a.flags.contains_key("--dtr-negative") && settings.dtr_positive,
         simulate: a.flags.contains_key("--sim"),
         usb_direct: a.flags.contains_key("--usb") || (settings.usb_direct && !a.flags.contains_key("--port")),
+        pk3: a.flags.contains_key("--pk3"),
+        pk3_power: a.flags.contains_key("--pk3-power"),
     };
     let file = a.positional.first().cloned();
     let op = match a.cmd.as_str() {
@@ -814,7 +822,11 @@ pub fn main(args: &[String]) -> i32 {
                 };
                 // Como la ventana: si el HEX pide un CONFIG2 que la placa no graba, hay que aceptarlo expresamente.
                 if let (Some(c2), true) = (img.config2, opts.fuses) {
-                    if chip.is_16f88x() && !chip.config2_is_default(c2) && !a.flags.contains_key("--accept-config2") {
+                    if chip.is_16f88x()
+                        && !a.flags.contains_key("--pk3")
+                        && !chip.config2_is_default(c2)
+                        && !a.flags.contains_key("--accept-config2")
+                    {
                         let msg = tf!(
                             "El HEX pide CONFIG2 (0x2008) = {c2:04X}, que la placa no graba: el chip quedará con 3FFF (BOR 4,0 V y sin protección de escritura). Repita con --accept-config2 para programar de todos modos.",
                             "The HEX asks for CONFIG2 (0x2008) = {c2:04X}, which the board cannot write: the chip will be left with 3FFF (BOR 4.0 V, no write protection). Repeat with --accept-config2 to program anyway.",
