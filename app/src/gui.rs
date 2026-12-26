@@ -568,10 +568,32 @@ impl App {
             dtr_positive: self.s.dtr_positive,
             simulate: self.s.simulate,
             usb_direct: self.s.usb_direct,
-            pk3: false,
-            pk3_power: false,
+            pk3: self.s.pk3(),
+            pk3_power: self.s.pk3_power,
             pk3_volts: None,
         }
+    }
+
+    /// Baja en otro hilo el paquete de dispositivos que el PICkit 3 necesita.
+    fn download_pack(&mut self, ctx: &egui::Context) {
+        let name = t!("Descarga del paquete", "Pack download").to_string();
+        let (tx, rx) = channel();
+        self.rx = Some(rx);
+        self.busy = Some(name.clone());
+        self.progress = 0.0;
+        self.status = format!("{name}...");
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let t0 = Instant::now();
+            let res = crate::pk3_device::download().map(|path| ops::Outcome {
+                message: tf!("Paquete descargado: {}", "Pack downloaded: {}", path.display()),
+                image: None,
+                firmware: None,
+                chip_id: None,
+            });
+            let _ = tx.send(Msg::Done(name, res, t0.elapsed().as_secs_f32()));
+            ctx.request_repaint();
+        });
     }
 
     fn start(&mut self, ctx: &egui::Context, op: Op) {
@@ -1027,6 +1049,13 @@ impl App {
         if self.s.simulate {
             return (true, t!("Simulador: no usa la placa", "Simulator: the board is not used").into());
         }
+        if self.s.pk3() {
+            return if self.presence.present {
+                (true, t!("PICkit 3 conectado (no necesita controlador)", "PICkit 3 connected (no driver needed)").into())
+            } else {
+                (false, t!("No se detecta el PICkit 3", "The PICkit 3 was not found").into())
+            };
+        }
         let Some((_, _, svc)) = &self.presence.adapter else {
             if !self.s.usb_direct && self.presence.present {
                 return (true, tf!("Puerto {} disponible", "Port {} is available", self.s.port));
@@ -1160,6 +1189,8 @@ impl App {
                     });
                     let mode = if self.s.simulate {
                         t!("Simulador", "Simulator").to_string()
+                    } else if self.s.pk3() {
+                        "PICkit 3 (ICSP)".to_string()
                     } else if self.s.usb_direct {
                         t!("USB directo", "Direct USB").to_string()
                     } else {
@@ -1192,7 +1223,9 @@ impl App {
                             t!("Corregir...", "Fix...")
                         };
                         let b = egui::Button::new(RichText::new(label).color(if ok { DARK } else { BAD }));
-                        if ui
+                        // El asistente de controlador es solo para el adaptador del K150.
+                        if !self.s.pk3()
+                            && ui
                             .add_enabled(!busy && !installing, b)
                             .on_hover_text(t!(
                                 "Asistente para elegir el driver de Windows y la conexión de la app",
@@ -1504,11 +1537,24 @@ impl App {
                 }
                 ui.separator();
                 ui.menu_button(t!("Tipo de programador", "Programmer type"), |ui| {
-                    for p in ["K128", "K149-A", "K149-B", "K150", "K182"] {
+                    for p in ["K128", "K149-A", "K149-B", "K150", "K182", crate::settings::PICKIT3] {
                         if ui.radio(self.s.programmer == p, p).clicked() {
                             self.s.programmer = p.into();
                             self.s.save();
                             ui.close_menu();
+                        }
+                    }
+                    if self.s.pk3() {
+                        ui.separator();
+                        let label = t!("El PICkit 3 alimenta el circuito", "The PICkit 3 powers the circuit");
+                        if ui.checkbox(&mut self.s.pk3_power, label).changed() {
+                            self.s.save();
+                        }
+                        let missing = crate::pk3_device::find_pack().is_none();
+                        let label = t!("Descargar el paquete de Microchip (6 MB)", "Download Microchip's pack (6 MB)");
+                        if missing && ui.add_enabled(self.busy.is_none(), egui::Button::new(label)).clicked() {
+                            ui.close_menu();
+                            self.download_pack(ui.ctx());
                         }
                     }
                 });
@@ -2170,7 +2216,16 @@ impl App {
             }
         });
         ui.add_space(6.0);
-        draw_socket(ui, &chip, self.icsp_mode);
+        if self.s.pk3() && !self.s.simulate {
+            // El dibujo del zócalo y el conector son los de la placa K150.
+            ui.label(RichText::new(t!("PICkit 3 por ICSP", "PICkit 3 over ICSP")).strong());
+            ui.label(t!(
+                "Patas 1 a 5 del PICkit 3: MCLR, VDD, VSS, PGD (RB7) y PGC (RB6).",
+                "PICkit 3 pins 1 to 5: MCLR, VDD, VSS, PGD (RB7) and PGC (RB6)."
+            ));
+        } else {
+            draw_socket(ui, &chip, self.icsp_mode);
+        }
         ui.add_space(4.0);
         ui.label(RichText::new(tf!("Lista: {}", "List: {}", short(&self.chips_source, 38))).size(11.0).color(GRAY));
     }
@@ -3121,6 +3176,8 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     let port_txt = if self.s.simulate {
                         t!("SIMULADOR", "SIMULATOR").to_string()
+                    } else if self.s.pk3() {
+                        "USB HID".to_string()
                     } else if self.s.usb_direct {
                         "USB PL2303".to_string()
                     } else {
@@ -3136,7 +3193,7 @@ impl eframe::App for App {
                     }
                     ui.label(RichText::new(format!(" {} ", self.s.programmer)).monospace().background_color(PANEL));
                     ui.label(
-                        RichText::new(if self.icsp_mode { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
+                        RichText::new(if self.icsp_mode || self.s.pk3() { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
                             .monospace()
                             .background_color(PANEL),
                     );

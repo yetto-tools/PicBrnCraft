@@ -35,6 +35,8 @@ pub struct Settings {
     pub chip: String,
     pub recent: Vec<String>,
     pub programmer: String,
+    /// Con el PICkit 3 elegido: que alimente él el circuito.
+    pub pk3_power: bool,
     pub ignore_blank: bool,
     pub verify_after: bool,
     pub erase_first: bool,
@@ -64,6 +66,15 @@ pub fn default_port() -> String {
     }
 }
 
+/// Nombre en «Tipo de programador» que cambia de la placa K150 al PICkit 3.
+pub const PICKIT3: &str = "PICkit 3";
+
+impl Settings {
+    pub fn pk3(&self) -> bool {
+        self.programmer == PICKIT3
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -76,6 +87,7 @@ impl Default for Settings {
             chip: "16F887".into(),
             recent: vec![],
             programmer: "K150".into(),
+            pk3_power: false,
             ignore_blank: false,
             verify_after: true,
             erase_first: true,

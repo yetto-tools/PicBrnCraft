@@ -63,6 +63,10 @@ impl App {
     /// `true` si hay que detener el arranque y esperar la respuesta de la ventana.
     pub(super) fn config2_needs_confirm(&mut self, chip: &Chip, op: &Op) -> bool {
         let Op::Program(img, _) = op else { return false };
+        // El PICkit 3 sí graba CONFIG2.
+        if self.s.pk3() {
+            return false;
+        }
         match img.config2 {
             Some(c2) if chip.is_16f88x() && !chip.config2_is_default(c2) && !self.config2_accepted => {
                 self.config2_confirm = Some((op.clone(), c2));

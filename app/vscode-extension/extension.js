@@ -43,6 +43,8 @@ function commonArgs(chip) {
   if (c.get('cidPath')) args.push('--cid', c.get('cidPath'));
   if (c.get('simulate')) args.push('--sim');
   if (c.get('usbDirect')) args.push('--usb');
+  if (c.get('pickit3')) args.push('--pk3');
+  if (c.get('pickit3') && c.get('pickit3Power')) args.push('--pk3-power');
   if (c.get('powerSequence')) args.push('--power', c.get('powerSequence'));
   if (c.get('programDelay')) args.push('--delay', String(c.get('programDelay')));
   return args;

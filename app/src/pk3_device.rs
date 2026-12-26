@@ -44,7 +44,7 @@ pub struct Device {
     /// Tiempos en µs: programa, LVP, EEPROM, configuración, ID, borrado y borrado en LVP.
     waits: [u16; 7],
     /// Palabras por fila: programa, EEPROM, configuración, ID y borrado de fila.
-    rows: [u8; 5],
+    pub rows: [u8; 5],
     pub vdd_min: f32,
     pub vdd_max: f32,
     pub vdd_nominal: f32,
@@ -84,6 +84,11 @@ fn volts(n: Node, name: &str) -> f32 {
 impl Device {
     pub fn config_words(&self) -> usize {
         self.config.len()
+    }
+
+    /// Bits implementados de una palabra de configuración.
+    pub fn config_mask(&self, word: usize) -> u16 {
+        self.config.get(word).map_or(0, |c| c.0)
     }
 
     /// Lee el XML `edc` de un chip.

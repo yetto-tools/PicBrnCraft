@@ -40,7 +40,8 @@ Options:
   --baud 19200       Speed
   --cid PATH         chipdata.cid file
   --sim              Use the simulated programmer
-  --pk3              Use a PICkit 3 over ICSP: ping, info and read (PIC16F like the 16F887)
+  --pk3              Use a PICkit 3 over ICSP: read, verify and blank (PIC16F like the 16F887);
+                     erase and program: 16F887 only
   --pk3-power        The PICkit 3 powers the circuit
   --pk3-volts 3.3    VDD it supplies (default: the chip nominal)
   --download-pack    Download Microchip's device pack if it is missing
@@ -102,7 +103,8 @@ Opciones:
   --baud 19200       Velocidad
   --cid RUTA         Archivo chipdata.cid
   --sim              Usar el programador simulado
-  --pk3              Usar un PICkit 3 por ICSP: ping, info y read (PIC16F como el 16F887)
+  --pk3              Usar un PICkit 3 por ICSP: read, verify y blank (PIC16F como el 16F887);
+                     erase y program: solo 16F887
   --pk3-power        El PICkit 3 alimenta el circuito
   --pk3-volts 3.3    VDD que entrega (por defecto, el nominal del chip)
   --download-pack    Descargar el paquete de Microchip del chip si falta
@@ -837,7 +839,11 @@ pub fn main(args: &[String]) -> i32 {
                 };
                 // Como la ventana: si el HEX pide un CONFIG2 que la placa no graba, hay que aceptarlo expresamente.
                 if let (Some(c2), true) = (img.config2, opts.fuses) {
-                    if chip.is_16f88x() && !chip.config2_is_default(c2) && !a.flags.contains_key("--accept-config2") {
+                    if chip.is_16f88x()
+                        && !a.flags.contains_key("--pk3")
+                        && !chip.config2_is_default(c2)
+                        && !a.flags.contains_key("--accept-config2")
+                    {
                         let msg = tf!(
                             "El HEX pide CONFIG2 (0x2008) = {c2:04X}, que la placa no graba: el chip quedará con 3FFF (BOR 4,0 V y sin protección de escritura). Repita con --accept-config2 para programar de todos modos.",
                             "The HEX asks for CONFIG2 (0x2008) = {c2:04X}, which the board cannot write: the chip will be left with 3FFF (BOR 4.0 V, no write protection). Repeat with --accept-config2 to program anyway.",
