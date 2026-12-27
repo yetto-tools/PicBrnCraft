@@ -84,7 +84,7 @@ pub fn version_label() -> String {
 }
 
 pub fn window_title() -> String {
-    format!("PicBrnCraft {} — {}", version_label(), t!("programador PIC para K150", "PIC programmer for K150"))
+    format!("PicBrnCraft {} — {}", version_label(), t!("programador de PIC", "PIC programmer"))
 }
 
 pub struct App {
@@ -141,6 +141,8 @@ pub struct App {
     config2_confirm: Option<(Op, u16)>,
     /// Ya se aceptó el aviso de CONFIG2 para el siguiente arranque.
     config2_accepted: bool,
+    /// Datos del último chip consultado para el PICkit 3.
+    pk3_device: Option<(String, crate::pk3_device::Device)>,
     /// Operación en curso, para repetirla si el ID del chip no coincide y se acepta seguir.
     last_op: Option<Op>,
     /// ID leído en la operación en curso cuando no es el del chip elegido.
@@ -271,6 +273,7 @@ impl App {
             fuse_info: None,
             config2_confirm: None,
             config2_accepted: false,
+            pk3_device: None,
             last_op: None,
             id_mismatch: None,
             id_confirm: None,
@@ -568,7 +571,32 @@ impl App {
             dtr_positive: self.s.dtr_positive,
             simulate: self.s.simulate,
             usb_direct: self.s.usb_direct,
+            pk3: self.s.pk3(),
+            pk3_power: self.s.pk3_power,
+            pk3_volts: self.s.pk3_power.then(|| self.s.pk3_volts.get(&self.chip().name).copied()).flatten(),
         }
+    }
+
+    /// Baja en otro hilo el paquete de dispositivos que el PICkit 3 necesita.
+    fn download_pack(&mut self, ctx: &egui::Context) {
+        let name = t!("Descarga del paquete", "Pack download").to_string();
+        let (tx, rx) = channel();
+        self.rx = Some(rx);
+        self.busy = Some(name.clone());
+        self.progress = 0.0;
+        self.status = format!("{name}...");
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let t0 = Instant::now();
+            let res = crate::pk3_device::download().map(|path| ops::Outcome {
+                message: tf!("Paquete descargado: {}", "Pack downloaded: {}", path.display()),
+                image: None,
+                firmware: None,
+                chip_id: None,
+            });
+            let _ = tx.send(Msg::Done(name, res, t0.elapsed().as_secs_f32()));
+            ctx.request_repaint();
+        });
     }
 
     fn start(&mut self, ctx: &egui::Context, op: Op) {
@@ -1024,6 +1052,13 @@ impl App {
         if self.s.simulate {
             return (true, t!("Simulador: no usa la placa", "Simulator: the board is not used").into());
         }
+        if self.s.pk3() {
+            return if self.presence.present {
+                (true, t!("PICkit 3 conectado (no necesita controlador)", "PICkit 3 connected (no driver needed)").into())
+            } else {
+                (false, t!("No se detecta el PICkit 3", "The PICkit 3 was not found").into())
+            };
+        }
         let Some((_, _, svc)) = &self.presence.adapter else {
             if !self.s.usb_direct && self.presence.present {
                 return (true, tf!("Puerto {} disponible", "Port {} is available", self.s.port));
@@ -1068,6 +1103,105 @@ impl App {
         }
     }
 
+    /// Elegir el programador en uso (menú Programador y tarjeta de la franja).
+    fn programmer_choices(&mut self, ui: &mut egui::Ui) {
+        // Sin esto el menú toma el ancho de «K149-B» y parte las frases palabra por palabra.
+        ui.set_min_width(250.0);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        let heading = |ui: &mut egui::Ui, text: &str| ui.label(RichText::new(text).size(11.0).strong().color(GRAY));
+        heading(ui, t!("Placa K150 y compatibles (zócalo)", "K150 boards and compatibles (socket)"));
+        for p in ["K128", "K149-A", "K149-B", "K150", "K182"] {
+            self.programmer_choice(ui, p);
+        }
+        ui.separator();
+        heading(ui, t!("Microchip (cable ICSP)", "Microchip (ICSP cable)"));
+        self.programmer_choice(ui, crate::settings::PICKIT3);
+        if self.s.pk3() {
+            ui.indent("pk3", |ui| {
+                let label = t!("Alimentar el circuito", "Power the circuit");
+                let hint = t!(
+                    "El PICkit 3 da la alimentación. No lo marque si el circuito tiene otra fuente conectada.",
+                    "The PICkit 3 supplies the power. Leave it unchecked if the circuit has another supply."
+                );
+                if ui.checkbox(&mut self.s.pk3_power, label).on_hover_text(hint).changed() {
+                    self.s.save();
+                }
+                self.pk3_voltage(ui);
+                let missing = crate::pk3_device::find_pack().is_none();
+                let label = t!("Descargar datos del chip (6 MB)", "Download chip data (6 MB)");
+                if missing && ui.add_enabled(self.busy.is_none(), egui::Button::new(label)).clicked() {
+                    ui.close_menu();
+                    self.download_pack(ui.ctx());
+                }
+            });
+        }
+    }
+
+    /// Voltajes del chip elegido, según el paquete de Microchip, y el VDD que le dará el PICkit 3.
+    fn pk3_voltage(&mut self, ui: &mut egui::Ui) {
+        let name = self.chip().name.clone();
+        let note = |ui: &mut egui::Ui, text: &str, color| ui.label(RichText::new(text).size(11.0).color(color));
+        if crate::pk3_device::algorithm(&name).is_none() {
+            note(ui, &tf!("El {} no se puede usar con el PICkit 3", "The {} cannot be used with the PICkit 3", name), BAD);
+            return;
+        }
+        // Leer el paquete cuesta: se guarda mientras no cambie el chip. Si falta, se vuelve a intentar.
+        if !matches!(&self.pk3_device, Some((chip, _)) if *chip == name) {
+            match crate::pk3_device::load(&name) {
+                Ok(device) => self.pk3_device = Some((name.clone(), device)),
+                Err(_) => {
+                    note(
+                        ui,
+                        t!("Sin los datos del chip no se conocen sus voltajes", "Without the chip data its voltages are unknown"),
+                        GRAY,
+                    );
+                    return;
+                }
+            }
+        }
+        let Some((_, device)) = &self.pk3_device else { return };
+        let (min, max, nominal) = (device.vdd_min, device.vdd_max.min(5.0), device.vdd_nominal);
+        let (vpp, erase_min) = (device.vpp[2], device.vdd_min_default);
+        if self.s.pk3_power {
+            let mut volts = self.s.pk3_volts.get(&name).copied().unwrap_or(nominal).clamp(min, max);
+            // El PICkit 3 recibe el voltaje en octavos de voltio.
+            let slider = egui::Slider::new(&mut volts, min..=max).step_by(0.125).suffix(" V").text("VDD");
+            if ui.add(slider).changed() {
+                if volts == nominal {
+                    self.s.pk3_volts.remove(&name);
+                } else {
+                    self.s.pk3_volts.insert(name.clone(), volts);
+                }
+                self.s.save();
+            }
+            if volts < erase_min {
+                note(ui, &tf!("Para borrar y programar, al menos {} V", "To erase and program, at least {} V", erase_min), BAD);
+            }
+        }
+        note(
+            ui,
+            &tf!(
+                "{name}: VDD {min} a {max} V · VPP {vpp} V",
+                "{name}: VDD {min} to {max} V · VPP {vpp} V",
+                name = name,
+                min = min,
+                max = max,
+                vpp = vpp
+            ),
+            GRAY,
+        );
+    }
+
+    fn programmer_choice(&mut self, ui: &mut egui::Ui, name: &str) {
+        if ui.radio(self.s.programmer == name, name).clicked() && self.s.programmer != name {
+            self.s.programmer = name.into();
+            // Lo que respondió el programador anterior ya no vale.
+            self.board = None;
+            self.s.save();
+            ui.close_menu();
+        }
+    }
+
     /// Franja de indicadores: programador, driver y último firmware.
     fn indicators(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Cada tarjeta tiene su parte fija del ancho: así ninguna aplasta a las demás. Lo que no
@@ -1103,19 +1237,21 @@ impl App {
                 ui.horizontal(|ui| {
                     let (color, title) = match (&self.board, self.presence.present) {
                         (Some(_), true) if self.s.simulate => {
-                            (Color32::from_rgb(0x30, 0x80, 0xD0), t!("Simulador listo", "Simulator ready"))
+                            (Color32::from_rgb(0x30, 0x80, 0xD0), t!("simulador listo", "simulator ready"))
                         }
-                        (Some(_), true) => (Color32::from_rgb(0x10, 0xA0, 0x30), t!("K150 conectado y listo", "K150 connected and ready")),
-                        (None, true) if busy => {
-                            (Color32::from_rgb(0xE0, 0xA0, 0x10), t!("K150 conectado, comprobando...", "K150 connected, checking..."))
-                        }
-                        (None, true) => (
-                            Color32::from_rgb(0xE0, 0xA0, 0x10),
-                            t!("Adaptador conectado, sin confirmar", "Adapter connected, not confirmed"),
-                        ),
-                        (_, false) => (Color32::from_rgb(0xC0, 0x20, 0x20), t!("K150 no detectado", "K150 not found")),
+                        (Some(_), true) => (Color32::from_rgb(0x10, 0xA0, 0x30), t!("conectado y listo", "connected and ready")),
+                        (None, true) if busy => (Color32::from_rgb(0xE0, 0xA0, 0x10), t!("comprobando...", "checking...")),
+                        (None, true) => (Color32::from_rgb(0xE0, 0xA0, 0x10), t!("sin confirmar", "not confirmed")),
+                        (_, false) => (Color32::from_rgb(0xC0, 0x20, 0x20), t!("no detectado", "not found")),
                     };
                     dot(ui, color);
+                    // El nombre del programador en uso es también el botón para cambiarlo.
+                    let name = RichText::new(format!("{} {}", self.s.programmer, egui_phosphor::regular::CARET_DOWN)).strong().color(DARK);
+                    ui.add_enabled_ui(!busy, |ui| {
+                        ui.menu_button(name, |ui| self.programmer_choices(ui))
+                            .response
+                            .on_hover_text(t!("Cambiar el tipo de programador", "Change the programmer type"));
+                    });
                     ui.add(egui::Label::new(RichText::new(title).strong().color(DARK)).truncate());
                 });
                 ui.horizontal(|ui| {
@@ -1157,6 +1293,8 @@ impl App {
                     });
                     let mode = if self.s.simulate {
                         t!("Simulador", "Simulator").to_string()
+                    } else if self.s.pk3() {
+                        "PICkit 3 (ICSP)".to_string()
                     } else if self.s.usb_direct {
                         t!("USB directo", "Direct USB").to_string()
                     } else {
@@ -1189,7 +1327,9 @@ impl App {
                             t!("Corregir...", "Fix...")
                         };
                         let b = egui::Button::new(RichText::new(label).color(if ok { DARK } else { BAD }));
-                        if ui
+                        // El asistente de controlador es solo para el adaptador del K150.
+                        if !self.s.pk3()
+                            && ui
                             .add_enabled(!busy && !installing, b)
                             .on_hover_text(t!(
                                 "Asistente para elegir el driver de Windows y la conexión de la app",
@@ -1501,32 +1641,29 @@ impl App {
                 }
                 ui.separator();
                 ui.menu_button(t!("Tipo de programador", "Programmer type"), |ui| {
-                    for p in ["K128", "K149-A", "K149-B", "K150", "K182"] {
-                        if ui.radio(self.s.programmer == p, p).clicked() {
-                            self.s.programmer = p.into();
+                    self.programmer_choices(ui);
+                });
+                // Lo que sigue es de la placa K150.
+                if !self.s.pk3() {
+                    ui.menu_button(t!("Polaridad de reinicio", "Reset polarity"), |ui| {
+                        if ui.radio(self.s.dtr_positive, t!("Positiva", "Positive")).clicked() {
+                            self.s.dtr_positive = true;
                             self.s.save();
-                            ui.close_menu();
                         }
+                        if ui.radio(!self.s.dtr_positive, t!("Negativa", "Negative")).clicked() {
+                            self.s.dtr_positive = false;
+                            self.s.save();
+                        }
+                    });
+                    if ui.button(t!("Voltajes y tiempos...", "Voltages and timing...")).clicked() {
+                        ui.close_menu();
+                        self.show_power = true;
                     }
-                });
-                ui.menu_button(t!("Polaridad de reinicio", "Reset polarity"), |ui| {
-                    if ui.radio(self.s.dtr_positive, t!("Positiva", "Positive")).clicked() {
-                        self.s.dtr_positive = true;
-                        self.s.save();
+                    if ui.button(t!("Puerto...", "Port...")).clicked() {
+                        ui.close_menu();
+                        self.ports = protocol::list_ports_detailed();
+                        self.show_port = true;
                     }
-                    if ui.radio(!self.s.dtr_positive, t!("Negativa", "Negative")).clicked() {
-                        self.s.dtr_positive = false;
-                        self.s.save();
-                    }
-                });
-                if ui.button(t!("Voltajes y tiempos...", "Voltages and timing...")).clicked() {
-                    ui.close_menu();
-                    self.show_power = true;
-                }
-                if ui.button(t!("Puerto...", "Port...")).clicked() {
-                    ui.close_menu();
-                    self.ports = protocol::list_ports_detailed();
-                    self.show_port = true;
                 }
                 if ui.checkbox(&mut self.s.simulate, t!("Usar programador simulado", "Use simulated programmer")).changed() {
                     self.s.save();
@@ -1886,7 +2023,15 @@ impl App {
             self.favs_search = (f.clone(), self.favs.clone());
         }
         let favs = if searching { &self.favs_search.1 } else { &self.favs };
-        let groups = favorites::groups(&self.chips, favs, &f, show_hidden);
+        let mut groups = favorites::groups(&self.chips, favs, &f, show_hidden);
+        // Con el PICkit 3 solo se ofrecen los chips que admite.
+        let only_pk3 = self.s.pk3() && !self.s.simulate;
+        if only_pk3 {
+            for (_, chips) in &mut groups {
+                chips.retain(|&i| crate::pk3_device::algorithm(&self.chips[i].name).is_some());
+            }
+            groups.retain(|(_, chips)| !chips.is_empty());
+        }
         // Un favorito sale en dos grupos: se cuenta una vez.
         let total = groups.iter().flat_map(|(_, v)| v).collect::<std::collections::HashSet<_>>().len();
         let current_group = favorites::own_group(self.chip());
@@ -1913,6 +2058,10 @@ impl App {
                             ))
                             .desired_width(f32::INFINITY),
                     );
+                    if only_pk3 {
+                        let text = t!("Solo los PIC que admite el PICkit 3", "Only the PICs the PICkit 3 supports");
+                        ui.label(RichText::new(text).size(11.0).color(GRAY));
+                    }
                     if self.chip_popup_focus {
                         search.request_focus();
                         self.chip_popup_focus = false;
@@ -2167,7 +2316,16 @@ impl App {
             }
         });
         ui.add_space(6.0);
-        draw_socket(ui, &chip, self.icsp_mode);
+        if self.s.pk3() && !self.s.simulate {
+            // El dibujo del zócalo y el conector son los de la placa K150.
+            ui.label(RichText::new(t!("PICkit 3 por ICSP", "PICkit 3 over ICSP")).strong());
+            ui.label(t!(
+                "Patas 1 a 5 del PICkit 3: MCLR, VDD, VSS, PGD (RB7) y PGC (RB6).",
+                "PICkit 3 pins 1 to 5: MCLR, VDD, VSS, PGD (RB7) and PGC (RB6)."
+            ));
+        } else {
+            draw_socket(ui, &chip, self.icsp_mode);
+        }
         ui.add_space(4.0);
         ui.label(RichText::new(tf!("Lista: {}", "List: {}", short(&self.chips_source, 38))).size(11.0).color(GRAY));
     }
@@ -3118,6 +3276,8 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     let port_txt = if self.s.simulate {
                         t!("SIMULADOR", "SIMULATOR").to_string()
+                    } else if self.s.pk3() {
+                        "USB HID".to_string()
                     } else if self.s.usb_direct {
                         "USB PL2303".to_string()
                     } else {
@@ -3133,7 +3293,7 @@ impl eframe::App for App {
                     }
                     ui.label(RichText::new(format!(" {} ", self.s.programmer)).monospace().background_color(PANEL));
                     ui.label(
-                        RichText::new(if self.icsp_mode { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
+                        RichText::new(if self.icsp_mode || self.s.pk3() { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
                             .monospace()
                             .background_color(PANEL),
                     );

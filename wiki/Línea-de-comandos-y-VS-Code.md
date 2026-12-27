@@ -20,7 +20,23 @@ PicBrnCraft cli <orden> [opciones]
 | `hex-diff A.hex B.hex --chip X` | Compara dos HEX por zonas (ROM, EEPROM, ID, fusibles); sale con código 2 si difieren. Sirve para cotejar con otro programador: ver `app/pruebas-placa/COMPARACION-PICKIT3.md` |
 | `driver-install --hwid ID --inf ARCHIVO` | Instala un driver (administrador) |
 
-Opciones: `--port`, `--baud`, `--usb`, `--sim`, `--cid`, `--no-erase`, `--no-verify`, `--ignore-blank`, `--no-rom`, `--no-eeprom`, `--no-fuses`, `--fuses`, `--accept-config2`, `--accept-id`, `--power`, `--delay`, `--dtr-negative`, `--save-full`, `--json`.
+Opciones: `--port`, `--baud`, `--usb`, `--sim`, `--cid`, `--no-erase`, `--no-verify`, `--ignore-blank`, `--no-rom`, `--no-eeprom`, `--no-fuses`, `--fuses`, `--accept-config2`, `--accept-id`, `--power`, `--delay`, `--dtr-negative`, `--save-full`, `--json`, `--pk3`, `--pk3-power`.
+
+### PICkit 3 (experimental)
+
+El K150 y el PICkit 3 conviven: en la ventana se elige en la tarjeta del programador o en *Programador → Tipo de programador*, en VS Code con los
+ajustes `k150.pickit3`, `k150.pickit3Power` y `k150.pickit3Volts`, y en la línea de comandos con `--pk3`.
+
+`--pk3` usa un PICkit 3 en modo MPLAB por ICSP, sin MPLAB instalado: `ping`, `info`, `read`, `verify` y `blank` de los PIC16F que se
+programan como el 16F887 (probado solo con ese), y `erase` y `program` solo del 16F887. El ID no se graba. Si el programa escribe en la EEPROM al arrancar, la
+grabación puede fallar (con MPLAB pasa igual): el chip se ejecuta entre una orden y otra. El PICkit 3 debe tener cargado el firmware Midrange.
+`--pk3-power` alimenta el circuito (no lo use si hay otra fuente conectada) y `--pk3-volts` elige el VDD dentro de lo
+que admite el chip. Los voltajes, tiempos y memorias salen del paquete de dispositivos de Microchip: se usa el que ya
+haya en el equipo y, si no, `--download-pack` lo descarga (unos 6 MB, licencia Apache 2.0).
+
+```powershell
+PicBrnCraft cli read --pk3 --pk3-power --chip 16F887 salida.hex
+```
 
 - `--fuses 31C4[,xxxx]` usa esas palabras de configuración (hexadecimal) en lugar de las del HEX al programar y verificar.
 - `--accept-config2`: en un 16F882..887, si el HEX pide un CONFIG2 distinto de `3FFF`, la CLI se niega a programar (el firmware de la placa no lo graba) salvo con esta opción. Con `--json` devuelve `needs_config2` y `config2`.

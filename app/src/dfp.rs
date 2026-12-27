@@ -270,7 +270,8 @@ impl Source {
         self.entries.contains_key(&norm(name))
     }
 
-    fn read(&self, name: &str) -> Result<String, String> {
+    /// El XML `edc` de un chip.
+    pub fn xml(&self, name: &str) -> Result<String, String> {
         use std::io::Read;
         match self.entries.get(&norm(name)) {
             None => Err(tf!("{name} no está en la fuente", "{name} is not in the source", name = name)),
@@ -287,14 +288,14 @@ impl Source {
     }
 
     pub fn device(&self, name: &str) -> Result<Device, String> {
-        parse_pic(&self.read(name)?)
+        parse_pic(&self.xml(name)?)
     }
 
     /// `edc:psid` de cada chip (solo lee el encabezado de cada archivo).
     pub fn psids(&self) -> BTreeMap<String, String> {
         let mut m = BTreeMap::new();
         for name in self.entries.keys() {
-            if let Ok(text) = self.read(name) {
+            if let Ok(text) = self.xml(name) {
                 let head = &text[..text.len().min(2000)];
                 if let Some(i) = head.find("edc:psid=\"") {
                     let rest = &head[i + 10..];

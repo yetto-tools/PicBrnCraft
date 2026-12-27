@@ -55,6 +55,9 @@
         "k150.programDelay": { "type": "number", "default": 0, "description": "%config.programDelay%" },
         "k150.usbDirect": { "type": "boolean", "default": false, "description": "%config.usbDirect%" },
         "k150.fuses": { "type": "object", "default": {}, "additionalProperties": { "type": "string" }, "description": "%config.fuses%" },
+        "k150.pickit3": { "type": "boolean", "default": false, "description": "%config.pickit3%" },
+        "k150.pickit3Power": { "type": "boolean", "default": false, "description": "%config.pickit3Power%" },
+        "k150.pickit3Volts": { "type": "number", "default": 0, "description": "%config.pickit3Volts%" },
         "k150.simulate": { "type": "boolean", "default": false, "description": "%config.simulate%" },
         "k150.verifyAfterProgram": { "type": "boolean", "default": true, "description": "%config.verifyAfterProgram%" },
         "k150.eraseBeforeProgram": { "type": "boolean", "default": true, "description": "%config.eraseBeforeProgram%" }

@@ -32,6 +32,8 @@ mod icon;
 mod icsp;
 mod notes;
 mod ops;
+mod pk3;
+mod pk3_device;
 mod pl2303;
 mod protocol;
 mod settings;
