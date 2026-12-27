@@ -65,6 +65,23 @@ pub fn for_list(name: &str) -> Option<FuseHelp> {
                 "Off with slow supplies: erratic start-up or the PIC does not start properly. Turning it on almost never causes trouble."
             ),
         )
+    } else if has(&["CLKOUTEN"]) {
+        h(
+            t!("Salida de reloj (CLKOUT)", "Clock output (CLKOUT)"),
+            t!("Saca Fosc/4 por el pin CLKOUT/OSC2.", "Outputs Fosc/4 on the CLKOUT/OSC2 pin."),
+            t!("Medir el reloj o dárselo a otro circuito.", "Measure the clock or feed it to another circuit."),
+            t!("Activada: ese pin deja de servir como E/S.", "On: that pin can no longer be used as I/O."),
+        )
+    } else if has(&["BORV"]) {
+        h(
+            t!("Voltaje del brown-out", "Brown-out voltage"),
+            t!(
+                "A qué tensión reinicia el brown-out: LO (baja) o HI (alta).",
+                "Voltage at which the brown-out resets: LO (low) or HI (high)."
+            ),
+            t!("Ajustar el umbral a la alimentación del circuito.", "Match the threshold to the circuit supply."),
+            t!("HI con una fuente baja puede dejar el PIC reiniciándose.", "HI with a low supply may keep the PIC resetting."),
+        )
     } else if has(&["MCLR"]) {
         h(
             t!("Pin MCLR (reset externo)", "MCLR pin (external reset)"),

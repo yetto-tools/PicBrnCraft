@@ -7,8 +7,12 @@ use std::process::Command;
 
 /// Paquete de Microchip que describe el chip.
 pub fn pack(chip: &str) -> &'static str {
-    if chip.starts_with("16F1") {
+    if chip.starts_with("18F") {
+        "PIC18Fxxxx_DFP"
+    } else if chip.starts_with("16F1") || chip.starts_with("12F1") {
         "PIC12-16F1xxx_DFP"
+    } else if chip.starts_with("10F") || chip.starts_with("12F") {
+        "PIC10-12Fxxx_DFP"
     } else {
         "PIC16Fxxx_DFP"
     }

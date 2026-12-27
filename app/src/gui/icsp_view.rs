@@ -85,45 +85,53 @@ pub(super) fn summary(chip: &Chip) -> &'static str {
     }
 }
 
-/// Conector en el panel lateral: contacto de la placa y pata del PIC.
+/// Conector de la K150 en el panel lateral: el trozo de placa con sus seis contactos (el 1 abajo, como en la placa) y
+/// un cable desde cada uno hasta la pata del PIC.
 pub(super) fn draw_connector(p: &egui::Painter, rect: Rect, chip: &Chip) {
     let pins = match icsp::support(chip) {
         Support::Yes(p) => Some(p),
         _ => None,
     };
-    p.text(
-        rect.center_top() + Vec2::new(0.0, 18.0),
-        Align2::CENTER_CENTER,
-        t!("Conector ICSP › pata del PIC", "ICSP header › PIC pin"),
-        FontId::proportional(14.0),
-        Color32::WHITE,
-    );
-    let step = ((rect.height() - 118.0) / 6.0).min(34.0);
-    for (i, s) in CONNECTOR.iter().enumerate() {
-        let y = rect.top() + 52.0 + i as f32 * step;
-        let c = pos2(rect.left() + 28.0, y);
-        p.rect_filled(Rect::from_center_size(c, Vec2::splat(20.0)), if i == 0 { 1.0 } else { 10.0 }, wire_color(*s));
-        p.rect_stroke(
-            Rect::from_center_size(c, Vec2::splat(20.0)),
-            if i == 0 { 1.0 } else { 10.0 },
-            Stroke::new(1.0_f32, Color32::WHITE),
-            egui::StrokeKind::Outside,
-        );
-        p.text(c, Align2::CENTER_CENTER, (i + 1).to_string(), FontId::monospace(12.0), Color32::WHITE);
-        p.text(pos2(c.x + 20.0, y), Align2::LEFT_CENTER, s.name(), FontId::monospace(14.0), Color32::WHITE);
-        let target = match (&pins, s) {
+    p.rect_filled(rect, 6.0, Color32::WHITE);
+    let text = |pos: Pos2, align: Align2, s: String, size: f32, color: Color32| {
+        p.text(pos, align, s, FontId::proportional(size), color);
+    };
+    text(rect.center_top() + Vec2::new(0.0, 15.0), Align2::CENTER_CENTER, tf!("K150 › {}", "K150 › {}", chip.name), 13.0, DARK);
+
+    // El mismo trozo de placa del dibujo grande, recortado a la zona del conector (alturas de la foto).
+    const FROM: f32 = 20.0;
+    const TALL: f32 = 195.0;
+    const PILL: f32 = 40.0;
+    let scale = ((rect.width() - PILL - 118.0) / icsp_board::corner_size(1.0).x).min((rect.height() - 120.0) / TALL).clamp(0.6, 1.2);
+    let view = Rect::from_min_size(rect.min + Vec2::new(8.0, 30.0), Vec2::new(icsp_board::corner_size(scale).x, TALL * scale));
+    let origin = view.min - Vec2::new(0.0, (FROM - 12.0) * scale);
+    icsp_board::draw_corner(&p.with_clip_rect(view.intersect(p.clip_rect())), origin, scale, Color32::WHITE);
+
+    let pill_x = view.right() + 4.0;
+    for (s, c) in CONNECTOR.iter().zip(icsp_board::contacts(origin, scale)) {
+        let color = wire_color(*s);
+        let to = match (&pins, s) {
             (_, Signal::Nc) => t!("no se conecta", "not connected").to_string(),
-            (Some(p), _) => {
-                let v = p.of(*s);
-                tf!("pata{} {}", "pin{} {}", if v.len() == 1 { "" } else { "s" }, join(&v))
+            (Some(pins), _) => {
+                let v = pins.of(*s);
+                if v.len() > 1 {
+                    tf!("patas {}", "pins {}", join(&v))
+                } else {
+                    tf!("pata {}", "pin {}", join(&v))
+                }
             }
             (None, _) => "—".to_string(),
         };
-        p.text(pos2(c.x + 66.0, y), Align2::LEFT_CENTER, target, FontId::proportional(13.0), Color32::from_rgb(0xFF, 0xE0, 0x80));
+        p.line_segment([c, pos2(pill_x, c.y)], Stroke::new(2.5_f32, color));
+        let pill = Rect::from_min_size(pos2(pill_x, c.y - 8.0), Vec2::new(PILL, 16.0));
+        p.rect_filled(pill, 3.0, color);
+        text(pill.center(), Align2::CENTER_CENTER, s.name().to_string(), 10.0, Color32::WHITE);
+        text(pos2(pill.right() + 5.0, c.y), Align2::LEFT_CENTER, to, 12.0, DARK);
     }
+    icsp_board::draw_contacts(p, origin, scale);
     if let Some(n) = pins.as_ref().and_then(|p| p.pgm) {
-        let note = p.layout(pgm_text(n), FontId::proportional(11.5), Color32::WHITE, rect.width() - 28.0);
-        p.galley(pos2(rect.left() + 16.0, rect.top() + 70.0 + step * 5.0), note, Color32::WHITE);
+        let note = p.layout(pgm_text(n), FontId::proportional(11.0), DARK, rect.width() - 24.0);
+        p.galley(pos2(rect.left() + 12.0, view.bottom() + 10.0), note, DARK);
     }
 }
 
