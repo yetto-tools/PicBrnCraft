@@ -243,6 +243,13 @@ impl Reporter for DiagnosticReporter<'_> {
 }
 
 fn run_with_connection(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op: &Op, rep: &mut dyn Reporter) -> Res<Outcome> {
+    if chip.enhanced() && (conn.simulate || !conn.pk3) && !matches!(op, Op::Ping) {
+        return Err(tf!(
+            "El {} solo se maneja con el PICkit 3: la placa K150 no lo admite",
+            "The {} is only handled with the PICkit 3: the K150 board does not support it",
+            chip.name
+        ));
+    }
     if conn.simulate {
         let sim = sim.unwrap_or_default();
         let link = SimLink::new(sim);

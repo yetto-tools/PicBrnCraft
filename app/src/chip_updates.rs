@@ -155,6 +155,41 @@ const FIXES: [(&str, Field); 45] = [
 /// Chips que la V2 agregó. El 16F639 se corrigió con su hoja de datos: la V2 le daba la ROM y la
 /// EEPROM del 12F635 (00400 / 80); tiene las del 16F636.
 const NEW_CHIPS: &str = r#"
+CHIPname=16F1829
+INCLUDE=Y
+KITSRUS.COM=20pin
+EraseMode=2
+FlashChip=Y
+PowerSequence=Vpp2Vcc
+ProgramDelay=82
+ProgramFlag2=1
+PanelSizing=0
+CoreType=enhanced14
+ROMsize=002000
+EEPROMsize=00000100
+FUSEblank=3FFF 3FFF
+CPwarn=N
+CALword=N
+BandGap=N
+ICSPonly=Y
+ChipID=27E0
+LIST1 FUSE1 "FOSC" "ECH"=3FFF "ECM"=3FFE "ECL"=3FFD "INTOSC"=3FFC "EXTRC"=3FFB "HS"=3FFA "XT"=3FF9 "LP"=3FF8
+LIST2 FUSE1 "WDTE" "ON"=3FFF "NSLEEP"=3FF7 "SWDTEN"=3FEF "OFF"=3FE7
+LIST3 FUSE1 "PWRTE" "OFF"=3FFF "ON"=3FDF
+LIST4 FUSE1 "MCLRE" "ON"=3FFF "OFF"=3FBF
+LIST5 FUSE1 "CP" "OFF"=3FFF "ON"=3F7F
+LIST6 FUSE1 "CPD" "OFF"=3FFF "ON"=3EFF
+LIST7 FUSE1 "BOREN" "ON"=3FFF "NSLEEP"=3DFF "SBODEN"=3BFF "OFF"=39FF
+LIST8 FUSE1 "CLKOUTEN" "OFF"=3FFF "ON"=37FF
+LIST9 FUSE1 "IESO" "ON"=3FFF "OFF"=2FFF
+LIST10 FUSE1 "FCMEN" "ON"=3FFF "OFF"=1FFF
+LIST11 FUSE2 "WRT" "OFF"=3FFF "BOOT"=3FFE "HALF"=3FFD "ALL"=3FFC
+LIST12 FUSE2 "PLLEN" "ON"=3FFF "OFF"=3EFF
+LIST13 FUSE2 "STVREN" "ON"=3FFF "OFF"=3DFF
+LIST14 FUSE2 "BORV" "LO"=3FFF "HI"=3BFF
+LIST15 FUSE2 "DEBUG" "OFF"=3FFF "ON"=2FFF
+LIST16 FUSE2 "LVP" "ON"=3FFF "OFF"=1FFF
+
 CHIPname=12F508
 INCLUDE=Y
 KITSRUS.COM=8pin
@@ -557,8 +592,8 @@ mod tests {
     fn adds_missing_chips_without_replacing() {
         let mut chips = vec![chip("12F508")];
         let done = apply(&mut chips);
-        assert_eq!(done.added, 4);
-        assert_eq!(chips.len(), 5);
+        assert_eq!(done.added, 5);
+        assert_eq!(chips.len(), 6);
         assert_eq!(chips[0].rom_size, 0, "el 12F508 que ya estaba no se reemplaza");
         let c639 = chips.iter().find(|c| c.name == "16F639").unwrap();
         assert_eq!((c639.rom_size, c639.eeprom_size, c639.chip_id), (0x800, 0x100, 0x10A0));
@@ -568,12 +603,20 @@ mod tests {
     }
 
     #[test]
+    fn lvp_follows_the_configuration() {
+        let c = chipdb::parse(NEW_CHIPS).into_iter().find(|c| c.name == "16F1829").unwrap();
+        assert!(c.lvp_enabled(&[0x3FFF, 0x3FFF]), "en blanco viene activado");
+        assert!(!c.lvp_enabled(&[0x0F84, 0x1EFF]), "como el chip leído, con LVP desactivado");
+        assert!(!chip("12F508").lvp_enabled(&[0x3FFF]), "sin fusible LVP");
+    }
+
+    #[test]
     fn builtin_list_gets_the_new_chips() {
         let mut chips = chipdb::builtin();
         let before = chips.len();
         // Los cinco 16F88x de la lista incluida suben su ProgramDelay a 82.
-        assert_eq!(apply(&mut chips), Applied { fixed: 5, added: 5 });
-        assert_eq!(chips.len(), before + 5);
+        assert_eq!(apply(&mut chips), Applied { fixed: 5, added: 6 });
+        assert_eq!(chips.len(), before + 6);
         assert!(chips.iter().any(|c| c.name == "16F887"));
     }
 }

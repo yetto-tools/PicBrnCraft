@@ -586,9 +586,10 @@ impl App {
         self.progress = 0.0;
         self.status = format!("{name}...");
         let ctx = ctx.clone();
+        let chip = self.chip().name.clone();
         std::thread::spawn(move || {
             let t0 = Instant::now();
-            let res = crate::pk3_device::download().map(|path| ops::Outcome {
+            let res = crate::pk3_device::download(&chip).map(|path| ops::Outcome {
                 message: tf!("Paquete descargado: {}", "Pack downloaded: {}", path.display()),
                 image: None,
                 firmware: None,
@@ -1127,7 +1128,7 @@ impl App {
                     self.s.save();
                 }
                 self.pk3_voltage(ui);
-                let missing = crate::pk3_device::find_pack().is_none();
+                let missing = crate::pk3_device::find_pack(&self.chip().name).is_none();
                 let label = t!("Descargar datos del chip (6 MB)", "Download chip data (6 MB)");
                 if missing && ui.add_enabled(self.busy.is_none(), egui::Button::new(label)).clicked() {
                     ui.close_menu();
@@ -2024,14 +2025,14 @@ impl App {
         }
         let favs = if searching { &self.favs_search.1 } else { &self.favs };
         let mut groups = favorites::groups(&self.chips, favs, &f, show_hidden);
-        // Con el PICkit 3 solo se ofrecen los chips que admite.
+        // Con el PICkit 3 solo se ofrecen los chips que admite; con la placa K150 sobran los que solo valen con él.
         let only_pk3 = self.s.pk3() && !self.s.simulate;
-        if only_pk3 {
-            for (_, chips) in &mut groups {
-                chips.retain(|&i| crate::pk3_device::algorithm(&self.chips[i].name).is_some());
-            }
-            groups.retain(|(_, chips)| !chips.is_empty());
+        for (_, chips) in &mut groups {
+            chips.retain(
+                |&i| if only_pk3 { crate::pk3_device::algorithm(&self.chips[i].name).is_some() } else { !self.chips[i].enhanced() },
+            );
         }
+        groups.retain(|(_, chips)| !chips.is_empty());
         // Un favorito sale en dos grupos: se cuenta una vez.
         let total = groups.iter().flat_map(|(_, v)| v).collect::<std::collections::HashSet<_>>().len();
         let current_group = favorites::own_group(self.chip());
@@ -2322,7 +2323,7 @@ impl App {
                 ui.selectable_value(&mut self.icsp_mode, false, t!("Base ZIF", "ZIF board"));
                 ui.selectable_value(&mut self.icsp_mode, true, t!("Cable ICSP", "ICSP cable"));
             });
-            draw_pk3(ui, &chip, self.icsp_mode);
+            draw_pk3(ui, &chip, self.icsp_mode, chip.lvp_enabled(&self.image.fuses));
         } else {
             draw_socket(ui, &chip, self.icsp_mode);
         }
@@ -3678,7 +3679,7 @@ fn pk3_zif(pins: u32) -> Option<(u32, [&'static str; 3])> {
 }
 
 /// Cómo poner el chip con el PICkit 3: en la base ZIF o cableado por ICSP.
-fn draw_pk3(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
+fn draw_pk3(ui: &mut egui::Ui, chip: &Chip, icsp: bool, lvp: bool) {
     // Los pines de `icsp.rs` corrigen el encapsulado de la lista (hay chips de 20 patas marcados como de 14).
     let pins = match crate::icsp::support(chip) {
         crate::icsp::Support::Yes(pins) if pins.is_dip() => Some(pins),
@@ -3713,11 +3714,11 @@ fn draw_pk3(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
         );
         return;
     }
-    draw_pk3_cable(ui, chip, &pins);
+    draw_pk3_cable(ui, chip, &pins, lvp);
 }
 
 /// El PICkit 3 de frente con sus seis patas (la 1, junto a la flecha) y a qué pata del chip va cada cable.
-fn draw_pk3_cable(ui: &mut egui::Ui, chip: &Chip, pins: &crate::icsp::Pins) {
+fn draw_pk3_cable(ui: &mut egui::Ui, chip: &Chip, pins: &crate::icsp::Pins, lvp: bool) {
     let list = |v: &[u32]| {
         let joined = v.iter().map(u32::to_string).collect::<Vec<_>>().join(tr_and());
         if v.len() > 1 {
@@ -3744,10 +3745,10 @@ fn draw_pk3_cable(ui: &mut egui::Ui, chip: &Chip, pins: &crate::icsp::Pins) {
     );
 
     // Cuerpo del PICkit 3, con su botón, sus tres LED y la flecha de la pata 1.
-    let body = egui::Rect::from_min_size(rect.min + Vec2::new(10.0, 32.0), Vec2::new(84.0, 204.0));
+    let body = egui::Rect::from_min_size(rect.min + Vec2::new(10.0, 32.0), Vec2::new(72.0, 204.0));
     p.rect_filled(body, 14.0, red);
     p.circle_stroke(egui::pos2(body.center().x - 8.0, body.bottom() - 26.0), 11.0, Stroke::new(3.0_f32, dark));
-    text(egui::pos2(body.center().x - 8.0, body.center().y - 8.0), egui::Align2::CENTER_CENTER, "PICkit 3".into(), 15.0, Color32::WHITE);
+    text(egui::pos2(body.center().x - 4.0, body.center().y - 8.0), egui::Align2::CENTER_CENTER, "PICkit 3".into(), 15.0, Color32::WHITE);
     for (k, (name, led)) in [
         ("POWER", Color32::from_rgb(0x40, 0xE0, 0x60)),
         ("ACTIVE", Color32::from_rgb(0x30, 0xA0, 0xFF)),
@@ -3761,38 +3762,40 @@ fn draw_pk3_cable(ui: &mut egui::Ui, chip: &Chip, pins: &crate::icsp::Pins) {
         text(egui::pos2(body.left() + 22.0, y), egui::Align2::LEFT_CENTER, name.into(), 9.0, Color32::WHITE);
     }
 
-    let row_y = |i: usize| body.top() + 22.0 + 28.0 * i as f32;
-    let tip = egui::pos2(body.right() - 6.0, row_y(0));
-    p.add(egui::Shape::convex_polygon(vec![tip, tip + Vec2::new(-12.0, -7.0), tip + Vec2::new(-12.0, 7.0)], Color32::WHITE, Stroke::NONE));
-    text(tip + Vec2::new(-15.0, 0.0), egui::Align2::RIGHT_CENTER, t!("pata 1", "pin 1").into(), 10.0, Color32::WHITE);
+    let rows: [f32; 6] = std::array::from_fn(|i| body.top() + 22.0 + 30.0 * i as f32);
+    let center = (rows[0] + rows[5]) / 2.0;
+    let tip = egui::pos2(body.right() - 4.0, center - 27.0);
+    p.add(egui::Shape::convex_polygon(vec![tip, tip + Vec2::new(-10.0, -6.0), tip + Vec2::new(-10.0, 6.0)], Color32::WHITE, Stroke::NONE));
+    text(tip + Vec2::new(-13.0, 0.0), egui::Align2::RIGHT_CENTER, t!("pata 1", "pin 1").into(), 10.0, Color32::WHITE);
 
-    let green = Color32::from_rgb(0x00, 0x8A, 0x3C);
-    let orange = Color32::from_rgb(0xD8, 0x6A, 0x00);
-    let olive = Color32::from_rgb(0x8A, 0x80, 0x55);
+    let start = body.right() + 46.0;
+    let end = rect.right() - 8.0;
+    icsp_view::pk3_header(&p, body.right(), center, &rows, end, lvp && pins.pgm.is_some());
+    use crate::icsp::Signal;
     let wires = [
-        ("MCLR/VPP", list(&[pins.vpp]), red),
-        ("VDD", list(pins.vdd), red),
-        ("VSS (GND)", list(pins.vss), dark),
-        ("PGD", list(&[pins.pgd]), green),
-        ("PGC", list(&[pins.pgc]), orange),
-        ("PGM/LVP", t!("sin conectar", "not connected").to_string(), olive),
+        ("1 MCLR/VPP", list(&[pins.vpp]), Signal::Vpp),
+        ("2 VDD", list(pins.vdd), Signal::Vdd),
+        ("3 VSS (GND)", list(pins.vss), Signal::Gnd),
+        ("4 PGD", list(&[pins.pgd]), Signal::Pgd),
+        ("5 PGC", list(&[pins.pgc]), Signal::Pgc),
+        (
+            "6 PGM (LVP)",
+            pins.pgm.filter(|_| lvp).map_or_else(|| t!("sin conectar", "not connected").to_string(), |n| tf!("pata {n}", "pin {n}", n = n)),
+            Signal::Nc,
+        ),
     ];
-    for (i, (signal, to, color)) in wires.into_iter().enumerate() {
-        let y = row_y(i);
-        let pin = egui::Rect::from_min_size(egui::pos2(body.right(), y - 6.0), Vec2::new(12.0, 12.0));
-        p.rect_filled(pin, 1.0, dark);
-        text(pin.center(), egui::Align2::CENTER_CENTER, (i + 1).to_string(), 9.0, Color32::WHITE);
-        let end = rect.right() - 8.0;
-        let start = pin.right();
-        if i < 5 {
-            p.line_segment([egui::pos2(start, y), egui::pos2(end, y)], Stroke::new(2.0_f32, color));
+    for (i, (signal, to, s)) in wires.into_iter().enumerate() {
+        let (y, color) = (rows[i], icsp_view::pk3_color(s));
+        // La pata 6 solo lleva cable si va a PGM.
+        let wired = i < 5 || (lvp && pins.pgm.is_some());
+        if wired {
             p.add(egui::Shape::convex_polygon(
                 vec![egui::pos2(end + 4.0, y), egui::pos2(end - 5.0, y - 4.5), egui::pos2(end - 5.0, y + 4.5)],
                 color,
                 Stroke::NONE,
             ));
         }
-        text(egui::pos2(start + 6.0, y - 8.0), egui::Align2::LEFT_CENTER, signal.into(), 11.0, color);
+        text(egui::pos2(start, y - 8.0), egui::Align2::LEFT_CENTER, signal.into(), 11.0, color);
         text(egui::pos2(end - 8.0, y + 9.0), egui::Align2::RIGHT_CENTER, to, 12.0, dark);
     }
     text(

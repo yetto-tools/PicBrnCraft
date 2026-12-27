@@ -49,6 +49,27 @@ impl Image {
     }
 }
 
+/// Direcciones de palabra de un chip de 14 bits en el HEX.
+pub fn id_address(chip: &Chip) -> u32 {
+    if chip.enhanced() {
+        0x8000
+    } else {
+        0x2000
+    }
+}
+
+pub fn config_address(chip: &Chip) -> u32 {
+    id_address(chip) + 7
+}
+
+fn eeprom_address(chip: &Chip) -> u32 {
+    if chip.enhanced() {
+        0xF000
+    } else {
+        0x2100
+    }
+}
+
 pub fn id_len(fam: CoreFamily) -> usize {
     if fam == CoreFamily::Bit16 {
         8
@@ -220,13 +241,17 @@ pub fn image_from_map(chip: &Chip, map: &ByteMap) -> (Image, LoadReport) {
                 .into_iter()
                 .filter_map(|w| word_at(map, w * 2).map(|v| (w, v)))
                 .collect();
-            let cfg_word = if fam == CoreFamily::Bit12 { 0xFFF } else { 0x2007 };
+            let cfg_word = match fam {
+                CoreFamily::Bit12 => 0xFFF,
+                _ => config_address(chip),
+            };
+            let (id_word, ee_word) = (id_address(chip), eeprom_address(chip));
             for (&w, &v) in words.iter() {
                 if w < chip.rom_size {
                     img.rom[w as usize] = v & mask;
                     rep.rom_words += 1;
-                } else if fam == CoreFamily::Bit14 && (0x2000..0x2004).contains(&w) {
-                    img.id[(w - 0x2000) as usize] = (v & 0xFF) as u8;
+                } else if fam == CoreFamily::Bit14 && (id_word..id_word + 4).contains(&w) {
+                    img.id[(w - id_word) as usize] = (v & 0xFF) as u8;
                     rep.id_found = true;
                 } else if fam == CoreFamily::Bit12 && w >= chip.rom_size && w < chip.rom_size + 4 {
                     img.id[(w - chip.rom_size) as usize] = (v & 0xFF) as u8;
@@ -237,8 +262,8 @@ pub fn image_from_map(chip: &Chip, map: &ByteMap) -> (Image, LoadReport) {
                 } else if fam == CoreFamily::Bit14 && w == 0x2008 {
                     rep.config2 = Some(v & mask);
                     img.config2 = rep.config2;
-                } else if fam == CoreFamily::Bit14 && w >= 0x2100 && w < 0x2100 + chip.eeprom_size {
-                    img.eeprom[(w - 0x2100) as usize] = (v & 0xFF) as u8;
+                } else if fam == CoreFamily::Bit14 && w >= ee_word && w < ee_word + chip.eeprom_size {
+                    img.eeprom[(w - ee_word) as usize] = (v & 0xFF) as u8;
                     rep.eeprom_bytes += 1;
                 } else {
                     rep.outside += 1;
@@ -279,13 +304,13 @@ pub fn map_from_image(chip: &Chip, img: &Image, full: bool) -> ByteMap {
         }
         CoreFamily::Bit14 => {
             for (i, &b) in img.id.iter().enumerate() {
-                put_word(&mut map, (0x2000 + i as u32) * 2, b as u16);
+                put_word(&mut map, (id_address(chip) + i as u32) * 2, b as u16);
             }
             for (i, &f) in img.fuses.iter().enumerate() {
-                put_word(&mut map, (0x2007 + i as u32) * 2, f);
+                put_word(&mut map, (config_address(chip) + i as u32) * 2, f);
             }
             for (i, &b) in img.eeprom.iter().enumerate().take(ee_used) {
-                put_word(&mut map, (0x2100 + i as u32) * 2, b as u16);
+                put_word(&mut map, (eeprom_address(chip) + i as u32) * 2, b as u16);
             }
         }
         CoreFamily::Bit12 => {
