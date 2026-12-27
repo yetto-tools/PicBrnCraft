@@ -26,3 +26,7 @@ cargo build --release
 El programa queda en `target\release\PicBrnCraft.exe`. Cierre el programa antes de volver a compilar.
 
 Los ajustes y las listas de chips se guardan en `%APPDATA%\PicBrnCraft`.
+
+## Actualizar
+
+Desde la 0.6.5 la app avisa al abrir si hay una versión nueva (**Ayuda › Buscar actualizaciones**; se puede desactivar). La instalada en Windows la descarga, comprueba su SHA-256 y abre el instalador. La portátil, Linux y la extensión de VS Code se actualizan descargando la nueva desde Releases.
