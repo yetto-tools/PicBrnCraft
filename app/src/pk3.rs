@@ -353,7 +353,14 @@ fn block_data(reply: &[u8], len: usize) -> Res<Vec<u8>> {
 
 /// El chip está borrado: ni programa, ni EEPROM, ni configuración.
 fn check_blank(chip: &Chip, got: &Image) -> Res<()> {
-    if got.used_rom_words(chip) > 0 || got.used_eeprom_bytes() > 0 || got.fuses.iter().any(|&f| f != 0x3FFF) {
+    // Un chip con calibración de fábrica (12F675) la tiene en la última palabra y en los bits BandGap aun recién borrado.
+    let mut got = got.clone();
+    let mut factory = 0;
+    if chip.cal_word {
+        got.rom.truncate(chip.rom_size as usize - 1);
+        factory = 0x3000;
+    }
+    if got.used_rom_words(chip) > 0 || got.used_eeprom_bytes() > 0 || got.fuses.iter().any(|&f| f | factory != 0x3FFF) {
         return Err(t!("El chip no está en blanco", "The chip is not blank").into());
     }
     Ok(())
@@ -540,8 +547,8 @@ pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, rep: &mut dyn 
     } else {
         let algorithm = pk3_device::algorithm(&chip.name).ok_or_else(|| {
             tf!(
-                "El {} no está entre los chips que se pueden leer con el PICkit 3 (PIC16F como el 16F887)",
-                "The {} is not among the chips the PICkit 3 can read (PIC16F like the 16F887)",
+                "El {} no está entre los chips que se pueden leer con el PICkit 3 (PIC16F como el 16F887 y el 12F675)",
+                "The {} is not among the chips the PICkit 3 can read (PIC16F like the 16F887, and the 12F675)",
                 chip.name
             )
         })?;
@@ -643,6 +650,20 @@ mod tests {
     }
 
     /// Las órdenes `50` que MPLAB envió al borrar y al escribir el primer bloque de programa.
+    #[test]
+    fn factory_calibration_does_not_count_as_programmed() {
+        let chips = crate::chipdb::builtin();
+        let mut chip = chips.iter().find(|c| c.name == "16F887").unwrap().clone();
+        let mut img = Image::blank(&chip);
+        *img.rom.last_mut().unwrap() = 0x3444;
+        img.fuses = vec![0x1FFF];
+        assert!(check_blank(&chip, &img).is_err());
+        chip.cal_word = true;
+        assert!(check_blank(&chip, &img).is_ok());
+        img.rom[0] = 0;
+        assert!(check_blank(&chip, &img).is_err());
+    }
+
     #[test]
     fn zone_selection_matches_the_capture() {
         let erase = select(&[(ZONE_ROM, 0, 0x1FFF), (ZONE_EEPROM, 0, 0xFF), (ZONE_ID, 0, 3), (ZONE_CONFIG, 0, 1)], 0);
