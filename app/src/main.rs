@@ -41,6 +41,7 @@ mod settings;
 mod sim;
 mod splash;
 mod status;
+mod update;
 
 use std::path::PathBuf;
 
