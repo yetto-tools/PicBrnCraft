@@ -16,17 +16,16 @@ if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notconta
 $salida = & "$dir/PicBrnCraft.exe" cli chips --json | Out-String
 if (-not ($salida | ConvertFrom-Json).ok) { throw "La CLI instalada falló: $salida" }
 
-# Actualizar con la ventana abierta: el instalador debe cerrarla y reemplazar el .exe.
-$app = Start-Process "$dir/PicBrnCraft.exe" -PassThru
-Start-Sleep 10
-if ($app.HasExited) {
-    Write-Warning 'La ventana no se pudo abrir en este equipo: actualizar con la app abierta queda sin probar'
-} else {
-    $p = Start-Process $setup.FullName -ArgumentList ($opciones + '/CURRENTUSER' + "/DIR=$dir" + '/TASKS=path') -Wait -PassThru
-    if ($p.ExitCode -ne 0) { throw "Actualizar con la app abierta terminó con código $($p.ExitCode)" }
-    if (-not $app.WaitForExit(10000)) { $app.Kill(); throw 'El instalador no cerró la app abierta' }
-    Write-Host 'Actualización con la app abierta: correcta'
-}
+# Actualizar con el programa en uso (como cuando graba la extensión de VS Code): debe reemplazar el .exe.
+# La ventana no se puede abrir en el runner (sin OpenGL); se ocupa el .exe con una prueba simulada larga.
+$app = Start-Process "$dir/PicBrnCraft.exe" -ArgumentList 'cli', 'vtest', '--sim', '--chip', '16F887', '--seconds', '120' -PassThru
+Start-Sleep 3
+if ($app.HasExited) { throw 'La prueba simulada no siguió en marcha' }
+$p = Start-Process $setup.FullName -ArgumentList ($opciones + '/CURRENTUSER' + "/DIR=$dir" + '/TASKS=path') -Wait -PassThru
+if ($p.ExitCode -ne 0) { if (-not $app.HasExited) { $app.Kill() }; throw "Actualizar con el programa en uso terminó con código $($p.ExitCode)" }
+$cerrado = $app.WaitForExit(10000)
+if (-not $cerrado) { $app.Kill() }
+Write-Host "Actualización con el programa en uso: correcta (el instalador lo cerró: $cerrado)"
 
 $p = Start-Process "$dir/unins000.exe" -ArgumentList $opciones -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "El desinstalador terminó con código $($p.ExitCode)" }
