@@ -318,7 +318,7 @@ fn run_on<L: Link>(mut k: K150<L>, conn: &Connection, chip: &Chip, op: &Op, rep:
     k.init_vars(chip)?;
     rep.log(&tf!("Chip configurado: {}", "Chip configured: {}", chip.description()));
     k.vpp_on()?;
-    let result = do_op(&mut k, chip, op, rep);
+    let result = do_op(&mut k, chip, op, rep, conn.dtr_positive);
     // Apagar voltajes y salir aunque algo haya fallado.
     log_cleanup("vpp_off", k.vpp_off());
     log_cleanup("end", k.end());
@@ -441,7 +441,7 @@ pub fn compare(chip: &Chip, want: &Image, got: &Image, check_rom: bool, check_ee
     errs
 }
 
-fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter) -> Res<Outcome> {
+fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter, dtr: bool) -> Res<Outcome> {
     let fam = chip.family();
     let blank = fam.word_mask();
     let mut out = Outcome { message: String::new(), image: None, firmware: None, chip_id: None };
@@ -650,9 +650,35 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter)
                     pad16(&mut words, blank);
                     words.truncate(chip.rom_size as usize);
                     rep.log(&tf!("Programando {} palabras de ROM", "Writing {} ROM words", words.len()));
-                    k.program_rom(&words, &mut |d, t| {
-                        rep.progress(0.05 + 0.6 * d as f32 / t.max(1) as f32, t!("Programando ROM", "Writing ROM"))
-                    })?;
+                    let mut write = |k: &mut K150<L>, rep: &mut dyn Reporter| {
+                        k.program_rom(&words, &mut |d, t| {
+                            rep.progress(0.05 + 0.6 * d as f32 / t.max(1) as f32, t!("Programando ROM", "Writing ROM"))
+                        })
+                    };
+                    if let Err(first) = write(k, rep) {
+                        // La placa a veces rechaza el primer bloque y al repetir graba bien (issue #22). Solo se
+                        // reintenta si se puede volver a borrar: así el chip no queda sin programa ni calibración.
+                        if !(chip.flash && opts.erase_first) {
+                            return Err(first);
+                        }
+                        rep.log(&tf!("{first}. Se borra y se reintenta una vez", "{first}. Erasing and retrying once", first = first));
+                        // Puede haber quedado parte del bloque en la línea: se reinicia la placa antes de repetir.
+                        k.reset(dtr)?;
+                        k.start(crate::protocol::cmd::NOP)?;
+                        k.init_vars(chip)?;
+                        k.vpp_on()?;
+                        k.erase()?;
+                        k.vpp_cycle()?;
+                        write(k, rep).map_err(|e| match saved_cal {
+                            Some(cal) => tf!(
+                                "{e}. Calibración original {cal:04X}: restáurela con CALIB",
+                                "{e}. Original calibration {cal:04X}: restore it with CALIB",
+                                e = e,
+                                cal = cal
+                            ),
+                            None => e,
+                        })?;
+                    }
                     k.vpp_cycle()?;
                 }
             }
@@ -930,7 +956,15 @@ LIST1 FUSE1 \"Oscillator\" \"RC\"=FFFF \"HS\"=FAFF
         assert!(!err.contains("0x4E"), "la 'N' ya no se toma por un error de bloque: {err}");
         // Sin bytes sueltos en la línea, la siguiente operación funciona.
         sim.lock().unwrap().fail_rom_at = None;
-        assert!(run(&conn, Some(sim), chip, &Op::Info, &mut Quiet).is_ok());
+        assert!(run(&conn, Some(sim.clone()), chip, &Op::Info, &mut Quiet).is_ok());
+
+        // Un fallo de una sola vez: se reintenta y la grabación termina bien.
+        let mut retry = Image::blank(chip);
+        retry.rom[1] = 0x1234;
+        sim.lock().unwrap().fail_rom_at = Some(1);
+        sim.lock().unwrap().fail_rom_once = true;
+        run(&conn, Some(sim.clone()), chip, &Op::Program(retry, ProgramOptions::default()), &mut Quiet).unwrap();
+        assert_eq!(sim.lock().unwrap().rom[1], 0x1234);
     }
 
     #[test]
