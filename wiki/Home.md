@@ -1,8 +1,8 @@
 # PicBrnCraft
 
-Programador de microcontroladores PIC para placas **K150** y compatibles (protocolo serie P18A), con ventana, línea de comandos y extensión de VS Code.
+Programador de microcontroladores PIC para placas **K150** y compatibles (protocolo serie P18A) y **PICkit 3**, con ventana, línea de comandos y extensión de VS Code.
 
-![PicBrnCraft con el K150 conectado y un programa cargado para el 16F887](img/principal.png)
+![PicBrnCraft con un programa cargado para el 16F887, en modo simulador](img/principal.png)
 
 | Sección | Para quién |
 |---|---|
@@ -15,6 +15,8 @@ Programador de microcontroladores PIC para placas **K150** y compatibles (protoc
 | Función | Estado |
 |---|---|
 | Conectar, programar, leer y borrar con el driver integrado | Probado en una placa K150 real |
+| PICkit 3 con el 16F1829: programar, verificar, leer y borrar | Probado en placa |
+| PICkit 3 con el 16F887: leer, borrar y programar | Probado en placa en la 0.5; sin repetir en la 0.6.0 |
 | Lógica de las operaciones | Pruebas automáticas contra el simulador |
 | Cambio de driver desde la app, asistentes y editor de chips | Sin comprobación registrada en hardware |
 | Otras placas y otras familias de chips | Sin comprobación registrada en hardware |

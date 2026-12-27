@@ -1,5 +1,7 @@
 # Conexión y drivers
 
+> Esta página trata de la placa K150. El **PICkit 3** usa el driver HID de Windows y no necesita instalar nada: elíjalo en la tarjeta del programador (ver [Grabar, leer y borrar](Grabar-leer-y-borrar.md)).
+
 ## Primer uso
 
 La primera vez se abre el asistente **Configurar el K150** (también en **Ayuda › Asistentes**): conectar la placa, elegir la conexión y probarla. La prueba no enciende voltajes. Sin placa puede usar el **simulador**.
