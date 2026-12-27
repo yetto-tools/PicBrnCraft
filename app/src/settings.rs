@@ -37,6 +37,8 @@ pub struct Settings {
     pub programmer: String,
     /// Con el PICkit 3 elegido: que alimente él el circuito.
     pub pk3_power: bool,
+    /// VDD elegido para el PICkit 3, por chip; el que no está usa su voltaje nominal.
+    pub pk3_volts: std::collections::BTreeMap<String, f32>,
     pub ignore_blank: bool,
     pub verify_after: bool,
     pub erase_first: bool,
@@ -88,6 +90,7 @@ impl Default for Settings {
             recent: vec![],
             programmer: "K150".into(),
             pk3_power: false,
+            pk3_volts: Default::default(),
             ignore_blank: false,
             verify_after: true,
             erase_first: true,

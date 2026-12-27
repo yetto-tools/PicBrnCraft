@@ -48,7 +48,7 @@ pub struct Device {
     pub vdd_min: f32,
     pub vdd_max: f32,
     pub vdd_nominal: f32,
-    vdd_min_default: f32,
+    pub vdd_min_default: f32,
     vdd_max_default: f32,
     lvp_threshold: f32,
     /// VPP mínimo, máximo y por defecto.
