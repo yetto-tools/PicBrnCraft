@@ -1,6 +1,6 @@
 # Guía visual
 
-Recorrido con capturas. Las de la ventana principal se tomaron con una placa K150 conectada en COM2, con un programa de parpadeo para el 16F887 cargado; solo se comprobó la conexión (`ping`), sin leer ni grabar el chip. Los pasos para grabar y la imagen posterior a la grabación son del **programador simulado**.
+Recorrido con capturas de la versión 0.6.0, con un programa de parpadeo para el 16F887. Son del **programador simulado**, salvo la de la placa conectada.
 
 ## Al arrancar
 
@@ -14,7 +14,7 @@ El programa habla con la placa por un puerto serie (real o del adaptador USB) o,
 
 ## Con la placa conectada
 
-Una K150 real en un PL2303, con el 16F887 en el zócalo. La tarjeta se pone en verde cuando la placa responde; esa comprobación no enciende voltajes ni lee el chip.
+Una K150 real en un PL2303, con el 16F887 en el zócalo (captura de una versión anterior). La tarjeta se pone en verde cuando la placa responde; esa comprobación no enciende voltajes ni lee el chip.
 
 ![K150 conectado y listo en COM2](img/conectado.png)
 
@@ -37,6 +37,14 @@ El programa dibuja la posición según el chip elegido. El punto amarillo marca 
 ![Conector ICSP de la placa y patas del PIC](img/icsp.png)
 
 Lea los avisos de [La ventana](La-ventana.md#conexión-icsp): todavía no está confirmado en hardware.
+
+## Con un PICkit 3
+
+El panel derecho dibuja la base ZIF, la posición del PIC y los jumpers J1–J3, o el cable ICSP.
+
+![16F1829 en la base ZIF del PICkit 3](img/pickit3-zif.png)
+
+![Conexión ICSP del 16F1829 con el PICkit 3](img/pickit3-icsp.png)
 
 ## Primer uso
 
@@ -61,6 +69,10 @@ Lea los avisos de [La ventana](La-ventana.md#conexión-icsp): todavía no está 
 **4. Grabar y ver el resultado**
 
 ![Paso 4: chip programado y verificado](img/grabar-4-resultado.png)
+
+Al terminar de grabar o borrar sale un aviso, con sonido:
+
+![Aviso de programación terminada](img/aviso.png)
 
 ## La ventana principal
 

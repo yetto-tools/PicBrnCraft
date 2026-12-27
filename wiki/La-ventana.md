@@ -17,7 +17,19 @@
 
 Asistente, Programar, Leer, Verificar HEX, Borrar, Verificar PIC, Cargar, Guardar, CALIB, Fusibles, Recargar, Fusionar e Info chip. Las pestañas **ROM**, **EEPROM** y **Configuración** muestran la memoria.
 
-![Pestaña Configuración con el significado de cada fusible](img/configuracion.png)
+**✕ Limpiar** (junto al nombre del archivo, o **Archivo › Limpiar memoria**) quita el programa cargado; si hay cambios sin guardar, pregunta antes. La salida de abajo tiene **Copiar todo**, **Limpiar** y **Abrir carpeta de registros**, también con clic derecho.
+
+Arriba del dibujo, el panel derecho tiene dos pestañas: **Zócalo ZIF** (**Base ZIF** con el PICkit 3) y **Cable ICSP**.
+
+## Configuración
+
+Una tabla por cada palabra de configuración, con **Campo, Opción, Categoría y Ajuste**. Las categorías y los ajustes son los del paquete DFP de Microchip de cada chip; si no está en el equipo se muestran descripciones básicas y un botón para descargarlo.
+
+- Cada **Ajuste** es un desplegable. Solo cambia la memoria de la aplicación: el chip cambia al programar.
+- **Usar los del HEX** y **↺ HEX** devuelven los fusibles a lo que trae el archivo; **Valores de fábrica** pone los de un chip borrado.
+- Clic derecho: ver la información, copiar el fusible o la palabra y abrir el editor de fusibles.
+
+![Pestaña Configuración del 16F887](img/configuracion.png)
 
 ## Selector de chip
 
@@ -34,6 +46,10 @@ El botón **ICSP** (o **Ver conexión ICSP**, bajo el selector) muestra, si el c
 ![Vista de conexión ICSP para el 16F887](img/icsp.png)
 
 > **Sin confirmar en hardware.** Antes de la primera grabación por ICSP, sin PIC ni circuito conectado, use **Voltajes y tiempos** y mida VPP entre el conector y GND. Los 16F88x admiten 10 a 12 V en MCLR (DS41287D): si mide más, no conecte el chip. Compare las patas con la hoja de datos de su PIC.
+
+Con un **PICkit 3** la vista muestra su conector de seis pines; la pata 6 solo va a PGM si la configuración cargada tiene LVP activado.
+
+![Conexión ICSP del 16F1829 con el PICkit 3](img/pickit3-icsp.png)
 
 ## Editar la memoria
 

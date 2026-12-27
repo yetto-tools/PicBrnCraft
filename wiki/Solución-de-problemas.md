@@ -12,6 +12,8 @@
 | El ID no coincide | Chip equivocado, mal colocado o sin contacto |
 | «El chip no está en blanco» | Bórrelo, o active **Ignorar blank check** |
 | Compilar da «Acceso denegado» | Cierre PicBrnCraft |
+| El PICkit 3 no lee el chip | Revise la posición, los jumpers J1–J3 y que tenga el firmware de la familia del chip |
+| El PICkit 3 falla al grabar la EEPROM | El programa del chip la escribe al arrancar; borre el chip y reintente |
 
 ## Registro de diagnóstico
 
