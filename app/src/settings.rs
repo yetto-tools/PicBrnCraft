@@ -57,6 +57,8 @@ pub struct Settings {
     pub auto_check: bool,
     /// Ya se mostró (o se cerró) el asistente de primer uso.
     pub wizard_done: bool,
+    /// Preguntar a GitHub por una versión nueva al abrir la ventana.
+    pub check_updates: bool,
 }
 
 /// Puerto serie inicial razonable para el adaptador K150 en cada plataforma.
@@ -104,6 +106,7 @@ impl Default for Settings {
             last_programmed: None,
             auto_check: true,
             wizard_done: false,
+            check_updates: true,
         }
     }
 }

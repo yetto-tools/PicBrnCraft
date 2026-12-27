@@ -39,6 +39,8 @@ pub struct SimChip {
     /// Para las pruebas: la palabra de ROM que «no se graba»; el firmware contesta 'N' + dirección + valor leído.
     #[allow(dead_code)]
     pub fail_rom_at: Option<usize>,
+    /// El fallo de `fail_rom_at` ocurre una sola vez.
+    pub fail_rom_once: bool,
 }
 
 impl Default for SimChip {
@@ -56,6 +58,7 @@ impl Default for SimChip {
             chip_id: 0x2085,
             present: true,
             fail_rom_at: None,
+            fail_rom_once: false,
         }
     }
 }
@@ -226,6 +229,9 @@ impl SimChip {
                     let w = (((buf[0] as u16) << 8) | buf[1] as u16) & self.mask();
                     if self.fail_rom_at == Some(done) {
                         failed = Some(done);
+                        if std::mem::take(&mut self.fail_rom_once) {
+                            self.fail_rom_at = None;
+                        }
                     } else if done < self.rom.len() {
                         self.rom[done] = w;
                     }

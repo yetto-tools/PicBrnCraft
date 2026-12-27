@@ -16,6 +16,23 @@ if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notconta
 $salida = & "$dir/PicBrnCraft.exe" cli chips --json | Out-String
 if (-not ($salida | ConvertFrom-Json).ok) { throw "La CLI instalada falló: $salida" }
 
+# Actualizar con el programa en uso (como cuando graba la extensión de VS Code): el instalador no debe matarlo, porque
+# cortar una grabación deja los voltajes encendidos. Se detiene (código 5) y la instalación anterior sigue entera.
+# La ventana no se puede abrir en el runner (sin OpenGL); se ocupa el .exe con una prueba simulada larga.
+$app = Start-Process "$dir/PicBrnCraft.exe" -ArgumentList 'cli', 'vtest', '--sim', '--chip', '16F887', '--seconds', '120' -PassThru
+Start-Sleep 3
+if ($app.HasExited) { throw 'La prueba simulada no siguió en marcha' }
+$argumentos = $opciones + '/CURRENTUSER' + "/DIR=$dir" + '/TASKS=path'
+$p = Start-Process $setup.FullName -ArgumentList $argumentos -Wait -PassThru
+$siguio = -not $app.HasExited
+if ($siguio) { $app.Kill(); $app.WaitForExit() }
+Write-Host "Actualizar con el programa en uso: código $($p.ExitCode), el programa siguió en marcha: $siguio"
+if ($p.ExitCode -eq 0 -or -not $siguio) { throw 'El instalador debía detenerse sin cerrar el programa en uso' }
+if (-not ((& "$dir/PicBrnCraft.exe" cli chips --json | Out-String) | ConvertFrom-Json).ok) { throw 'La instalación anterior quedó dañada' }
+# Ya cerrado, la actualización debe terminar bien.
+$p = Start-Process $setup.FullName -ArgumentList $argumentos -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "Actualizar después de cerrar terminó con código $($p.ExitCode)" }
+
 $p = Start-Process "$dir/unins000.exe" -ArgumentList $opciones -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "El desinstalador terminó con código $($p.ExitCode)" }
 # unins000 se relanza desde %TEMP% y puede tardar un momento en terminar.

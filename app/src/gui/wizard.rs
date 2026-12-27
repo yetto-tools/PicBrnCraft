@@ -950,18 +950,22 @@ impl App {
             }
             2 => {
                 let chip = self.chip().clone();
+                let pk3 = self.s.pk3() && !self.s.simulate;
                 heading(ui, t!("3. Coloque el chip", "3. Insert the chip"));
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(250.0);
-                        if self.s.pk3() && !self.s.simulate {
+                        ui.set_width(270.0);
+                        if pk3 {
                             draw_pk3(ui, &chip, self.icsp_mode, chip.lvp_enabled(&self.image.fuses));
                         } else {
                             draw_socket(ui, &chip, self.icsp_mode);
                         }
                     });
                     ui.vertical(|ui| {
-                        if chip.icsp_only || chip.socket_pin1().is_none() || self.icsp_mode {
+                        // Con el PICkit 3 manda su base ZIF, no el zócalo de la K150.
+                        let base = pk3.then(|| super::pk3_socket(&chip)).flatten();
+                        let pin1 = if pk3 { base.map(|(pin1, _)| pin1) } else { chip.socket_pin1().filter(|_| !chip.icsp_only) };
+                        if pin1.is_none() || self.icsp_mode {
                             ui.label(t!(
                                 "1. Conecte el cable ICSP a la placa con su circuito.",
                                 "1. Connect the ICSP cable from the board to your circuit."
@@ -974,12 +978,21 @@ impl App {
                                 self.show_icsp = true;
                             }
                         } else {
+                            if let Some((_, [j1, j2, j3])) = base {
+                                ui.label(tf!(
+                                    "Ponga los jumpers: J1 en {}, J2 en {} y J3 en {}.",
+                                    "Set the jumpers: J1 to {}, J2 to {} and J3 to {}.",
+                                    j1,
+                                    j2,
+                                    j3
+                                ));
+                            }
                             ui.label(t!("1. Levante la palanca del zócalo.", "1. Lift the socket lever."));
                             ui.label(tf!(
                                 "2. Ponga el {} con la muesca hacia la palanca: el pin 1 del chip en el pin {} del zócalo.",
                                 "2. Insert the {} with the notch toward the lever: chip pin 1 at socket pin {}.",
                                 chip.name,
-                                chip.socket_pin1().unwrap_or(1)
+                                pin1.unwrap_or(1)
                             ));
                             ui.label(t!("3. Baje la palanca.", "3. Lower the lever."));
                         }
