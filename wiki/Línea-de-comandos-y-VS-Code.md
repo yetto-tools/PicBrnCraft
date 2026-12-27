@@ -25,7 +25,7 @@ Opciones: `--port`, `--baud`, `--usb`, `--sim`, `--cid`, `--no-erase`, `--no-ver
 ### PICkit 3 (experimental)
 
 El K150 y el PICkit 3 conviven: en la ventana se elige en la tarjeta del programador o en *Programador → Tipo de programador*, en VS Code con los
-ajustes `k150.pickit3`, `k150.pickit3Power` y `k150.pickit3Volts`, y en la línea de comandos con `--pk3`.
+ajustes `k150.pickit3`, `k150.pickit3Power` y `k150.pickit3Volts`, y en la línea de comandos con `--pk3`. Con el PICkit 3, el panel derecho muestra dónde va el chip en la base ZIF y los jumpers J1–J3, o el cableado ICSP.
 
 `--pk3` usa un PICkit 3 en modo MPLAB por ICSP, sin MPLAB instalado: `ping`, `info`, `read`, `verify` y `blank` de los PIC16F que se
 programan como el 16F887 (probado solo con ese), y `erase` y `program` solo del 16F887. El ID no se graba. Si el programa escribe en la EEPROM al arrancar, la

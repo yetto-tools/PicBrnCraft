@@ -2317,12 +2317,12 @@ impl App {
         });
         ui.add_space(6.0);
         if self.s.pk3() && !self.s.simulate {
-            // El dibujo del zócalo y el conector son los de la placa K150.
-            ui.label(RichText::new(t!("PICkit 3 por ICSP", "PICkit 3 over ICSP")).strong());
-            ui.label(t!(
-                "Patas 1 a 5 del PICkit 3: MCLR, VDD, VSS, PGD (RB7) y PGC (RB6).",
-                "PICkit 3 pins 1 to 5: MCLR, VDD, VSS, PGD (RB7) and PGC (RB6)."
-            ));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("PICkit 3").strong());
+                ui.selectable_value(&mut self.icsp_mode, false, t!("Base ZIF", "ZIF board"));
+                ui.selectable_value(&mut self.icsp_mode, true, t!("Cable ICSP", "ICSP cable"));
+            });
+            draw_pk3(ui, &chip, self.icsp_mode);
         } else {
             draw_socket(ui, &chip, self.icsp_mode);
         }
@@ -3293,7 +3293,7 @@ impl eframe::App for App {
                     }
                     ui.label(RichText::new(format!(" {} ", self.s.programmer)).monospace().background_color(PANEL));
                     ui.label(
-                        RichText::new(if self.icsp_mode || self.s.pk3() { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
+                        RichText::new(if self.icsp_mode { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
                             .monospace()
                             .background_color(PANEL),
                     );
@@ -3624,6 +3624,191 @@ fn setup_style(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
+/// Jumpers de la base ZIF: J1 (dos columnas, posiciones A, B y C) y J2 y J3 (patas 1, 2 y 3), a la altura a la que
+/// están en la placa. El capuchón negro cubre lo que hay que puentear.
+fn draw_jumpers(p: &egui::Painter, at: egui::Pos2, pitch: f32, [j1, j2, j3]: [&str; 3]) {
+    let metal = Color32::from_rgb(0xD8, 0xDC, 0xE0);
+    let cap = Color32::from_rgb(0x10, 0x10, 0x12);
+    let step = 13.0;
+    let title = |y: f32, name: &str, value: &str| {
+        p.text(egui::pos2(at.x, y), egui::Align2::CENTER_CENTER, format!("{name}: {value}"), egui::FontId::monospace(11.0), Color32::WHITE);
+    };
+    let small = |pos: egui::Pos2, text: &str| {
+        p.text(pos, egui::Align2::CENTER_CENTER, text, egui::FontId::monospace(9.0), Color32::from_gray(190));
+    };
+    let jumper = |a: egui::Pos2, b: egui::Pos2| {
+        let r = egui::Rect::from_two_pos(a, b).expand(5.0);
+        p.rect_filled(r, 2.0, cap);
+        p.rect_stroke(r, 2.0, Stroke::new(1.0_f32, Color32::from_rgb(0xFF, 0xD8, 0x30)), egui::StrokeKind::Outside);
+    };
+
+    let y = at.y + 4.0;
+    title(y - 8.0, "J1", j1);
+    for (k, name) in ["A", "B", "C"].into_iter().enumerate() {
+        let row = y + 8.0 + step * k as f32;
+        let (left, right) = (egui::pos2(at.x - 6.0, row), egui::pos2(at.x + 6.0, row));
+        if name == j1 {
+            jumper(left, right);
+        }
+        p.circle_filled(left, 2.5, metal);
+        p.circle_filled(right, 2.5, metal);
+        small(egui::pos2(at.x + 19.0, row), name);
+    }
+    for (name, value, row) in [("J2", j2, 6.5), ("J3", j3, 13.0)] {
+        let y = at.y + pitch * row;
+        title(y - 8.0, name, value);
+        let pin = |n: u32| egui::pos2(at.x, y + 8.0 + step * (n - 1) as f32);
+        let (first, second) = if value == "1-2" { (1, 2) } else { (2, 3) };
+        jumper(pin(first), pin(second));
+        for n in 1..=3 {
+            p.circle_filled(pin(n), 2.5, metal);
+            small(pin(n) + Vec2::new(14.0, 0.0), &n.to_string());
+        }
+    }
+}
+
+/// Dónde va el pin 1 y cómo quedan J1, J2 y J3 en la base ZIF, según la tabla impresa bajo la placa. En 28 y 40
+/// patas está comprobado con un 16F887; la posición de los de 8 a 20 sale de una reseña de ese adaptador.
+fn pk3_zif(pins: u32) -> Option<(u32, [&'static str; 3])> {
+    match pins {
+        28 | 40 => Some((1, ["A", "2-3", "2-3"])),
+        8 | 14 | 18 | 20 => Some((11, ["B", "2-3", "2-3"])),
+        _ => None,
+    }
+}
+
+/// Cómo poner el chip con el PICkit 3: en la base ZIF o cableado por ICSP.
+fn draw_pk3(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
+    // Los pines de `icsp.rs` corrigen el encapsulado de la lista (hay chips de 20 patas marcados como de 14).
+    let pins = match crate::icsp::support(chip) {
+        crate::icsp::Support::Yes(pins) if pins.is_dip() => Some(pins),
+        _ => None,
+    };
+    let warn = Color32::from_rgb(0xA0, 0x50, 0x00);
+    let Some(pins) = pins else {
+        ui.label(RichText::new(t!("La app no tiene los pines de este chip.", "The app does not have this chip's pins.")).color(warn));
+        return;
+    };
+    if !icsp {
+        let Some((pin1, jumpers)) = pk3_zif(pins.count) else {
+            ui.label(
+                RichText::new(t!(
+                    "Este chip no va en la base ZIF: use el cable ICSP.",
+                    "This chip does not fit the ZIF board: use the ICSP cable."
+                ))
+                .color(warn),
+            );
+            return;
+        };
+        let w = ui.available_width().min(270.0);
+        let h = (ui.available_height() - 60.0).clamp(280.0, 360.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 6.0, Color32::from_rgb(0x8C, 0x24, 0x1C));
+        draw_zif(&p, rect, chip, pin1, pins.count, Some(jumpers));
+        ui.label(
+            RichText::new(t!("Compare con la tabla impresa bajo su base.", "Check it against the table printed under your board."))
+                .size(11.0)
+                .color(GRAY),
+        );
+        return;
+    }
+    draw_pk3_cable(ui, chip, &pins);
+}
+
+/// El PICkit 3 de frente con sus seis patas (la 1, junto a la flecha) y a qué pata del chip va cada cable.
+fn draw_pk3_cable(ui: &mut egui::Ui, chip: &Chip, pins: &crate::icsp::Pins) {
+    let list = |v: &[u32]| {
+        let joined = v.iter().map(u32::to_string).collect::<Vec<_>>().join(tr_and());
+        if v.len() > 1 {
+            tf!("patas {}", "pins {}", joined)
+        } else {
+            tf!("pata {}", "pin {}", joined)
+        }
+    };
+    let w = ui.available_width().min(270.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 262.0), egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 6.0, Color32::WHITE);
+    let dark = Color32::from_rgb(0x1A, 0x1A, 0x1A);
+    let red = Color32::from_rgb(0xD3, 0x1F, 0x26);
+    let text = |pos: egui::Pos2, align: egui::Align2, s: String, size: f32, color: Color32| {
+        p.text(pos, align, s, egui::FontId::proportional(size), color);
+    };
+    text(
+        egui::pos2(rect.center().x, rect.top() + 14.0),
+        egui::Align2::CENTER_CENTER,
+        tf!("PICkit 3 › {}", "PICkit 3 › {}", chip.name),
+        13.0,
+        dark,
+    );
+
+    // Cuerpo del PICkit 3, con su botón, sus tres LED y la flecha de la pata 1.
+    let body = egui::Rect::from_min_size(rect.min + Vec2::new(10.0, 32.0), Vec2::new(84.0, 204.0));
+    p.rect_filled(body, 14.0, red);
+    p.circle_stroke(egui::pos2(body.center().x - 8.0, body.bottom() - 26.0), 11.0, Stroke::new(3.0_f32, dark));
+    text(egui::pos2(body.center().x - 8.0, body.center().y - 8.0), egui::Align2::CENTER_CENTER, "PICkit 3".into(), 15.0, Color32::WHITE);
+    for (k, (name, led)) in [
+        ("POWER", Color32::from_rgb(0x40, 0xE0, 0x60)),
+        ("ACTIVE", Color32::from_rgb(0x30, 0xA0, 0xFF)),
+        ("STATUS", Color32::from_rgb(0xFF, 0xD8, 0x30)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = body.center().y + 20.0 + 15.0 * k as f32;
+        p.circle_filled(egui::pos2(body.left() + 14.0, y), 3.5, led);
+        text(egui::pos2(body.left() + 22.0, y), egui::Align2::LEFT_CENTER, name.into(), 9.0, Color32::WHITE);
+    }
+
+    let row_y = |i: usize| body.top() + 22.0 + 28.0 * i as f32;
+    let tip = egui::pos2(body.right() - 6.0, row_y(0));
+    p.add(egui::Shape::convex_polygon(vec![tip, tip + Vec2::new(-12.0, -7.0), tip + Vec2::new(-12.0, 7.0)], Color32::WHITE, Stroke::NONE));
+    text(tip + Vec2::new(-15.0, 0.0), egui::Align2::RIGHT_CENTER, t!("pata 1", "pin 1").into(), 10.0, Color32::WHITE);
+
+    let green = Color32::from_rgb(0x00, 0x8A, 0x3C);
+    let orange = Color32::from_rgb(0xD8, 0x6A, 0x00);
+    let olive = Color32::from_rgb(0x8A, 0x80, 0x55);
+    let wires = [
+        ("MCLR/VPP", list(&[pins.vpp]), red),
+        ("VDD", list(pins.vdd), red),
+        ("VSS (GND)", list(pins.vss), dark),
+        ("PGD", list(&[pins.pgd]), green),
+        ("PGC", list(&[pins.pgc]), orange),
+        ("PGM/LVP", t!("sin conectar", "not connected").to_string(), olive),
+    ];
+    for (i, (signal, to, color)) in wires.into_iter().enumerate() {
+        let y = row_y(i);
+        let pin = egui::Rect::from_min_size(egui::pos2(body.right(), y - 6.0), Vec2::new(12.0, 12.0));
+        p.rect_filled(pin, 1.0, dark);
+        text(pin.center(), egui::Align2::CENTER_CENTER, (i + 1).to_string(), 9.0, Color32::WHITE);
+        let end = rect.right() - 8.0;
+        let start = pin.right();
+        if i < 5 {
+            p.line_segment([egui::pos2(start, y), egui::pos2(end, y)], Stroke::new(2.0_f32, color));
+            p.add(egui::Shape::convex_polygon(
+                vec![egui::pos2(end + 4.0, y), egui::pos2(end - 5.0, y - 4.5), egui::pos2(end - 5.0, y + 4.5)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        text(egui::pos2(start + 6.0, y - 8.0), egui::Align2::LEFT_CENTER, signal.into(), 11.0, color);
+        text(egui::pos2(end - 8.0, y + 9.0), egui::Align2::RIGHT_CENTER, to, 12.0, dark);
+    }
+    text(
+        egui::pos2(rect.center().x, rect.bottom() - 12.0),
+        egui::Align2::CENTER_CENTER,
+        t!("La flecha del PICkit 3 marca la pata 1", "The arrow on the PICkit 3 marks pin 1").into(),
+        11.0,
+        dark,
+    );
+}
+
+/// «11 y 32».
+fn tr_and() -> &'static str {
+    t!(" y ", " and ")
+}
+
 /// Dibuja el zócalo ZIF de 40 pines con el chip colocado, o el conector ICSP.
 fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
     let w = ui.available_width().min(270.0);
@@ -3646,25 +3831,30 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
         }
         return;
     }
-    // Zócalo ZIF visto desde arriba: 20 ranuras por lado y el chip encima de las suyas.
-    let pin1 = pin1.unwrap();
-    let pins = chip.pins().max(8);
+    draw_zif(&p, rect, chip, pin1.unwrap(), chip.pins().max(8), None);
+}
+
+/// Zócalo ZIF visto desde arriba: 20 ranuras por lado y el chip encima de las suyas. Con `jumpers` es la base ZIF
+/// del PICkit 3, con J1, J2 y J3 a la derecha.
+fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u32, jumpers: Option<[&str; 3]>) {
+    let h = rect.height();
     let rows = pins / 2;
     let first = pin1 - 1;
 
     let yellow = Color32::from_rgb(0xFF, 0xD8, 0x30);
     let metal = Color32::from_rgb(0xD8, 0xDC, 0xE0);
-    let cx = rect.center().x;
+    // Con jumpers, el zócalo se corre a la izquierda para hacerles sitio.
+    let cx = if jumpers.is_some() { rect.left() + 128.0 } else { rect.center().x };
     let top = rect.top() + 40.0;
     let pitch = (h - 72.0) / 20.0;
     let row_y = |i: u32| top + pitch * (i as f32 + 0.5);
-    let half = 50.0; // del centro a cada fila de ranuras
+    let half = if jumpers.is_some() { 40.0 } else { 50.0 }; // del centro a cada fila de ranuras
     let (lx, rx) = (cx - half, cx + half);
 
     p.text(
         egui::pos2(cx, rect.top() + 13.0),
         egui::Align2::CENTER_CENTER,
-        t!("Zócalo ZIF 40 pines", "40-pin ZIF socket"),
+        if jumpers.is_some() { t!("Base ZIF del PICkit 3", "PICkit 3 ZIF board") } else { t!("Zócalo ZIF 40 pines", "40-pin ZIF socket") },
         egui::FontId::proportional(13.0),
         Color32::WHITE,
     );
@@ -3757,8 +3947,12 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
     p.add(egui::Shape::convex_polygon(vec![tip, tip + Vec2::new(-10.0, -6.0), tip + Vec2::new(-10.0, 6.0)], yellow, Stroke::NONE));
     p.text(tip + Vec2::new(-13.0, 0.0), egui::Align2::RIGHT_CENTER, "PIN 1", egui::FontId::proportional(11.0), yellow);
 
+    if let Some(jumpers) = jumpers {
+        draw_jumpers(p, egui::pos2(body.right() + 38.0, top), pitch, jumpers);
+    }
+
     p.text(
-        egui::pos2(cx, rect.bottom() - 12.0),
+        egui::pos2(rect.center().x, rect.bottom() - 12.0),
         egui::Align2::CENTER_CENTER,
         tf!("Pin 1 del chip en el pin {pin1} del zócalo", "Chip pin 1 at socket pin {pin1}", pin1 = pin1),
         egui::FontId::proportional(12.0),
