@@ -23,6 +23,7 @@ mod fuse_info;
 mod icsp_board;
 mod icsp_view;
 mod inline_edit;
+mod updates;
 mod wizard;
 
 const SILVER: Color32 = Color32::from_rgb(0xD4, 0xD0, 0xC8);
@@ -177,6 +178,7 @@ pub struct App {
     notice: Option<Notice>,
     confirm_close: bool,
     config_table: Option<config_bits::ConfigTable>,
+    update: Option<updates::Update>,
     /// Drivers de Windows posibles para el adaptador detectado (VID, PID).
     driver_options: Vec<crate::drvinstall::DriverOption>,
     driver_options_for: Option<(u16, u16)>,
@@ -233,6 +235,7 @@ impl App {
             notice: None,
             confirm_close: false,
             config_table: None,
+            update: None,
             driver_options: vec![],
             driver_options_for: None,
             driver_pick: 0,
@@ -1929,6 +1932,14 @@ impl App {
                 }
             });
             ui.menu_button(t!("Ayuda", "Help"), |ui| {
+                if ui.button(t!("Buscar actualizaciones...", "Check for updates...")).clicked() {
+                    ui.close_menu();
+                    self.check_updates(ctx, true);
+                }
+                if ui.checkbox(&mut self.s.check_updates, t!("Buscar al abrir", "Check on start")).changed() {
+                    self.s.save();
+                }
+                ui.separator();
                 if let Some(path) = crate::diagnostics::path() {
                     if ui
                         .button(t!("Copiar ruta del registro", "Copy diagnostics log path"))
@@ -3475,6 +3486,10 @@ impl eframe::App for App {
             }
             ctx.request_repaint();
         }
+        // Una sola vez, con la ventana ya dibujada; las capturas no tocan la red.
+        if self.frames == 2 && self.s.check_updates && self.shot.is_none() {
+            self.check_updates(ctx, false);
+        }
         self.poll();
         self.auto_reload();
         if self.busy.is_some() {
@@ -3567,6 +3582,7 @@ impl eframe::App for App {
         self.chip_id_window(ctx);
         self.icsp_window(ctx);
         self.notice_window(ctx);
+        self.update_window(ctx);
         self.close_window(ctx);
         crate::splash::overlay(ctx);
         self.take_screenshot(ctx);

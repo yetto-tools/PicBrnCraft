@@ -71,6 +71,10 @@ simulador no garantiza que funcione igual con otras placas o chips.
 En [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest) están el instalador y la versión portátil
 de Windows, el paquete Linux (`.tar.gz`) y la extensión de VS Code (`.vsix`).
 
+Desde la versión que sigue a la 0.6.0, la app avisa al abrir si hay una nueva (**Ayuda › Buscar actualizaciones**; se puede
+desactivar) y la instalada en Windows se actualiza sola al aceptarlo. La extensión de VS Code se actualiza instalando el
+`.vsix` nuevo.
+
 La extensión incluye el programa; se instala desde una terminal (con doble clic se abre el instalador de Visual Studio):
 
 ```powershell
