@@ -2,7 +2,7 @@
   "name": "picbrncraft",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "icon": "icon.png",
   "publisher": "local",
   "license": "MIT",

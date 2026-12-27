@@ -19,7 +19,7 @@ pub fn pack(chip: &str) -> &'static str {
 }
 const SERVER: &str = "https://packs.download.microchip.com";
 
-/// Chips admitidos (los PIC16F de `algorithmtype` 7, como el 16F887, y el 16F1829, de las capturas) y sus tres
+/// Chips admitidos (los PIC16F de `algorithmtype` 7, como el 16F887, el 12F675, que MPLAB trata igual, y el 16F1829, de las capturas) y sus tres
 /// números propios del PICkit 3, que el DFP no trae: borrado, depuración y menor.
 const ALGORITHMS: &str = "
 16F627A 4 18 5; 16F628A 4 18 5; 16F630 5 12 6; 16F636 4 1 1; 16F639 4 1 1; 16F648A 4 18 5; 16F676 5
@@ -31,7 +31,7 @@ const ALGORITHMS: &str = "
 8 2; 16F876 2 9 4; 16F876A 3 9 2; 16F877 2 9 4; 16F877A 3 9 2; 16F88 3 20 7; 16F882 5 17 1; 16F883 5
 5 1; 16F884 5 5 1; 16F886 5 6 1; 16F887 5 6 1; 16F913 5 7 1; 16F914 5 7 1; 16F916 5 7 1; 16F917 5 7
 1; 16F946 5 7 1; 16F610 4 15 6; 16F616 4 16 6; 16F627 9 0 5; 16F628 9 0 5; 16F72 10 0 3; 16F73 1 0
-3; 16F74 1 0 3; 16F76 1 0 3; 16F77 1 0 3; 16F83 8 0 4; 16F84 8 0 4; 16F84A 8 0 4; 16F753 1 31 6; 16F1829 0 34 1;
+3; 16F74 1 0 3; 16F76 1 0 3; 16F77 1 0 3; 16F83 8 0 4; 16F84 8 0 4; 16F84A 8 0 4; 16F753 1 31 6; 16F1829 0 34 1; 12F675 5 12 6;
 ";
 
 /// (borrado, depuración, menor) de un chip admitido.

@@ -650,7 +650,7 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter,
                     pad16(&mut words, blank);
                     words.truncate(chip.rom_size as usize);
                     rep.log(&tf!("Programando {} palabras de ROM", "Writing {} ROM words", words.len()));
-                    let mut write = |k: &mut K150<L>, rep: &mut dyn Reporter| {
+                    let write = |k: &mut K150<L>, rep: &mut dyn Reporter| {
                         k.program_rom(&words, &mut |d, t| {
                             rep.progress(0.05 + 0.6 * d as f32 / t.max(1) as f32, t!("Programando ROM", "Writing ROM"))
                         })

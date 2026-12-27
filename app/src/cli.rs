@@ -40,7 +40,7 @@ Options:
   --baud 19200       Speed
   --cid PATH         chipdata.cid file
   --sim              Use the simulated programmer
-  --pk3              Use a PICkit 3 over ICSP: read, verify and blank (PIC16F like the 16F887);
+  --pk3              Use a PICkit 3 over ICSP: read, verify and blank (PIC16F like the 16F887, 12F675);
                      erase and program: 16F887 and 16F1829 only
   --pk3-power        The PICkit 3 powers the circuit
   --pk3-volts 3.3    VDD it supplies (default: the chip nominal)
@@ -103,7 +103,7 @@ Opciones:
   --baud 19200       Velocidad
   --cid RUTA         Archivo chipdata.cid
   --sim              Usar el programador simulado
-  --pk3              Usar un PICkit 3 por ICSP: read, verify y blank (PIC16F como el 16F887);
+  --pk3              Usar un PICkit 3 por ICSP: read, verify y blank (PIC16F como el 16F887, 12F675);
                      erase y program: solo 16F887 y 16F1829
   --pk3-power        El PICkit 3 alimenta el circuito
   --pk3-volts 3.3    VDD que entrega (por defecto, el nominal del chip)
