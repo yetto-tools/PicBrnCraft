@@ -2,20 +2,15 @@
 
 <img src="app/assets/PicBrnCraft.png" alt="Ícono de PicBrnCraft" width="96">
 
-Programador de microcontroladores PIC para placas **K150** y compatibles (protocolo serie P18A).
-Es una alternativa a `microbrn.exe`, escrita en Rust: un solo ejecutable con ventana y línea de
+Programador de microcontroladores PIC para placas **K150** y compatibles (protocolo serie P18A) y, para algunos
+chips, para el **PICkit 3** sin necesidad de MPLAB. Es una alternativa a `microbrn.exe`, escrita en Rust: un solo ejecutable con ventana y línea de
 comandos, más una extensión de VS Code.
 
 ![Ventana principal de PicBrnCraft con un programa cargado para el 16F887](wiki/img/principal.png)
 
 ## Capturas
 
-Con una placa K150 real conectada por un PL2303 (16F887 en el zócalo). La app solo ha probado la conexión, que no
-enciende voltajes ni lee el chip:
-
-![K150 conectado y listo en COM2](wiki/img/conectado.png)
-
-Las de la ventana principal se tomaron con una placa K150 conectada en COM2; solo se comprobó la conexión (`ping`), sin leer ni grabar el chip.
+Las capturas son de la versión 0.6.0 en **modo simulador** (las del PICkit 3, sin operar sobre ningún chip).
 
 | Conexión ICSP | Selector de chip con favoritos |
 |---|---|
@@ -23,7 +18,11 @@ Las de la ventana principal se tomaron con una placa K150 conectada en COM2; sol
 
 | Configuración y fusibles | Editar fusibles |
 |---|---|
-| ![Pestaña Configuración con el significado de cada fusible](wiki/img/configuracion.png) | ![Ventana Editar fusibles con avisos sobre las opciones problemáticas](wiki/img/fusibles.png) |
+| ![Pestaña Configuración con la tabla de bits de cada chip](wiki/img/configuracion.png) | ![Ventana Editar fusibles con avisos sobre las opciones problemáticas](wiki/img/fusibles.png) |
+
+| PICkit 3: base ZIF y jumpers | PICkit 3: cable ICSP |
+|---|---|
+| ![16F1829 en la base ZIF del PICkit 3, con los jumpers J1 a J3](wiki/img/pickit3-zif.png) | ![Conexión ICSP del 16F1829 con el PICkit 3](wiki/img/pickit3-icsp.png) |
 
 | Dónde va el PIC en el zócalo | Al arrancar |
 |---|---|
@@ -38,6 +37,9 @@ Probado a mano en una placa K150 real, con el PL2303 por USB directo (driver pro
 ajustar los fusibles**. Es una sola placa y una sola persona probando; otras placas y otros chips
 no tienen una comprobación registrada. En el 16F887 se usa la secuencia `VccVpp1`; `Vpp1Vcc` no se ha probado.
 
+Con el **PICkit 3** se probó en placa el **16F887** (leer, borrar y programar, en la versión 0.5) y el **16F1829**
+(programar, verificar, leer, borrar y comprobar en blanco). El 16F887 no se ha repetido con los cambios de la 0.6.0.
+
 Las pruebas automáticas, en cambio, se ejecutan contra un **programador simulado**; que algo pase en el
 simulador no garantiza que funcione igual con otras placas o chips.
 
@@ -47,7 +49,8 @@ simulador no garantiza que funcione igual con otras placas o chips.
 
 ## Funciones
 
-- Programar, leer, verificar, borrar y comprobar blanco.
+- Programar, leer, verificar, borrar y comprobar blanco, con aviso al terminar de grabar o borrar.
+- PICkit 3 en modo MPLAB, sin MPLAB ni cambiar su firmware, con el dibujo de la base ZIF, los jumpers y el cable ICSP.
 - ROM, EEPROM, ID y fusibles de núcleos de 12, 14 y 16 bits (18F).
 - Lista de chips en formato `chipdata.cid`. Incluye una lista mínima propia y puede importar
   la del software K150. Aplica las correcciones y los chips nuevos de la revisión V2 de esa lista (2008).
@@ -58,7 +61,8 @@ simulador no garantiza que funcione igual con otras placas o chips.
 - Selector de chip con búsqueda, grupos por familia y **favoritos** (★).
 - Vista **Conexión ICSP**: el conector de la placa, el color de cada cable y la pata del PIC donde va.
 - Edición de ROM y EEPROM en el visor o en un editor de código con escritura en bloque.
-- Explicación de cada fusible, con avisos sobre las opciones que suelen dar problemas.
+- Tabla de bits de configuración de cada chip, con los textos del paquete DFP de Microchip, y explicación de cada
+  fusible con avisos sobre las opciones que suelen dar problemas.
 - Análisis del firmware de la placa (`epk*.hex`) y corrección de líneas HEX impares.
 - Salida en líneas JSON para integrarlo con otras herramientas.
 
@@ -107,6 +111,7 @@ cargo run -- cli ports                                   # puertos serie detecta
 cargo run -- cli ping --port COM3                        # prueba de conexión, sin voltajes
 cargo run -- cli program --sim --chip 16F887 archivo.hex # simulado, sin placa
 cargo run -- cli program --port COM3 --chip 16F887 archivo.hex
+cargo run -- cli read --pk3 --pk3-power --chip 16F887 leido.hex   # con un PICkit 3
 ```
 
 La configuración y la lista de chips se guardan en `%APPDATA%\PicBrnCraft` en Windows y en `$HOME/PicBrnCraft` en Linux.
@@ -126,6 +131,9 @@ Programa, verifica, lee y borra desde el editor, muestra los fusibles del chip e
   configuración (`0x2008`: BOR4V y protección de escritura de la Flash). La pestaña Configuración la muestra como solo
   lectura y, si lo cargado pide un valor distinto del del borrado (`3FFF`), la ventana pregunta antes de programar.
   La línea de comandos solo avisa.
+- **PICkit 3:** solo lee y verifica los PIC16F que se programan como el 16F887 y el 16F1829, y solo borra y programa
+  esos dos. No graba el ID ni programa en LVP. Debe tener cargado el firmware de la familia del chip (MPLAB lo carga).
+  Un programa que escribe la EEPROM al arrancar puede hacer fallar la grabación (con MPLAB pasa igual).
 - Algunos detalles del protocolo son estimaciones. Están marcados en
   [app/MECHANICS.md](app/MECHANICS.md).
 
@@ -136,6 +144,8 @@ Programa, verifica, lee y borra desde el editor, muestra los fusibles del chip e
 | `app/src/ops.rs` | Secuencia de cada operación (la usan la ventana y la CLI) |
 | `app/src/protocol.rs` | Protocolo P18A |
 | `app/src/sim.rs` | Programador simulado |
+| `app/src/pk3.rs`, `app/src/pk3_device.rs` | PICkit 3 y datos de cada chip desde el DFP |
+| `app/src/configbits.rs` | Tabla de bits de configuración |
 | `app/src/gui.rs`, `app/src/cli.rs` | Ventana (egui) y línea de comandos |
 | `app/src/pl2303.rs` | Driver USB en modo usuario para el PL2303 |
 | `app/vscode-extension/` | Extensión de VS Code |

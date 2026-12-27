@@ -12,7 +12,7 @@
 
 ## Con el asistente
 
-Botón **Asistente**: elegir chip, elegir `.hex`, colocar el chip y **Grabar ahora**.
+Botón **Asistente**: elegir programador, familia y chip; elegir `.hex`; colocar el chip y **Grabar ahora**. Al terminar de grabar o borrar sale un aviso.
 
 ![Asistente Grabar un PIC, paso de colocar el chip](img/grabar-3-zocalo.png)
 
@@ -26,6 +26,17 @@ Antes de borrar o programar se comprueba el ID del chip del zócalo. Si no es el
 no se toca nada y la ventana dice qué chip parece ser; puede elegir el correcto o seguir con «Programar de todos modos».
 Seguir con otro chip aplica la secuencia de voltajes y el algoritmo del elegido. Los chips sin ID (`ChipID=FFFF`) no se pueden
 comprobar.
+
+## Con un PICkit 3
+
+Elija **PICkit 3** en la tarjeta del programador. El panel derecho dibuja dónde va el chip en la base ZIF y cómo van los jumpers; por ejemplo, para el 16F887 J1 en A y J2 y J3 en 2-3, y para el 16F1829 J1 en B y J2 y J3 en 2-3.
+
+![16F1829 en la base ZIF del PICkit 3](img/pickit3-zif.png)
+
+- Lee y verifica los PIC16F que se programan como el 16F887 y el 16F1829; borra y programa solo esos dos.
+- El PICkit 3 debe tener cargado el firmware de la familia del chip (Midrange, o Enhanced Midrange para el 16F1829). MPLAB lo carga al operar con un chip de esa familia.
+- No graba el ID ni programa en LVP.
+- Un programa que escribe la EEPROM al arrancar puede hacer fallar la grabación (con MPLAB pasa igual).
 
 ## Leer y respaldar
 
