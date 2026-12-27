@@ -3851,7 +3851,8 @@ fn draw_jumpers(p: &egui::Painter, at: egui::Pos2, pitch: f32, [j1, j2, j3]: [&s
         small(egui::pos2(at.x + 19.0, row), name);
     }
     for (name, value, row) in [("J2", j2, 6.5), ("J3", j3, 13.0)] {
-        let y = at.y + pitch * row;
+        // Con poco alto, los bloques no se acercan más de lo que miden.
+        let y = at.y + (pitch * row).max(row * 8.7);
         title(y - 8.0, name, value);
         let pin = |n: u32| egui::pos2(at.x, y + 8.0 + step * (n - 1) as f32);
         let (first, second) = if value == "1-2" { (1, 2) } else { (2, 3) };
@@ -3865,6 +3866,15 @@ fn draw_jumpers(p: &egui::Painter, at: egui::Pos2, pitch: f32, [j1, j2, j3]: [&s
 
 /// Dónde va el pin 1 y cómo quedan J1, J2 y J3 en la base ZIF, según la tabla impresa bajo la placa. En 28 y 40
 /// patas está comprobado con un 16F887; la posición de los de 8 a 20 sale de una reseña de ese adaptador.
+/// Dónde va este chip en la base ZIF del PICkit 3; `None` si solo se puede con el cable ICSP. Lo usan el dibujo
+/// y las instrucciones del asistente, para que no se contradigan.
+fn pk3_socket(chip: &Chip) -> Option<(u32, [&'static str; 3])> {
+    match crate::icsp::support(chip) {
+        crate::icsp::Support::Yes(pins) if pins.is_dip() => pk3_zif(pins.count),
+        _ => None,
+    }
+}
+
 fn pk3_zif(pins: u32) -> Option<(u32, [&'static str; 3])> {
     match pins {
         28 | 40 => Some((1, ["A", "2-3", "2-3"])),
@@ -3897,7 +3907,7 @@ fn draw_pk3(ui: &mut egui::Ui, chip: &Chip, icsp: bool, lvp: bool) {
             return;
         };
         let w = ui.available_width().min(270.0);
-        let h = (ui.available_height() - 60.0).clamp(280.0, 360.0);
+        let h = (ui.available_height() - 60.0).clamp(230.0, 360.0);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), egui::Sense::hover());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 6.0, Color32::from_rgb(0x8C, 0x24, 0x1C));
@@ -4122,7 +4132,10 @@ fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u
     let top = rect.top() + 40.0;
     let pitch = (h - 72.0) / 20.0;
     let row_y = |i: u32| top + pitch * (i as f32 + 0.5);
-    let half = if jumpers.is_some() { 40.0 } else { 50.0 }; // del centro a cada fila de ranuras
+    // El ancho se encoge igual que el paso entre patas: así los chips no se deforman en ventanas bajas.
+    // A 14,4 px de paso (zócalo de 360 px de alto) las proporciones son las reales.
+    let k = (pitch / 14.4).clamp(0.5, 1.0);
+    let half = k * if jumpers.is_some() { 40.0 } else { 50.0 }; // del centro a cada fila de ranuras
     let (lx, rx) = (cx - half, cx + half);
 
     p.text(
@@ -4136,7 +4149,7 @@ fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u
     // Las ranuras de un ZIF son largas: admiten chips de 300 y de 600 milésimas.
     let slot_in = half * 0.36;
     // Cuerpo del zócalo, canal central y palanca.
-    let body = egui::Rect::from_min_max(egui::pos2(lx - 22.0, top - 12.0), egui::pos2(rx + 22.0, top + pitch * 20.0 + 8.0));
+    let body = egui::Rect::from_min_max(egui::pos2(lx - 22.0 * k, top - 12.0), egui::pos2(rx + 22.0 * k, top + pitch * 20.0 + 8.0));
     p.rect_filled(body, 8.0, Color32::from_rgb(0x00, 0x80, 0x80));
     p.rect_filled(
         egui::Rect::from_min_max(egui::pos2(cx - slot_in, top - 4.0), egui::pos2(cx + slot_in, top + pitch * 20.0)),
@@ -4151,13 +4164,13 @@ fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u
             Stroke::new(1.5_f32, Color32::from_rgb(0x00, 0xB0, 0xB0)),
         );
     }
-    let knob = egui::pos2(body.left() - 9.0, body.top() - 4.0);
+    let knob = egui::pos2(body.left() - 9.0 * k, body.top() + 2.0);
     p.line_segment([egui::pos2(body.left() + 2.0, body.top() + 22.0), knob], Stroke::new(4.0_f32, metal));
     p.circle_filled(knob, 5.5, metal);
 
     // Ranuras: todas visibles, las vacías apagadas.
     for i in 0..20u32 {
-        for x in [lx - 7.0, rx + 7.0] {
+        for x in [lx - 7.0 * k, rx + 7.0 * k] {
             let inner = egui::pos2(cx + slot_in * (x - cx).signum(), row_y(i));
             let slot = egui::Rect::from_two_pos(inner, egui::pos2(x, row_y(i))).expand2(Vec2::new(0.0, pitch / 2.0 - 2.0));
             p.rect_filled(slot, 1.5, Color32::from_rgb(0x00, 0x34, 0x34));
@@ -4169,13 +4182,14 @@ fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u
     // 8 a 20 patas y los 28N miden 300 milésimas entre filas; 28W y 40, el doble.
     let narrow = pins < 28 || chip.socket.to_ascii_uppercase().contains("28N");
     // Como en el zócalo real: el ancho casi lo llena y las patas asoman a los dos lados.
-    let chip_half = if narrow { half * 0.40 } else { half - 5.0 };
-    let leg_end = chip_half + if narrow { 10.0 } else { 14.0 };
+    let chip_half = if narrow { half * 0.40 } else { half - 5.0 * k };
+    let shoulder = chip_half + 5.0 * k;
+    let leg_end = chip_half + k * if narrow { 10.0 } else { 14.0 };
     for i in first..first + rows {
         let y = row_y(i);
         for side in [-1.0_f32, 1.0] {
             // Hombro ancho pegado al cuerpo y punta fina hacia la ranura.
-            for (from, to, tall) in [(chip_half, chip_half + 5.0, pitch * 0.66), (chip_half + 5.0, leg_end, pitch * 0.36)] {
+            for (from, to, tall) in [(chip_half, shoulder, pitch * 0.66), (shoulder, leg_end, pitch * 0.36)] {
                 let leg =
                     egui::Rect::from_two_pos(egui::pos2(cx + side * from, y - tall / 2.0), egui::pos2(cx + side * to, y + tall / 2.0));
                 p.rect_filled(leg, 1.0, metal);
@@ -4191,16 +4205,16 @@ fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u
     p.rect_stroke(chip_rect.shrink(2.5), 2.0, Stroke::new(1.0_f32, Color32::from_gray(48)), egui::StrokeKind::Inside);
     // Las dos marcas redondas del molde en los chips largos.
     if rows >= 14 {
-        for y in [chip_rect.top() + 30.0, chip_rect.bottom() - 30.0] {
-            p.circle_filled(egui::pos2(cx, y), 5.0, Color32::from_gray(10));
-            p.circle_stroke(egui::pos2(cx, y), 5.0, Stroke::new(1.0_f32, Color32::from_gray(55)));
+        for y in [chip_rect.top() + 30.0 * k, chip_rect.bottom() - 30.0 * k] {
+            p.circle_filled(egui::pos2(cx, y), 5.0 * k, Color32::from_gray(10));
+            p.circle_stroke(egui::pos2(cx, y), 5.0 * k, Stroke::new(1.0_f32, Color32::from_gray(55)));
         }
     }
     // Muesca (indica la cabecera del chip) y punto del pin 1.
     // La muesca es una media luna hundida en el borde superior (como en el chip real), no una bolita que sobresale.
     {
         let c = chip_rect.center_top();
-        let r = 5.0_f32;
+        let r = 5.0 * k.max(0.7);
         let arc: Vec<egui::Pos2> = (0..=16)
             .map(|k| {
                 let a = std::f32::consts::PI * k as f32 / 16.0;
@@ -4210,14 +4224,19 @@ fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u
         p.add(egui::Shape::convex_polygon(arc.clone(), Color32::from_rgb(0x00, 0x5C, 0x5C), Stroke::NONE));
         p.add(egui::Shape::line(arc, Stroke::new(1.0_f32, Color32::from_gray(120))));
     }
-    p.circle_filled(egui::pos2(chip_rect.left() + 6.0, row_y(first)), 3.5, yellow);
+    p.circle_filled(egui::pos2(chip_rect.left() + 6.0 * k, row_y(first)), 3.5 * k.max(0.7), yellow);
 
     // Nombre del chip a lo largo, como viene impreso; de lado solo en los cortos donde cabe.
-    let name = p.layout_no_wrap(chip.name.clone(), egui::FontId::monospace(if narrow { 11.0 } else { 15.0 }), Color32::from_gray(215));
-    let size = name.size();
-    if rows < 10 && size.x + 6.0 <= chip_rect.width() {
-        p.galley(chip_rect.center() - size / 2.0, name, Color32::WHITE);
+    let label = |size: f32| p.layout_no_wrap(chip.name.clone(), egui::FontId::monospace(size), Color32::from_gray(215));
+    let base = k * if narrow { 11.0 } else { 15.0 };
+    let flat = label(base.max(9.0));
+    if rows < 10 && flat.size().x + 4.0 <= chip_rect.width() {
+        p.galley(chip_rect.center() - flat.size() / 2.0, flat, Color32::WHITE);
     } else {
+        // Girado: la letra se achica hasta que el nombre cabe a lo largo del cuerpo.
+        let fit = (chip_rect.height() - 6.0) / label(10.0).size().x * 10.0;
+        let name = label(base.max(9.0).min(fit));
+        let size = name.size();
         let pos = chip_rect.center() + Vec2::new(-size.y / 2.0, size.x / 2.0);
         p.add(egui::epaint::TextShape::new(pos, name, Color32::WHITE).with_angle(-std::f32::consts::FRAC_PI_2));
     }
@@ -4226,7 +4245,9 @@ fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u
     let last = first + rows - 1;
     for i in 0..20u32 {
         let mine = i == first || i == last;
-        if !(mine || i == 0 || i == 19) {
+        // Los extremos se omiten si quedarían encima de un número del chip.
+        let crowded = i.abs_diff(first) < 2 || i.abs_diff(last) < 2;
+        if !(mine || (i == 0 || i == 19) && !crowded) {
             continue;
         }
         let color = if i == first {
