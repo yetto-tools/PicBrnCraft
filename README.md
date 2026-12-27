@@ -50,7 +50,7 @@ simulador no garantiza que funcione igual con otras placas o chips.
 - Programar, leer, verificar, borrar y comprobar blanco.
 - ROM, EEPROM, ID y fusibles de núcleos de 12, 14 y 16 bits (18F).
 - Lista de chips en formato `chipdata.cid`. Incluye una lista mínima propia y puede importar
-  la del software K150.
+  la del software K150. Aplica las correcciones y los chips nuevos de la revisión V2 de esa lista (2008).
 - Conexión por puerto serie, o directa por USB con un PL2303 usando el driver del sistema.
 - Cambio del driver de Windows del adaptador desde la app (pide permisos de administrador).
 - Asistentes para configurar el K150 y grabar un PIC, e indicadores de estado de la placa.

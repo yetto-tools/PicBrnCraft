@@ -15,6 +15,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
+mod chip_id;
 mod code_editor;
 mod config2;
 mod fuse_info;
@@ -43,6 +44,8 @@ enum Tab {
 enum Msg {
     Progress(f32, String),
     Log(String),
+    /// El chip del zócalo no es el elegido (ID leído); llega antes de `Done`.
+    IdMismatch(u16),
     Done(String, Result<Outcome, String>, f32),
 }
 
@@ -59,6 +62,9 @@ impl Reporter for ChanReporter {
     fn log(&mut self, text: &str) {
         let _ = self.tx.send(Msg::Log(text.to_string()));
         self.ctx.request_repaint();
+    }
+    fn id_mismatch(&mut self, read: u16) {
+        let _ = self.tx.send(Msg::IdMismatch(read));
     }
 }
 
@@ -78,7 +84,7 @@ pub fn version_label() -> String {
 }
 
 pub fn window_title() -> String {
-    format!("PicBrnCraft {} — {}", version_label(), t!("programador PIC para K150", "PIC programmer for K150"))
+    format!("PicBrnCraft {} — {}", version_label(), t!("programador de PIC", "PIC programmer"))
 }
 
 pub struct App {
@@ -135,6 +141,14 @@ pub struct App {
     config2_confirm: Option<(Op, u16)>,
     /// Ya se aceptó el aviso de CONFIG2 para el siguiente arranque.
     config2_accepted: bool,
+    /// Datos del último chip consultado para el PICkit 3.
+    pk3_device: Option<(String, crate::pk3_device::Device)>,
+    /// Operación en curso, para repetirla si el ID del chip no coincide y se acepta seguir.
+    last_op: Option<Op>,
+    /// ID leído en la operación en curso cuando no es el del chip elegido.
+    id_mismatch: Option<u16>,
+    /// Diálogo «el chip del zócalo no es el elegido»: la operación a repetir sin comprobar y el ID leído.
+    id_confirm: Option<(Op, u16)>,
     /// Filas del visor que se vieron en el último cuadro (para seguir a la celda al avanzar).
     seen_rows: std::ops::Range<usize>,
     fuse_text: Vec<String>,
@@ -259,6 +273,10 @@ impl App {
             fuse_info: None,
             config2_confirm: None,
             config2_accepted: false,
+            pk3_device: None,
+            last_op: None,
+            id_mismatch: None,
+            id_confirm: None,
             seen_rows: 0..0,
             fuse_text: vec![],
             id_text: String::new(),
@@ -325,6 +343,11 @@ impl App {
                 app.image.config2 = Some(c2);
                 app.config2_confirm = Some((Op::Program(app.image.clone(), app.program_options()), c2));
             }
+            // Abre el aviso de «el chip del zócalo no es el elegido» con el ID de un 16F628A.
+            Ok("chipid") => {
+                let opts = ProgramOptions { check_id: false, ..app.program_options() };
+                app.id_confirm = Some((Op::Program(app.image.clone(), opts), 0x1065));
+            }
             Ok("icsp") => {
                 app.show_icsp = true;
                 app.icsp_mode = true;
@@ -334,7 +357,18 @@ impl App {
                 app.show_fuses = true;
             }
             Ok("power") => app.show_power = true,
+            // Ventanas de ayuda para capturas: notas, guía del driver, protocolo y «Acerca de».
+            Ok("erase") => {
+                app.show_erase = true;
+                app.erase_chip = true;
+            }
+            Ok("notes") => app.show_notes = true,
+            Ok("driverguide") => app.show_driver_guide = true,
+            Ok("protocol") => app.show_protocol = true,
+            Ok("about") => app.show_about = true,
             Ok("editor") => app.chip_editor = Some(crate::chip_editor::ChipEditor::new(app.chip(), false)),
+            // Chip nuevo en blanco (con la guía y el selector de referencia), para capturas.
+            Ok("newchip") => app.chip_editor = Some(crate::chip_editor::ChipEditor::blank()),
             // Textos largos en todas partes (solo para la captura, no habla con la placa).
             Ok("long") if app.shot.is_some() => {
                 app.board = Some(("K150".into(), 1_764_470_662));
@@ -537,7 +571,32 @@ impl App {
             dtr_positive: self.s.dtr_positive,
             simulate: self.s.simulate,
             usb_direct: self.s.usb_direct,
+            pk3: self.s.pk3(),
+            pk3_power: self.s.pk3_power,
+            pk3_volts: self.s.pk3_power.then(|| self.s.pk3_volts.get(&self.chip().name).copied()).flatten(),
         }
+    }
+
+    /// Baja en otro hilo el paquete de dispositivos que el PICkit 3 necesita.
+    fn download_pack(&mut self, ctx: &egui::Context) {
+        let name = t!("Descarga del paquete", "Pack download").to_string();
+        let (tx, rx) = channel();
+        self.rx = Some(rx);
+        self.busy = Some(name.clone());
+        self.progress = 0.0;
+        self.status = format!("{name}...");
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let t0 = Instant::now();
+            let res = crate::pk3_device::download().map(|path| ops::Outcome {
+                message: tf!("Paquete descargado: {}", "Pack downloaded: {}", path.display()),
+                image: None,
+                firmware: None,
+                chip_id: None,
+            });
+            let _ = tx.send(Msg::Done(name, res, t0.elapsed().as_secs_f32()));
+            ctx.request_repaint();
+        });
     }
 
     fn start(&mut self, ctx: &egui::Context, op: Op) {
@@ -588,6 +647,8 @@ impl App {
         self.progress = 0.0;
         self.status = format!("{name}...");
         self.push_log(format!("— {name} {} —", chip.name), NAVY);
+        self.last_op = Some(op.clone());
+        self.id_mismatch = None;
         let conn = self.conn();
         let sim = self.sim.clone();
         let ctx = ctx.clone();
@@ -642,7 +703,7 @@ impl App {
     fn chip_editor_window(&mut self, ctx: &egui::Context) {
         use crate::chip_editor::Action;
         let Some(ed) = self.chip_editor.as_mut() else { return };
-        match ed.show(ctx) {
+        match ed.show(ctx, &self.chips) {
             Action::None => {}
             Action::Close => self.chip_editor = None,
             Action::Save(chip, original) => {
@@ -854,80 +915,84 @@ impl App {
             return;
         };
         let hwid = format!("USB\\VID_{vid:04X}&PID_{pid:04X}");
-        let mut open = true;
         let mut go = false;
-        egui::Window::new(t!("Cambiar el driver de Windows", "Change the Windows driver"))
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(600.0)
-            .show(ctx, |ui| {
-                readable_dialog(ui);
-                ui.label(
-                    RichText::new(tf!(
-                        "Adaptador {hwid} · driver actual: {}",
-                        "Adapter {hwid} · current driver: {}",
-                        if current.is_empty() { t!("ninguno", "none") } else { &current },
-                        hwid = hwid
-                    ))
-                    .strong(),
-                );
-                ui.label(tf!("Nuevo driver: {}", "New driver: {}", opt.label));
-                ui.add_space(4.0);
-                if opt.winusb {
-                    ui.label(t!(
-                        "• El adaptador dejará de ser un puerto COM: MicroBrn y otros programas no lo verán.",
-                        "• The adapter will no longer be a COM port: MicroBrn and other programs will not see it."
-                    ));
-                    ui.label(t!(
-                        "• PicBrnCraft lo usará con su driver propio (Integrado, USB directo).",
-                        "• PicBrnCraft will use it with its built-in driver (direct USB)."
-                    ));
-                    if opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false) {
-                        ui.label(
-                            RichText::new(t!(
-                                "• El INF de WinUSB lo genera la app y no lleva firma: Windows puede pedir confirmación o rechazarlo.",
-                                "• The app generates the WinUSB INF and it is unsigned: Windows may ask for confirmation or reject it."
-                            ))
-                            .color(GRAY),
-                        );
+        let mut cancel = false;
+        message_modal(ctx, "driver_confirm_modal").show(ctx, |ui| {
+            message_card(
+                ui,
+                Tone::Warn,
+                t!("Cambiar el driver de Windows", "Change the Windows driver"),
+                |ui| {
+                    ui.label(
+                        RichText::new(tf!(
+                            "Adaptador {hwid} · driver actual: {}",
+                            "Adapter {hwid} · current driver: {}",
+                            if current.is_empty() { t!("ninguno", "none") } else { &current },
+                            hwid = hwid
+                        ))
+                        .strong(),
+                    );
+                    ui.label(tf!("Nuevo driver: {}", "New driver: {}", opt.label));
+                    ui.add_space(4.0);
+                    if opt.winusb {
+                        ui.label(t!(
+                            "• El adaptador dejará de ser un puerto COM: MicroBrn y otros programas no lo verán.",
+                            "• The adapter will no longer be a COM port: MicroBrn and other programs will not see it."
+                        ));
+                        ui.label(t!(
+                            "• PicBrnCraft lo usará con su driver propio (Integrado, USB directo).",
+                            "• PicBrnCraft will use it with its built-in driver (direct USB)."
+                        ));
+                        if opt.inf.file_name().map(|n| n == "picbrncraft_usbserial.inf").unwrap_or(false) {
+                            ui.label(
+                                RichText::new(t!(
+                                    "• El INF de WinUSB lo genera la app y no lleva firma: Windows puede pedir confirmación o rechazarlo.",
+                                    "• The app generates the WinUSB INF and it is unsigned: Windows may ask for confirmation or reject it."
+                                ))
+                                .color(GRAY),
+                            );
+                        } else {
+                            ui.label(
+                                RichText::new(t!(
+                                    "• Se usa el paquete WinUSB que ya está instalado en Windows.",
+                                    "• The WinUSB package already installed in Windows is used."
+                                ))
+                                .color(GRAY),
+                            );
+                        }
                     } else {
-                        ui.label(
-                            RichText::new(t!(
-                                "• Se usa el paquete WinUSB que ya está instalado en Windows.",
-                                "• The WinUSB package already installed in Windows is used."
-                            ))
-                            .color(GRAY),
-                        );
+                        ui.label(t!(
+                            "• El adaptador volverá a ser un puerto COM con el driver del fabricante.",
+                            "• The adapter will be a COM port again, with the vendor driver."
+                        ));
+                        ui.label(t!(
+                            "• PicBrnCraft lo usará como Windows (puerto COM).",
+                            "• PicBrnCraft will use it as a Windows COM port."
+                        ));
                     }
-                } else {
                     ui.label(t!(
-                        "• El adaptador volverá a ser un puerto COM con el driver del fabricante.",
-                        "• The adapter will be a COM port again, with the vendor driver."
+                        "• Windows pedirá permisos de administrador. No hace falta tener un chip en el zócalo.",
+                        "• Windows will ask for administrator permission. No chip is needed in the socket."
                     ));
-                    ui.label(t!("• PicBrnCraft lo usará como Windows (puerto COM).", "• PicBrnCraft will use it as a Windows COM port."));
-                }
-                ui.label(t!(
-                    "• Windows pedirá permisos de administrador. No hace falta tener un chip en el zócalo.",
-                    "• Windows will ask for administrator permission. No chip is needed in the socket."
-                ));
-                ui.label(
-                    RichText::new(t!(
-                        "• Se puede volver atrás eligiendo el otro driver aquí mismo.",
-                        "• You can go back by choosing the other driver right here."
-                    ))
-                    .color(GRAY),
-                );
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.button(RichText::new(t!("Instalar", "Install")).strong()).clicked() {
+                    ui.label(
+                        RichText::new(t!(
+                            "• Se puede volver atrás eligiendo el otro driver aquí mismo.",
+                            "• You can go back by choosing the other driver right here."
+                        ))
+                        .color(GRAY),
+                    );
+                },
+                |ui| {
+                    if dialog_button(ui, t!("Cancelar", "Cancel"), None).clicked() {
+                        cancel = true;
+                    }
+                    if dialog_button(ui, t!("Instalar", "Install"), Some(Tone::Warn)).clicked() {
                         go = true;
                     }
-                    if ui.button(t!("Cancelar", "Cancel")).clicked() {
-                        self.driver_confirm = false;
-                    }
-                });
-            });
-        if !open {
+                },
+            );
+        });
+        if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.driver_confirm = false;
         }
         if go {
@@ -987,6 +1052,13 @@ impl App {
         if self.s.simulate {
             return (true, t!("Simulador: no usa la placa", "Simulator: the board is not used").into());
         }
+        if self.s.pk3() {
+            return if self.presence.present {
+                (true, t!("PICkit 3 conectado (no necesita controlador)", "PICkit 3 connected (no driver needed)").into())
+            } else {
+                (false, t!("No se detecta el PICkit 3", "The PICkit 3 was not found").into())
+            };
+        }
         let Some((_, _, svc)) = &self.presence.adapter else {
             if !self.s.usb_direct && self.presence.present {
                 return (true, tf!("Puerto {} disponible", "Port {} is available", self.s.port));
@@ -1031,6 +1103,105 @@ impl App {
         }
     }
 
+    /// Elegir el programador en uso (menú Programador y tarjeta de la franja).
+    fn programmer_choices(&mut self, ui: &mut egui::Ui) {
+        // Sin esto el menú toma el ancho de «K149-B» y parte las frases palabra por palabra.
+        ui.set_min_width(250.0);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        let heading = |ui: &mut egui::Ui, text: &str| ui.label(RichText::new(text).size(11.0).strong().color(GRAY));
+        heading(ui, t!("Placa K150 y compatibles (zócalo)", "K150 boards and compatibles (socket)"));
+        for p in ["K128", "K149-A", "K149-B", "K150", "K182"] {
+            self.programmer_choice(ui, p);
+        }
+        ui.separator();
+        heading(ui, t!("Microchip (cable ICSP)", "Microchip (ICSP cable)"));
+        self.programmer_choice(ui, crate::settings::PICKIT3);
+        if self.s.pk3() {
+            ui.indent("pk3", |ui| {
+                let label = t!("Alimentar el circuito", "Power the circuit");
+                let hint = t!(
+                    "El PICkit 3 da la alimentación. No lo marque si el circuito tiene otra fuente conectada.",
+                    "The PICkit 3 supplies the power. Leave it unchecked if the circuit has another supply."
+                );
+                if ui.checkbox(&mut self.s.pk3_power, label).on_hover_text(hint).changed() {
+                    self.s.save();
+                }
+                self.pk3_voltage(ui);
+                let missing = crate::pk3_device::find_pack().is_none();
+                let label = t!("Descargar datos del chip (6 MB)", "Download chip data (6 MB)");
+                if missing && ui.add_enabled(self.busy.is_none(), egui::Button::new(label)).clicked() {
+                    ui.close_menu();
+                    self.download_pack(ui.ctx());
+                }
+            });
+        }
+    }
+
+    /// Voltajes del chip elegido, según el paquete de Microchip, y el VDD que le dará el PICkit 3.
+    fn pk3_voltage(&mut self, ui: &mut egui::Ui) {
+        let name = self.chip().name.clone();
+        let note = |ui: &mut egui::Ui, text: &str, color| ui.label(RichText::new(text).size(11.0).color(color));
+        if crate::pk3_device::algorithm(&name).is_none() {
+            note(ui, &tf!("El {} no se puede usar con el PICkit 3", "The {} cannot be used with the PICkit 3", name), BAD);
+            return;
+        }
+        // Leer el paquete cuesta: se guarda mientras no cambie el chip. Si falta, se vuelve a intentar.
+        if !matches!(&self.pk3_device, Some((chip, _)) if *chip == name) {
+            match crate::pk3_device::load(&name) {
+                Ok(device) => self.pk3_device = Some((name.clone(), device)),
+                Err(_) => {
+                    note(
+                        ui,
+                        t!("Sin los datos del chip no se conocen sus voltajes", "Without the chip data its voltages are unknown"),
+                        GRAY,
+                    );
+                    return;
+                }
+            }
+        }
+        let Some((_, device)) = &self.pk3_device else { return };
+        let (min, max, nominal) = (device.vdd_min, device.vdd_max.min(5.0), device.vdd_nominal);
+        let (vpp, erase_min) = (device.vpp[2], device.vdd_min_default);
+        if self.s.pk3_power {
+            let mut volts = self.s.pk3_volts.get(&name).copied().unwrap_or(nominal).clamp(min, max);
+            // El PICkit 3 recibe el voltaje en octavos de voltio.
+            let slider = egui::Slider::new(&mut volts, min..=max).step_by(0.125).suffix(" V").text("VDD");
+            if ui.add(slider).changed() {
+                if volts == nominal {
+                    self.s.pk3_volts.remove(&name);
+                } else {
+                    self.s.pk3_volts.insert(name.clone(), volts);
+                }
+                self.s.save();
+            }
+            if volts < erase_min {
+                note(ui, &tf!("Para borrar y programar, al menos {} V", "To erase and program, at least {} V", erase_min), BAD);
+            }
+        }
+        note(
+            ui,
+            &tf!(
+                "{name}: VDD {min} a {max} V · VPP {vpp} V",
+                "{name}: VDD {min} to {max} V · VPP {vpp} V",
+                name = name,
+                min = min,
+                max = max,
+                vpp = vpp
+            ),
+            GRAY,
+        );
+    }
+
+    fn programmer_choice(&mut self, ui: &mut egui::Ui, name: &str) {
+        if ui.radio(self.s.programmer == name, name).clicked() && self.s.programmer != name {
+            self.s.programmer = name.into();
+            // Lo que respondió el programador anterior ya no vale.
+            self.board = None;
+            self.s.save();
+            ui.close_menu();
+        }
+    }
+
     /// Franja de indicadores: programador, driver y último firmware.
     fn indicators(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Cada tarjeta tiene su parte fija del ancho: así ninguna aplasta a las demás. Lo que no
@@ -1044,7 +1215,7 @@ impl App {
                 .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(total * part - 20.0);
+                        ui.set_width((total * part - 20.0).max(0.0));
                         ui.set_min_height(58.0);
                         ui.spacing_mut().item_spacing.y = 3.0;
                         add(ui);
@@ -1066,23 +1237,25 @@ impl App {
                 ui.horizontal(|ui| {
                     let (color, title) = match (&self.board, self.presence.present) {
                         (Some(_), true) if self.s.simulate => {
-                            (Color32::from_rgb(0x30, 0x80, 0xD0), t!("Simulador listo", "Simulator ready"))
+                            (Color32::from_rgb(0x30, 0x80, 0xD0), t!("simulador listo", "simulator ready"))
                         }
-                        (Some(_), true) => (Color32::from_rgb(0x10, 0xA0, 0x30), t!("K150 conectado y listo", "K150 connected and ready")),
-                        (None, true) if busy => {
-                            (Color32::from_rgb(0xE0, 0xA0, 0x10), t!("K150 conectado, comprobando...", "K150 connected, checking..."))
-                        }
-                        (None, true) => (
-                            Color32::from_rgb(0xE0, 0xA0, 0x10),
-                            t!("Adaptador conectado, sin confirmar", "Adapter connected, not confirmed"),
-                        ),
-                        (_, false) => (Color32::from_rgb(0xC0, 0x20, 0x20), t!("K150 no detectado", "K150 not found")),
+                        (Some(_), true) => (Color32::from_rgb(0x10, 0xA0, 0x30), t!("conectado y listo", "connected and ready")),
+                        (None, true) if busy => (Color32::from_rgb(0xE0, 0xA0, 0x10), t!("comprobando...", "checking...")),
+                        (None, true) => (Color32::from_rgb(0xE0, 0xA0, 0x10), t!("sin confirmar", "not confirmed")),
+                        (_, false) => (Color32::from_rgb(0xC0, 0x20, 0x20), t!("no detectado", "not found")),
                     };
                     dot(ui, color);
+                    // El nombre del programador en uso es también el botón para cambiarlo.
+                    let name = RichText::new(format!("{} {}", self.s.programmer, egui_phosphor::regular::CARET_DOWN)).strong().color(DARK);
+                    ui.add_enabled_ui(!busy, |ui| {
+                        ui.menu_button(name, |ui| self.programmer_choices(ui))
+                            .response
+                            .on_hover_text(t!("Cambiar el tipo de programador", "Change the programmer type"));
+                    });
                     ui.add(egui::Label::new(RichText::new(title).strong().color(DARK)).truncate());
                 });
                 ui.horizontal(|ui| {
-                    let text_w = ui.available_width() - 98.0;
+                    let text_w = (ui.available_width() - 98.0).max(0.0);
                     ui.vertical(|ui| {
                         ui.set_width(text_w);
                         ui.spacing_mut().item_spacing.y = 1.0;
@@ -1120,6 +1293,8 @@ impl App {
                     });
                     let mode = if self.s.simulate {
                         t!("Simulador", "Simulator").to_string()
+                    } else if self.s.pk3() {
+                        "PICkit 3 (ICSP)".to_string()
                     } else if self.s.usb_direct {
                         t!("USB directo", "Direct USB").to_string()
                     } else {
@@ -1133,7 +1308,7 @@ impl App {
                         && ((self.s.usb_direct && !current_winusb) || (!self.s.usb_direct && current_winusb));
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tf!("Conexión: {mode}", "Connection: {mode}", mode = mode)).size(12.0).color(DARK));
-                        let (mark, color) = if ok { ("✔", OKGREEN) } else { ("✖", BAD) };
+                        let (mark, color) = if ok { (egui_phosphor::regular::CHECK_CIRCLE, OKGREEN) } else { (egui_phosphor::regular::X_CIRCLE, BAD) };
                         ui.label(RichText::new(mark).color(color)).on_hover_text(&text);
                         let installing = self.driver_rx.is_some();
                         let want_winusb = self.s.usb_direct;
@@ -1152,7 +1327,9 @@ impl App {
                             t!("Corregir...", "Fix...")
                         };
                         let b = egui::Button::new(RichText::new(label).color(if ok { DARK } else { BAD }));
-                        if ui
+                        // El asistente de controlador es solo para el adaptador del K150.
+                        if !self.s.pk3()
+                            && ui
                             .add_enabled(!busy && !installing, b)
                             .on_hover_text(t!(
                                 "Asistente para elegir el driver de Windows y la conexión de la app",
@@ -1215,7 +1392,7 @@ impl App {
                                 .file_name()
                                 .map(|n| n.to_string_lossy().to_string())
                                 .unwrap_or_else(|| p.path.clone());
-                            let (mark, color) = if p.ok { ("✔", OKGREEN) } else { ("✖", BAD) };
+                            let (mark, color) = if p.ok { (egui_phosphor::regular::CHECK_CIRCLE, OKGREEN) } else { (egui_phosphor::regular::X_CIRCLE, BAD) };
                             let text = tf!(
                                 "Grabado: {mark} {name} en {} · {}",
                                 "Written: {mark} {name} to {} · {}",
@@ -1259,6 +1436,7 @@ impl App {
                     self.status = t;
                 }
                 Msg::Log(t) => self.push_log(t, DARK),
+                Msg::IdMismatch(read) => self.id_mismatch = Some(read),
                 Msg::Done(name, res, secs) => {
                     self.busy = None;
                     self.rx = None;
@@ -1306,6 +1484,7 @@ impl App {
                             self.status = format!("{name}: error");
                             self.progress = 0.0;
                             self.push_log(format!("{name}: {e}"), BAD);
+                            self.ask_about_chip_id();
                         }
                     }
                     return;
@@ -1462,32 +1641,29 @@ impl App {
                 }
                 ui.separator();
                 ui.menu_button(t!("Tipo de programador", "Programmer type"), |ui| {
-                    for p in ["K128", "K149-A", "K149-B", "K150", "K182"] {
-                        if ui.radio(self.s.programmer == p, p).clicked() {
-                            self.s.programmer = p.into();
+                    self.programmer_choices(ui);
+                });
+                // Lo que sigue es de la placa K150.
+                if !self.s.pk3() {
+                    ui.menu_button(t!("Polaridad de reinicio", "Reset polarity"), |ui| {
+                        if ui.radio(self.s.dtr_positive, t!("Positiva", "Positive")).clicked() {
+                            self.s.dtr_positive = true;
                             self.s.save();
-                            ui.close_menu();
                         }
+                        if ui.radio(!self.s.dtr_positive, t!("Negativa", "Negative")).clicked() {
+                            self.s.dtr_positive = false;
+                            self.s.save();
+                        }
+                    });
+                    if ui.button(t!("Voltajes y tiempos...", "Voltages and timing...")).clicked() {
+                        ui.close_menu();
+                        self.show_power = true;
                     }
-                });
-                ui.menu_button(t!("Polaridad de reinicio", "Reset polarity"), |ui| {
-                    if ui.radio(self.s.dtr_positive, t!("Positiva", "Positive")).clicked() {
-                        self.s.dtr_positive = true;
-                        self.s.save();
+                    if ui.button(t!("Puerto...", "Port...")).clicked() {
+                        ui.close_menu();
+                        self.ports = protocol::list_ports_detailed();
+                        self.show_port = true;
                     }
-                    if ui.radio(!self.s.dtr_positive, t!("Negativa", "Negative")).clicked() {
-                        self.s.dtr_positive = false;
-                        self.s.save();
-                    }
-                });
-                if ui.button(t!("Voltajes y tiempos...", "Voltages and timing...")).clicked() {
-                    ui.close_menu();
-                    self.show_power = true;
-                }
-                if ui.button(t!("Puerto...", "Port...")).clicked() {
-                    ui.close_menu();
-                    self.ports = protocol::list_ports_detailed();
-                    self.show_port = true;
                 }
                 if ui.checkbox(&mut self.s.simulate, t!("Usar programador simulado", "Use simulated programmer")).changed() {
                     self.s.save();
@@ -1622,7 +1798,7 @@ impl App {
     /// Selector de idioma: automático (el de Windows), español o inglés.
     fn language_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         use crate::i18n::Lang;
-        ui.menu_button("🌐 Idioma · Language", |ui| {
+        ui.menu_button(format!("{} Idioma · Language", egui_phosphor::regular::GLOBE), |ui| {
             let pack = crate::i18n::active_pack();
             let current = if pack.is_some() { None } else { crate::i18n::choice() };
             let options = [
@@ -1659,96 +1835,167 @@ impl App {
     }
 
     fn buttons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        use egui_phosphor::regular as ph;
         let idle = self.busy.is_none();
-        let size = Vec2::new(ui.available_width(), 34.0);
-        let big = |ui: &mut egui::Ui, icon: &str, text: &str, color: Color32, enabled: bool, hint: &str| -> bool {
-            let b = egui::Button::new(RichText::new(format!("{icon}  {text}")).size(15.0).color(if enabled { color } else { GRAY }))
+        ui.spacing_mut().item_spacing.y = 3.0;
+        let size = Vec2::new(ui.available_width(), 32.0);
+        // `primary`: botón relleno de color (la acción principal); los demás son neutros con el icono en color.
+        let big = |ui: &mut egui::Ui, icon: &str, text: &str, color: Color32, enabled: bool, primary: bool, hint: &str| -> bool {
+            let fg = if !enabled {
+                GRAY
+            } else if primary {
+                Color32::WHITE
+            } else {
+                color
+            };
+            let mut job = egui::text::LayoutJob::default();
+            job.append(
+                icon,
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::proportional(18.0),
+                    color: fg,
+                    valign: egui::Align::Center,
+                    ..Default::default()
+                },
+            );
+            job.append(
+                text,
+                8.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::proportional(14.5),
+                    color: if primary && enabled {
+                        fg
+                    } else if enabled {
+                        DARK
+                    } else {
+                        GRAY
+                    },
+                    valign: egui::Align::Center,
+                    ..Default::default()
+                },
+            );
+            let b = egui::Button::new(job)
+                .wrap_mode(egui::TextWrapMode::Truncate)
                 .min_size(size)
-                .fill(SILVER)
-                .stroke(Stroke::new(1.0_f32, GRAY));
+                .fill(if primary && enabled { color } else { SILVER })
+                .stroke(Stroke::new(1.0_f32, if primary && enabled { color } else { GRAY }));
             ui.add_enabled(enabled, b).on_hover_text(hint).clicked()
         };
+        let blue = Color32::from_rgb(0x24, 0x57, 0xA6);
         ui.add_space(4.0);
         if big(
             ui,
-            "★",
+            ph::MAGIC_WAND,
             t!("Asistente", "Wizard"),
-            Color32::from_rgb(0x24, 0x57, 0xA6),
+            blue,
             idle,
+            false,
             t!("Grabar un PIC paso a paso", "Program a PIC step by step"),
         ) {
             self.open_wizard(wizard::Kind::Burn);
         }
-        ui.add_space(4.0);
-        if big(ui, "▶", t!("Programar", "Program"), Color32::from_rgb(0xA0, 0x00, 0x00), idle, t!("Programar el chip", "Program the chip"))
-        {
+        ui.add_space(6.0);
+        if big(
+            ui,
+            ph::LIGHTNING,
+            t!("Programar", "Program"),
+            Color32::from_rgb(0xA0, 0x00, 0x00),
+            idle,
+            true,
+            t!("Programar el chip", "Program the chip"),
+        ) {
             self.start(ctx, Op::Program(self.image.clone(), self.program_options()));
         }
-        if big(ui, "⬇", t!("Leer", "Read"), NAVY, idle, t!("Leer el chip", "Read the chip")) {
+        if big(ui, ph::DOWNLOAD_SIMPLE, t!("Leer", "Read"), NAVY, idle, false, t!("Leer el chip", "Read the chip")) {
             self.start(ctx, Op::Read);
         }
         if big(
             ui,
-            "✔",
+            ph::CHECK_CIRCLE,
             t!("Verificar HEX", "Verify HEX"),
             OKGREEN,
             idle,
+            false,
             t!("Comparar el chip con la memoria", "Compare the chip with memory"),
         ) {
             self.start(ctx, Op::Verify(self.image.clone()));
         }
         if big(
             ui,
-            "✖",
+            ph::ERASER,
             t!("Borrar", "Erase"),
             Color32::from_rgb(0x90, 0x40, 0x00),
             idle,
+            false,
             t!("Borrar o comprobar borrado", "Erase or check that it is erased"),
         ) {
             self.show_erase = true;
         }
         if big(
             ui,
-            "□",
+            ph::CPU,
             t!("Verificar PIC", "Verify PIC"),
             DARK,
             idle,
+            false,
             t!("Comprobar si el chip está en blanco", "Check whether the chip is blank"),
         ) {
             self.start(ctx, Op::Blank);
         }
-        ui.add_space(8.0);
-        if big(ui, "📂", t!("Cargar", "Load"), DARK, idle, t!("Cargar un archivo HEX", "Load a HEX file")) {
+        ui.add_space(4.0);
+        ui.separator();
+        ui.add_space(4.0);
+        if big(ui, ph::FOLDER_OPEN, t!("Cargar", "Load"), DARK, idle, false, t!("Cargar un archivo HEX", "Load a HEX file")) {
             if let Some(p) = rfd::FileDialog::new().add_filter(t!("Archivo HEX", "HEX file"), &["hex", "HEX"]).pick_file() {
                 self.load_hex(p);
             }
         }
-        if big(ui, "💾", t!("Guardar", "Save"), DARK, true, t!("Guardar la memoria en un HEX", "Save memory to a HEX file")) {
+        if big(
+            ui,
+            ph::FLOPPY_DISK,
+            t!("Guardar", "Save"),
+            DARK,
+            true,
+            false,
+            t!("Guardar la memoria en un HEX", "Save memory to a HEX file"),
+        ) {
             self.save_hex();
         }
-        if big(ui, "⏱", "CALIB", DARK, idle, t!("Leer o escribir OSCAL", "Read or write OSCAL")) {
-            self.show_cal = true;
+        if big(ui, ph::ARROW_CLOCKWISE, t!("Recargar", "Reload"), DARK, idle, false, t!("Recargar el archivo HEX", "Reload the HEX file")) {
+            self.reload();
         }
-        if big(ui, "⚙", t!("Fusibles", "Fuses"), DARK, true, t!("Editar fusibles", "Edit fuses")) {
+        if big(ui, ph::GIT_MERGE, t!("Fusionar", "Merge"), DARK, idle, false, t!("Fusionar otro archivo HEX", "Merge another HEX file")) {
+            self.merge_hex();
+        }
+        ui.add_space(4.0);
+        ui.separator();
+        ui.add_space(4.0);
+        if big(ui, ph::SLIDERS_HORIZONTAL, t!("Fusibles", "Fuses"), DARK, true, false, t!("Editar fusibles", "Edit fuses")) {
             self.sync_fuse_text();
             self.show_fuses = true;
         }
-        if big(ui, "⟳", t!("Recargar", "Reload"), DARK, idle, t!("Recargar el archivo HEX", "Reload the HEX file")) {
-            self.reload();
+        if big(ui, ph::GAUGE, "CALIB", DARK, idle, false, t!("Leer o escribir OSCAL", "Read or write OSCAL")) {
+            self.show_cal = true;
         }
-        if big(ui, "✚", t!("Fusionar", "Merge"), DARK, idle, t!("Fusionar otro archivo HEX", "Merge another HEX file")) {
-            self.merge_hex();
-        }
-        if big(ui, "ℹ", t!("Info chip", "Chip info"), DARK, idle, t!("Leer el ID y los fusibles del chip", "Read the chip ID and fuses"))
-        {
+        if big(
+            ui,
+            ph::INFO,
+            t!("Info chip", "Chip info"),
+            DARK,
+            idle,
+            false,
+            t!("Leer el ID y los fusibles del chip", "Read the chip ID and fuses"),
+        ) {
             self.start(ctx, Op::Info);
         }
         if big(
             ui,
-            "🔌",
+            ph::PLUGS,
             "ICSP",
             DARK,
             true,
+            false,
             t!("Dónde conectar los cables para grabar el PIC en su circuito", "Where to connect the wires to program the PIC in circuit"),
         ) {
             self.show_icsp = true;
@@ -1776,7 +2023,15 @@ impl App {
             self.favs_search = (f.clone(), self.favs.clone());
         }
         let favs = if searching { &self.favs_search.1 } else { &self.favs };
-        let groups = favorites::groups(&self.chips, favs, &f, show_hidden);
+        let mut groups = favorites::groups(&self.chips, favs, &f, show_hidden);
+        // Con el PICkit 3 solo se ofrecen los chips que admite.
+        let only_pk3 = self.s.pk3() && !self.s.simulate;
+        if only_pk3 {
+            for (_, chips) in &mut groups {
+                chips.retain(|&i| crate::pk3_device::algorithm(&self.chips[i].name).is_some());
+            }
+            groups.retain(|(_, chips)| !chips.is_empty());
+        }
         // Un favorito sale en dos grupos: se cuenta una vez.
         let total = groups.iter().flat_map(|(_, v)| v).collect::<std::collections::HashSet<_>>().len();
         let current_group = favorites::own_group(self.chip());
@@ -1796,9 +2051,17 @@ impl App {
                     ui.set_width(width);
                     let search = ui.add(
                         egui::TextEdit::singleline(&mut self.chip_filter)
-                            .hint_text(t!("🔍 buscar (ej. 16F88, 12F6, 18F45)", "🔍 search (e.g. 16F88, 12F6, 18F45)"))
+                            .hint_text(format!(
+                                "{} {}",
+                                egui_phosphor::regular::MAGNIFYING_GLASS,
+                                t!("buscar (ej. 16F88, 12F6, 18F45)", "search (e.g. 16F88, 12F6, 18F45)")
+                            ))
                             .desired_width(f32::INFINITY),
                     );
+                    if only_pk3 {
+                        let text = t!("Solo los PIC que admite el PICkit 3", "Only the PICs the PICkit 3 supports");
+                        ui.label(RichText::new(text).size(11.0).color(GRAY));
+                    }
                     if self.chip_popup_focus {
                         search.request_focus();
                         self.chip_popup_focus = false;
@@ -1968,7 +2231,7 @@ impl App {
         }
         ui.horizontal(|ui| {
             if ui
-                .small_button(t!("➕ Nuevo", "➕ New"))
+                .small_button(format!("{} {}", egui_phosphor::regular::PLUS, t!("Nuevo", "New")))
                 .on_hover_text(t!(
                     "Añadir un PIC que la lista no tiene (copia este como base)",
                     "Add a PIC missing from the list (copies this one)"
@@ -1978,7 +2241,7 @@ impl App {
                 self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
             }
             if ui
-                .small_button(t!("✏ Editar", "✏ Edit"))
+                .small_button(format!("{} {}", egui_phosphor::regular::PENCIL_SIMPLE, t!("Editar", "Edit")))
                 .on_hover_text(t!(
                     "Cambiar los parámetros de grabado de este chip (también los ocultos). Se guarda como versión propia",
                     "Change this chip's programming parameters (hidden ones too). Saved as your own version"
@@ -1988,7 +2251,7 @@ impl App {
                 self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), false));
             }
             if ui
-                .small_button(t!("✚ Duplicar", "✚ Duplicate"))
+                .small_button(format!("{} {}", egui_phosphor::regular::COPY, t!("Duplicar", "Duplicate")))
                 .on_hover_text(t!("Crear otro chip a partir de este", "Create another chip from this one"))
                 .clicked()
             {
@@ -1997,9 +2260,11 @@ impl App {
         });
         let chip = self.chip().clone();
         ui.add_space(2.0);
-        let icsp =
-            egui::Button::new(RichText::new(t!("🔌 Ver conexión ICSP", "🔌 Show ICSP wiring")).color(Color32::from_rgb(0x24, 0x57, 0xA6)))
-                .fill(Color32::WHITE);
+        let icsp = egui::Button::new(
+            RichText::new(format!("{} {}", egui_phosphor::regular::PLUGS, t!("Ver conexión ICSP", "Show ICSP wiring")))
+                .color(Color32::from_rgb(0x24, 0x57, 0xA6)),
+        )
+        .fill(Color32::WHITE);
         if ui
             .add_sized([w, 26.0], icsp)
             .on_hover_text(t!("Dónde va cada cable del conector ICSP en este PIC", "Where each ICSP wire goes on this PIC"))
@@ -2051,7 +2316,16 @@ impl App {
             }
         });
         ui.add_space(6.0);
-        draw_socket(ui, &chip, self.icsp_mode);
+        if self.s.pk3() && !self.s.simulate {
+            // El dibujo del zócalo y el conector son los de la placa K150.
+            ui.label(RichText::new(t!("PICkit 3 por ICSP", "PICkit 3 over ICSP")).strong());
+            ui.label(t!(
+                "Patas 1 a 5 del PICkit 3: MCLR, VDD, VSS, PGD (RB7) y PGC (RB6).",
+                "PICkit 3 pins 1 to 5: MCLR, VDD, VSS, PGD (RB7) and PGC (RB6)."
+            ));
+        } else {
+            draw_socket(ui, &chip, self.icsp_mode);
+        }
         ui.add_space(4.0);
         ui.label(RichText::new(tf!("Lista: {}", "List: {}", short(&self.chips_source, 38))).size(11.0).color(GRAY));
     }
@@ -2072,7 +2346,11 @@ impl App {
             ui.add_space(12.0);
             self.ro_rw_toggle(ui, compact);
             if ui
-                .small_button(if compact { "📝 Editor…" } else { t!("📝 Editor de código…", "📝 Code editor…") })
+                .small_button(format!(
+                    "{} {}",
+                    egui_phosphor::regular::NOTE_PENCIL,
+                    if compact { "Editor…" } else { t!("Editor de código…", "Code editor…") }
+                ))
                 .on_hover_text(t!(
                     "Tablas de ROM y EEPROM (también con doble clic en el visor)",
                     "ROM and EEPROM tables (also by double-clicking the viewer)"
@@ -2504,34 +2782,59 @@ impl App {
             }
         }
         if self.show_erase {
-            let mut open = true;
             let mut go = None;
-            egui::Window::new(t!("Borrar", "Erase")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-                ui.radio_value(&mut self.erase_chip, false, t!("Comprobar borrado (blank check)", "Check that it is erased (blank check)"));
-                ui.radio_value(&mut self.erase_chip, true, t!("Borrar el chip", "Erase the chip"));
-                if !chip.flash {
-                    ui.label(
-                        RichText::new(t!(
-                            "Este chip no es Flash: solo se puede comprobar",
-                            "This chip is not Flash: it can only be checked"
-                        ))
-                        .color(BAD),
-                    );
-                }
-                ui.horizontal(|ui| {
-                    if ui.button(t!("Aceptar", "OK")).clicked() {
-                        go = Some(if self.erase_chip { Op::Erase } else { Op::Blank });
-                    }
-                    if ui.button(t!("Cancelar", "Cancel")).clicked() {
-                        self.show_erase = false;
-                    }
-                });
+            let mut cancel = false;
+            let erase_chip = std::cell::Cell::new(self.erase_chip);
+            let flash = chip.flash;
+            message_modal(ctx, "erase_modal").show(ctx, |ui| {
+                message_card(
+                    ui,
+                    if erase_chip.get() { Tone::Danger } else { Tone::Info },
+                    t!("Borrar", "Erase"),
+                    |ui| {
+                        let mut v = erase_chip.get();
+                        ui.radio_value(&mut v, false, t!("Comprobar borrado (blank check)", "Check that it is erased (blank check)"));
+                        ui.radio_value(&mut v, true, t!("Borrar el chip", "Erase the chip"));
+                        erase_chip.set(v);
+                        if v {
+                            ui.label(
+                                RichText::new(t!(
+                                    "Se pierde todo lo que tenga el chip (programa, EEPROM y fusibles).",
+                                    "Everything on the chip is lost (program, EEPROM and fuses)."
+                                ))
+                                .color(GRAY),
+                            );
+                        }
+                        if !flash {
+                            ui.label(
+                                RichText::new(t!(
+                                    "Este chip no es Flash: solo se puede comprobar",
+                                    "This chip is not Flash: it can only be checked"
+                                ))
+                                .color(BAD),
+                            );
+                        }
+                    },
+                    |ui| {
+                        if dialog_button(ui, t!("Cancelar", "Cancel"), None).clicked() {
+                            cancel = true;
+                        }
+                        let (label, tone) =
+                            if erase_chip.get() { (t!("Borrar", "Erase"), Tone::Danger) } else { (t!("Comprobar", "Check"), Tone::Info) };
+                        if dialog_button(ui, label, Some(tone)).clicked() {
+                            go = Some(if erase_chip.get() { Op::Erase { check_id: true } } else { Op::Blank });
+                        }
+                    },
+                );
             });
+            self.erase_chip = erase_chip.get();
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                cancel = true;
+            }
             if let Some(op) = go {
                 self.show_erase = false;
                 self.start(ctx, op);
-            }
-            if !open {
+            } else if cancel {
                 self.show_erase = false;
             }
         }
@@ -2652,9 +2955,7 @@ impl App {
                 .default_size([720.0, 500.0])
                 .show(ctx, |ui| {
                     readable_dialog(ui);
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(crate::pl2303::guide()).line_height(Some(21.0))).wrap());
-                    });
+                    doc_scroll(ui, |ui| doc_view(ui, crate::pl2303::guide()));
                 });
             self.show_driver_guide = open;
         }
@@ -2665,59 +2966,101 @@ impl App {
                 .default_size([760.0, 540.0])
                 .show(ctx, |ui| {
                     readable_dialog(ui);
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(crate::notes::text()).line_height(Some(21.0))).wrap());
-                    });
+                    doc_scroll(ui, |ui| doc_view(ui, crate::notes::text()));
                 });
             self.show_notes = open;
         }
         if self.show_protocol {
             let mut open = true;
-            egui::Window::new(t!("Protocolo", "Protocol")).open(&mut open).collapsible(false).show(ctx, |ui| {
-                ui.label(t!(
-                    "Protocolo serie P18A del firmware K150 (8N1, reinicio por DTR).",
-                    "P18A serial protocol of the K150 firmware (8N1, DTR reset)."
-                ));
-                ui.label(t!(
-                    "Al reiniciar la placa envía 'B' y el tipo de firmware (3 = K150).",
-                    "On reset the board sends 'B' and the firmware type (3 = K150)."
-                ));
-                ui.label(t!(
-                    "Cada operación: 'P' › 'P', configurar chip (3) › 'I', voltajes (4) › 'V',",
-                    "Each operation: 'P' › 'P', configure chip (3) › 'I', voltages on (4) › 'V',"
-                ));
-                ui.label(t!(
-                    "comando, voltajes apagados (5) › 'v' y salir (1) › 'Q'.",
-                    "command, voltages off (5) › 'v' and quit (1) › 'Q'."
-                ));
-                ui.label(tf!(
-                    "Programador elegido: {}  •  {} a {} baudios",
-                    "Selected programmer: {}  •  {} at {} baud",
-                    self.s.programmer,
-                    self.s.port,
-                    self.s.baud
-                ));
+            egui::Window::new(t!("Protocolo", "Protocol")).open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
+                readable_dialog(ui);
+                doc_scroll(ui, |ui| {
+                    ui.label(RichText::new(t!("Protocolo serie P18A", "P18A serial protocol")).size(22.0).strong().color(NAVY));
+                    ui.separator();
+                    ui.add(
+                        egui::Label::new(t!(
+                            "Protocolo del firmware K150 (8N1, reinicio por DTR).",
+                            "K150 firmware protocol (8N1, DTR reset)."
+                        ))
+                        .wrap(),
+                    );
+                    ui.add(
+                        egui::Label::new(t!(
+                            "Al reiniciar la placa envía 'B' y el tipo de firmware (3 = K150).",
+                            "On reset the board sends 'B' and the firmware type (3 = K150)."
+                        ))
+                        .wrap(),
+                    );
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(t!("Cada operación", "Each operation")).strong());
+                    for step in [
+                        t!("'P' › 'P'", "'P' › 'P'"),
+                        t!("configurar chip (3) › 'I'", "configure chip (3) › 'I'"),
+                        t!("voltajes (4) › 'V'", "voltages on (4) › 'V'"),
+                        t!("comando", "command"),
+                        t!("voltajes apagados (5) › 'v'", "voltages off (5) › 'v'"),
+                        t!("salir (1) › 'Q'", "quit (1) › 'Q'"),
+                    ] {
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(14.0);
+                            ui.label(RichText::new("•").color(NAVY).strong());
+                            ui.add(egui::Label::new(RichText::new(step).monospace().size(14.0)).wrap());
+                        });
+                    }
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add(
+                        egui::Label::new(tf!(
+                            "Programador elegido: {}  •  {} a {} baudios",
+                            "Selected programmer: {}  •  {} at {} baud",
+                            self.s.programmer,
+                            self.s.port,
+                            self.s.baud
+                        ))
+                        .wrap(),
+                    );
+                });
             });
             self.show_protocol = open;
         }
         if self.show_about {
             let mut open = true;
-            egui::Window::new(t!("Acerca de", "About")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-                ui.label(RichText::new(format!("PicBrnCraft {}", version_label())).size(20.0).strong());
-                ui.label(t!(
-                    "Programador de microcontroladores PIC para placas K150 y compatibles.",
-                    "PIC microcontroller programmer for K150 and compatible boards."
-                ));
-                ui.label(t!(
-                    "Habla directo con la placa (protocolo P18A); no necesita MicroBrn.",
-                    "Talks to the board directly (P18A protocol); MicroBrn is not needed."
-                ));
-                ui.label(tf!("Lista de chips propia: {}", "App chip list: {}", crate::chipdb::own_db_path().display()));
-                ui.label(t!(
-                    "También se usa desde la línea de comandos: PicBrnCraft cli help",
-                    "It also works from the command line: PicBrnCraft cli help"
-                ));
-            });
+            egui::Window::new(t!("Acerca de", "About")).open(&mut open).collapsible(false).resizable(false).default_width(460.0).show(
+                ctx,
+                |ui| {
+                    readable_dialog(ui);
+                    egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 18)).show(ui, |ui| {
+                        ui.label(RichText::new(format!("PicBrnCraft {}", version_label())).size(24.0).strong().color(NAVY));
+                        ui.separator();
+                        ui.add(
+                            egui::Label::new(t!(
+                                "Programador de microcontroladores PIC para placas K150 y compatibles.",
+                                "PIC microcontroller programmer for K150 and compatible boards."
+                            ))
+                            .wrap(),
+                        );
+                        ui.add(
+                            egui::Label::new(t!(
+                                "Habla directo con la placa (protocolo P18A); no necesita MicroBrn.",
+                                "Talks to the board directly (P18A protocol); MicroBrn is not needed."
+                            ))
+                            .wrap(),
+                        );
+                        ui.add_space(6.0);
+                        ui.add(
+                            egui::Label::new(tf!("Lista de chips propia: {}", "App chip list: {}", crate::chipdb::own_db_path().display()))
+                                .wrap(),
+                        );
+                        ui.add(
+                            egui::Label::new(t!(
+                                "También se usa desde la línea de comandos: PicBrnCraft cli help",
+                                "It also works from the command line: PicBrnCraft cli help"
+                            ))
+                            .wrap(),
+                        );
+                    });
+                },
+            );
             self.show_about = open;
         }
     }
@@ -2933,6 +3276,8 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     let port_txt = if self.s.simulate {
                         t!("SIMULADOR", "SIMULATOR").to_string()
+                    } else if self.s.pk3() {
+                        "USB HID".to_string()
                     } else if self.s.usb_direct {
                         "USB PL2303".to_string()
                     } else {
@@ -2948,7 +3293,7 @@ impl eframe::App for App {
                     }
                     ui.label(RichText::new(format!(" {} ", self.s.programmer)).monospace().background_color(PANEL));
                     ui.label(
-                        RichText::new(if self.icsp_mode { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
+                        RichText::new(if self.icsp_mode || self.s.pk3() { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
                             .monospace()
                             .background_color(PANEL),
                     );
@@ -3025,6 +3370,7 @@ impl eframe::App for App {
         self.code_editor_window(ctx);
         self.fuse_info_window(ctx);
         self.config2_window(ctx);
+        self.chip_id_window(ctx);
         self.icsp_window(ctx);
         crate::splash::overlay(ctx);
         self.take_screenshot(ctx);
@@ -3064,6 +3410,89 @@ fn short(s: &str, n: usize) -> String {
     }
 }
 
+/// Tono de un cuadro de mensaje: decide el color de la cabecera, el icono y el botón principal.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Tone {
+    Info,
+    Warn,
+    Danger,
+}
+
+impl Tone {
+    fn color(self) -> Color32 {
+        match self {
+            Tone::Info => NAVY,
+            Tone::Warn => Color32::from_rgb(0xB8, 0x55, 0x00),
+            Tone::Danger => BAD,
+        }
+    }
+    fn tint(self) -> Color32 {
+        match self {
+            Tone::Info => Color32::from_rgb(0xDC, 0xE3, 0xF3),
+            Tone::Warn => Color32::from_rgb(0xFA, 0xE8, 0xD0),
+            Tone::Danger => Color32::from_rgb(0xF5, 0xD9, 0xD6),
+        }
+    }
+    fn icon(self) -> &'static str {
+        if self == Tone::Info {
+            "ℹ"
+        } else {
+            "⚠"
+        }
+    }
+}
+
+/// Botón de un cuadro de mensaje: con `Some(tono)` es el principal (relleno de color), sin tono el neutro.
+pub(crate) fn dialog_button(ui: &mut egui::Ui, text: &str, tone: Option<Tone>) -> egui::Response {
+    let b = match tone {
+        Some(t) => egui::Button::new(RichText::new(text).strong().color(Color32::WHITE)).fill(t.color()),
+        None => egui::Button::new(text),
+    };
+    ui.add(b.min_size(Vec2::new(112.0, 32.0)))
+}
+
+/// Cuadro de mensaje con un diseño común: cabecera de color con icono y título, cuerpo con margen y
+/// pie con los botones a la derecha. En `buttons` se agrega primero el botón de la derecha (el neutro,
+/// «Cancelar») y luego el de la acción.
+fn message_card(ui: &mut egui::Ui, tone: Tone, title: &str, body: impl FnOnce(&mut egui::Ui), buttons: impl FnOnce(&mut egui::Ui)) {
+    readable_dialog(ui);
+    let w = (ui.ctx().screen_rect().width() - 48.0).min(540.0);
+    let inner = w - 48.0;
+    let r = 6;
+    ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
+    egui::Frame::new()
+        .fill(tone.tint())
+        .corner_radius(egui::CornerRadius { nw: r, ne: r, sw: 0, se: 0 })
+        .inner_margin(egui::Margin::symmetric(24, 16))
+        .show(ui, |ui| {
+            ui.set_width(inner);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tone.icon()).size(28.0).color(tone.color()));
+                ui.add(egui::Label::new(RichText::new(title).size(20.0).strong().color(tone.color())).wrap());
+            });
+        });
+    let (line, _) = ui.allocate_exact_size(Vec2::new(w, 2.0), egui::Sense::hover());
+    ui.painter().rect_filled(line, 0.0, tone.color());
+    egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 18)).show(ui, |ui| {
+        ui.set_width(inner);
+        ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+        body(ui);
+    });
+    egui::Frame::new()
+        .fill(Color32::from_black_alpha(16))
+        .corner_radius(egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r })
+        .inner_margin(egui::Margin::symmetric(24, 12))
+        .show(ui, |ui| {
+            ui.set_width(inner);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+        });
+}
+
+/// Modal sin margen propio: el diseño de `message_card` lo pone todo.
+fn message_modal(ctx: &egui::Context, id: &str) -> egui::Modal {
+    egui::Modal::new(egui::Id::new(id)).frame(egui::Frame::popup(&ctx.style()).inner_margin(0.0))
+}
+
 fn readable_modal(ctx: &egui::Context, id: &str) -> egui::Modal {
     egui::Modal::new(egui::Id::new(id)).frame(egui::Frame::popup(&ctx.style()).inner_margin(16.0))
 }
@@ -3076,6 +3505,93 @@ fn readable_dialog(ui: &mut egui::Ui) {
     style.text_styles.insert(TextStyle::Body, FontId::proportional(16.0));
     style.text_styles.insert(TextStyle::Button, FontId::proportional(15.0));
     style.text_styles.insert(TextStyle::Heading, FontId::proportional(22.0));
+}
+
+/// Desplazable con margen interior para texto de ayuda: la barra queda en el borde de la
+/// ventana y el contenido respira a los lados en vez de quedar pegado.
+fn doc_scroll(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let max_h = (ui.ctx().screen_rect().height() - 120.0).max(240.0);
+    egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(max_h).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: 24, right: 24, top: 16, bottom: 20 }).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            add(ui);
+        });
+    });
+}
+
+/// Texto largo de ayuda con jerarquía: título, secciones numeradas (`1. …`), subtítulos
+/// (línea corta que acaba en «:»), viñetas, listas numeradas con sangría, tablas en
+/// monoespaciada y párrafos separados por las líneas en blanco del original.
+fn doc_view(ui: &mut egui::Ui, text: &str) {
+    ui.spacing_mut().item_spacing.y = 4.0;
+    let lines: Vec<&str> = text.lines().collect();
+    let has_title =
+        lines.len() > 1 && lines[1].trim().is_empty() && lines[0].chars().count() < 90 && !lines[0].trim_end().ends_with(['.', ':']);
+    let wrap = |ui: &mut egui::Ui, t: RichText| {
+        ui.add(egui::Label::new(t).wrap());
+    };
+    let mut in_list = false;
+    for (n, raw) in lines.iter().enumerate() {
+        let line = raw.trim_end();
+        let body = line.trim_start();
+        let indent = line.len() - body.len();
+        if body.is_empty() {
+            ui.add_space(8.0);
+            in_list = false;
+            continue;
+        }
+        if n == 0 && has_title {
+            wrap(ui, RichText::new(body).size(22.0).strong().color(NAVY));
+            ui.add_space(2.0);
+            ui.separator();
+            continue;
+        }
+        let digits = body.chars().take_while(|c| c.is_ascii_digit()).count();
+        let numbered = digits > 0 && body[digits..].starts_with(". ");
+        if indent == 0 && numbered {
+            ui.add_space(10.0);
+            wrap(ui, RichText::new(body).size(18.0).strong().color(NAVY));
+            ui.add_space(2.0);
+            in_list = false;
+        } else if indent == 0 && body.chars().count() < 70 && body.ends_with(':') && (n == 0 || lines[n - 1].trim().is_empty()) {
+            ui.add_space(4.0);
+            wrap(ui, RichText::new(body).strong());
+            in_list = false;
+        } else if indent >= 1 && (body.starts_with("• ") || numbered) {
+            let (mark, rest) = if numbered {
+                let cut = digits + 2;
+                (body[..cut].trim_end().to_string(), body[cut..].trim_start())
+            } else {
+                ("•".to_string(), body[body.find(' ').unwrap_or(1)..].trim_start())
+            };
+            ui.horizontal_top(|ui| {
+                ui.add_space(14.0);
+                ui.add_sized([22.0, 0.0], egui::Label::new(RichText::new(mark).color(NAVY).strong()));
+                ui.add(egui::Label::new(rest).wrap());
+            });
+            in_list = true;
+        } else if in_list && indent >= 2 {
+            ui.horizontal_top(|ui| {
+                ui.add_space(14.0 + 22.0 + ui.spacing().item_spacing.x);
+                ui.add(egui::Label::new(body).wrap());
+            });
+        } else if indent >= 1 && body.contains("  ") {
+            ui.horizontal_top(|ui| {
+                ui.add_space(14.0);
+                ui.add(egui::Label::new(RichText::new(body).monospace().size(14.0).color(DARK)).wrap());
+            });
+            in_list = false;
+        } else if indent >= 1 {
+            ui.horizontal_top(|ui| {
+                ui.add_space(14.0);
+                ui.add(egui::Label::new(body).wrap());
+            });
+            in_list = false;
+        } else {
+            wrap(ui, RichText::new(body));
+            in_list = false;
+        }
+    }
 }
 
 fn setup_style(ctx: &egui::Context) {

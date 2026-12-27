@@ -24,3 +24,25 @@ Es más seguro partir de un chip parecido.
 El chip aparece con ★. Si repite el nombre de uno de la lista base, lo reemplaza; con **Quitar cambios / eliminar** vuelve el original.
 
 > Un parámetro equivocado puede dañar el chip.
+
+## Importar desde un paquete DFP de Microchip
+
+Microchip publica un paquete por familia (`Microchip.PIC16Fxxx_DFP.*.atpack`, `PIC18Fxxxx`, `PIC18F-K`, `PIC12-16F1xxx`…: son zips con un `edc/PIC<chip>.PIC` por dispositivo). De ahí salen los datos que sí vienen en la hoja de datos: **ID, ROM, EEPROM, palabras de configuración con sus campos y opciones, y los tiempos de programación**. Lo propio de la placa (núcleo, modo de borrado, secuencia de encendido y zócalo) **no** está en el DFP.
+
+```powershell
+PicBrnCraft cli import-dfp RUTA --list --only 18F          # qué hay y si la placa puede programarlo
+PicBrnCraft cli import-dfp RUTA --chip 16F886 --socket 28Npin
+PicBrnCraft cli import-dfp RUTA --chip 18F2550 --like 18F4550 --save-user
+```
+
+`RUTA` es un `.atpack`, una carpeta con `.atpack` (o ya descomprimida) o un solo `.PIC`.
+
+- Núcleo, borrado y encendido se toman de `--like CHIP`, o de los chips de la lista que comparten la misma especificación de programación (`psid`) **solo si todos coinciden**. Sin plantilla el chip sale oculto (`INCLUDE=N`) y dice qué falta.
+- El encapsulado se da con `--socket`: el DFP solo trae los pines del encapsulado por defecto.
+- `ProgramDelay` sale de la espera más larga del DFP (pgm, cfg, eedata); es un estimado y sube el de la plantilla si queda corto.
+- Se **bloquean** (salen ocultos y no se guardan): chips con VDD máximo menor que los 5 V de la placa (todos los 18F-J y los `LF` de 3,3 V), sin entrada por alto voltaje en MCLR, y los 16F1xxx («enhanced mid-range»: el firmware P18A no tiene un núcleo para ellos, sus datos son solo de referencia).
+- Si el chip ya está en la lista **no se reemplaza**: se muestran las diferencias (ID, ROM, EEPROM, blanco y campos).
+- `FUSEblank` sale del valor «Default/Unprogrammed» del DFP, que es el de la tabla de bits de configuración de la hoja de datos (comprobado en los PIC18F2221/2321/4221/4321 con DS39689F). `chipdata.cid` pone en 1 todos los bits implementados en los 18F, lo que deja activos XINST y DEBUG.
+
+Nada de esto se probó contra la placa.
+

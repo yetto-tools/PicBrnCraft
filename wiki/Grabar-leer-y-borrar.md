@@ -22,6 +22,11 @@ Botón **Asistente**: elegir chip, elegir `.hex`, colocar el chip y **Grabar aho
 
 Elija el chip, **Cargar** el `.hex`, revise **Fusibles** y pulse **Programar**. Por defecto borra antes y verifica después.
 
+Antes de borrar o programar se comprueba el ID del chip del zócalo. Si no es el del chip elegido (o no se detecta ningún chip),
+no se toca nada y la ventana dice qué chip parece ser; puede elegir el correcto o seguir con «Programar de todos modos».
+Seguir con otro chip aplica la secuencia de voltajes y el algoritmo del elegido. Los chips sin ID (`ChipID=FFFF`) no se pueden
+comprobar.
+
 ## Leer y respaldar
 
 **Leer** y después **Guardar**. Respalde antes de borrar un chip cuyo programa no tenga. Con protección de código, lo leído no sirve como respaldo.

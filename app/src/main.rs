@@ -13,9 +13,12 @@
 mod i18n;
 
 mod builtin_chips;
+mod chip_blanks;
 mod chip_editor;
+mod chip_updates;
 mod chipdb;
 mod cli;
+mod dfp;
 mod diagnostics;
 mod drvinstall;
 mod favorites;
@@ -23,11 +26,14 @@ mod firmware;
 mod fonts;
 mod fusehelp;
 mod gui;
+mod hexdiff;
 mod hexfile;
 mod icon;
 mod icsp;
 mod notes;
 mod ops;
+mod pk3;
+mod pk3_device;
 mod pl2303;
 mod protocol;
 mod settings;

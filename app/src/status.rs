@@ -31,11 +31,12 @@ pub struct ProbeConfig {
     pub port: String,
     pub simulate: bool,
     pub usb_direct: bool,
+    pub pk3: bool,
 }
 
 impl ProbeConfig {
     pub fn from(s: &Settings) -> Self {
-        ProbeConfig { port: s.port.clone(), simulate: s.simulate, usb_direct: s.usb_direct }
+        ProbeConfig { port: s.port.clone(), simulate: s.simulate, usb_direct: s.usb_direct, pk3: s.pk3() }
     }
 }
 
@@ -48,7 +49,7 @@ pub struct Prober {
 impl Prober {
     pub fn probe(&mut self, cfg: &ProbeConfig) -> Presence {
         let mut p = self.probe_inner(cfg);
-        if !cfg.simulate {
+        if !cfg.simulate && !cfg.pk3 {
             p.adapter = find_adapter(cfg);
         }
         p
@@ -65,6 +66,16 @@ impl Prober {
             };
         }
         let usb = list_usb();
+        if cfg.pk3 {
+            let present = usb.iter().any(|d| d.vid == crate::pk3::VID && d.pid == crate::pk3::PID);
+            return Presence {
+                present,
+                label: if present { "PICkit 3".into() } else { t!("no hay ningún PICkit 3 conectado", "no PICkit 3 is connected").into() },
+                driver: if present { t!("HID del sistema", "system HID").into() } else { "—".into() },
+                driver_note: String::new(),
+                adapter: None,
+            };
+        }
         if cfg.usb_direct {
             let found = usb.iter().find(|d| d.vid == crate::pl2303::VID && crate::pl2303::PIDS.contains(&d.pid));
             return match found {

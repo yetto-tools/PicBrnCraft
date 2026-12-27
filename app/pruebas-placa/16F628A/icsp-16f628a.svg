@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1844 904" width="1844" height="904" role="img" aria-labelledby="t d">
+<title id="t">Grabar por ICSP — PIC16F628A en el K150</title><desc id="d">Conector ICSP del K150 · VPP a MCLR (pata 4) · PGD en RB7 (13) · PGC en RB6 (12) · PGM (RB4, 10) a GND</desc>
+<defs><radialGradient id="led" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fecaca"/><stop offset="0.45" stop-color="#ef4444"/><stop offset="1" stop-color="#b91c1c"/></radialGradient><linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e5e7eb"/><stop offset="1" stop-color="#9ca3af"/></linearGradient><linearGradient id="pcb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e40af"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient><linearGradient id="oro" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#b45309"/></linearGradient></defs>
+<rect width="100%" height="100%" fill="#f1f5f9"/>
+<text x="24.0" y="38.0" font-size="22" fill="#0f172a" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Grabar por ICSP — PIC16F628A en el K150</text>
+<text x="24.0" y="62.0" font-size="13.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Conector ICSP del K150 · VPP a MCLR (pata 4) · PGD en RB7 (13) · PGC en RB6 (12) · PGM (RB4, 10) a GND</text>
+<rect x="24.0" y="84.0" width="1196.0" height="536.0" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
+<g transform="translate(24 84)"><rect x="30.0" y="31.0" width="1136.0" height="7.0" rx="3" fill="#dc2626" stroke="none" stroke-width="0" />
+<text x="36.0" y="22.0" font-size="12" fill="#dc2626" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Riel VDD (VDD del conector ICSP)</text>
+<rect x="30.0" y="473.0" width="1136.0" height="7.0" rx="3" fill="#1f2937" stroke="none" stroke-width="0" />
+<text x="36.0" y="500.0" font-size="12" fill="#1f2937" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Riel GND (0 V)</text>
+<rect x="460.0" y="70.0" width="120.0" height="214.0" rx="5" fill="#111827" stroke="#000" stroke-width="1.5" />
+<path d="M511.0,70 a9,9 0 0 0 18,0" fill="#4b5563"/>
+<circle cx="472.0" cy="84.0" r="3.2" fill="#facc15" stroke="none" stroke-width="1"/>
+<text x="520.0" y="182.0" font-size="16" fill="#f8fafc" text-anchor="middle" font-weight="bold" font-family="Consolas, Menlo, monospace" >16F628A</text>
+<rect x="450.0" y="85.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="466.0" y="92.5" font-size="9" fill="#94a3b8" text-anchor="start" font-weight="normal" font-family="Consolas, Menlo, monospace" >1</text>
+<rect x="450.0" y="107.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="466.0" y="114.5" font-size="9" fill="#94a3b8" text-anchor="start" font-weight="normal" font-family="Consolas, Menlo, monospace" >2</text>
+<rect x="450.0" y="129.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="466.0" y="136.5" font-size="9" fill="#94a3b8" text-anchor="start" font-weight="normal" font-family="Consolas, Menlo, monospace" >3</text>
+<rect x="450.0" y="151.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="450.0" y="173.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="450.0" y="195.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="450.0" y="217.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="450.0" y="239.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="466.0" y="246.5" font-size="9" fill="#94a3b8" text-anchor="start" font-weight="normal" font-family="Consolas, Menlo, monospace" >8</text>
+<rect x="450.0" y="261.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="466.0" y="268.5" font-size="9" fill="#94a3b8" text-anchor="start" font-weight="normal" font-family="Consolas, Menlo, monospace" >9</text>
+<rect x="580.0" y="261.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="580.0" y="239.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="574.0" y="246.5" font-size="9" fill="#94a3b8" text-anchor="end" font-weight="normal" font-family="Consolas, Menlo, monospace" >11</text>
+<rect x="580.0" y="217.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="580.0" y="195.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="580.0" y="173.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<rect x="580.0" y="151.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="574.0" y="158.5" font-size="9" fill="#94a3b8" text-anchor="end" font-weight="normal" font-family="Consolas, Menlo, monospace" >15</text>
+<rect x="580.0" y="129.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="574.0" y="136.5" font-size="9" fill="#94a3b8" text-anchor="end" font-weight="normal" font-family="Consolas, Menlo, monospace" >16</text>
+<rect x="580.0" y="107.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="574.0" y="114.5" font-size="9" fill="#94a3b8" text-anchor="end" font-weight="normal" font-family="Consolas, Menlo, monospace" >17</text>
+<rect x="580.0" y="85.0" width="10.0" height="8.0" rx="1.5" fill="url(#metal)" stroke="#6b7280" stroke-width="0.8" />
+<text x="574.0" y="92.5" font-size="9" fill="#94a3b8" text-anchor="end" font-weight="normal" font-family="Consolas, Menlo, monospace" >18</text>
+<rect x="364.0" y="168.0" width="82.0" height="18.0" rx="9" fill="#1f2937" stroke="none" stroke-width="0" />
+<text x="405.0" y="181.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >5 VSS</text>
+<rect x="364.0" y="146.0" width="82.0" height="18.0" rx="9" fill="#e08600" stroke="none" stroke-width="0" />
+<text x="405.0" y="159.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >4 MCLR</text>
+<rect x="594.0" y="168.0" width="82.0" height="18.0" rx="9" fill="#dc2626" stroke="none" stroke-width="0" />
+<text x="635.0" y="181.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >14 VDD</text>
+<rect x="594.0" y="190.0" width="82.0" height="18.0" rx="9" fill="#2563eb" stroke="none" stroke-width="0" />
+<text x="635.0" y="203.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >13 RB7</text>
+<rect x="594.0" y="212.0" width="82.0" height="18.0" rx="9" fill="#0891b2" stroke="none" stroke-width="0" />
+<text x="635.0" y="225.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >12 RB6</text>
+<rect x="594.0" y="256.0" width="82.0" height="18.0" rx="9" fill="#1f2937" stroke="none" stroke-width="0" />
+<text x="635.0" y="269.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >10 RB4</text>
+<rect x="364.0" y="190.0" width="82.0" height="18.0" rx="9" fill="#16a34a" stroke="none" stroke-width="0" />
+<text x="405.0" y="203.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >6 RB0</text>
+<rect x="364.0" y="212.0" width="82.0" height="18.0" rx="9" fill="#16a34a" stroke="none" stroke-width="0" />
+<text x="405.0" y="225.5" font-size="11.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >7 RB1</text>
+<polyline points="364.0,177.0 134.0,177.0 134.0,476.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="364.0,177.0 134.0,177.0 134.0,476.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="676.0,221.0 826.0,221.0 826.0,340.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="676.0,221.0 826.0,221.0 826.0,340.0" fill="none" stroke="#0891b2" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="676.0,199.0 862.0,199.0 862.0,340.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="676.0,199.0 862.0,199.0 862.0,340.0" fill="none" stroke="#2563eb" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="676.0,177.0 934.0,177.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="676.0,177.0 934.0,177.0" fill="none" stroke="#dc2626" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="934.0,340.0 934.0,34.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="934.0,340.0 934.0,34.0" fill="none" stroke="#dc2626" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="898.0,400.0 898.0,476.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="898.0,400.0 898.0,476.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="970.0,340.0 970.0,54.0 318.0,54.0 318.0,155.0 364.0,155.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="970.0,340.0 970.0,54.0 318.0,54.0 318.0,155.0 364.0,155.0" fill="none" stroke="#e08600" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="676.0,265.0 722.0,265.0 722.0,476.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="676.0,265.0 722.0,265.0 722.0,476.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="772.0" y="340.0" width="216.0" height="60.0" rx="4" fill="#111827" stroke="#000000" stroke-width="1" />
+<rect x="963.0" y="333.0" width="14.0" height="14.0" rx="1" fill="#d4a017" stroke="#7c5e0a" stroke-width="1.2" />
+<text x="970.0" y="365.0" font-size="11" fill="#fbbf24" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >1</text>
+<text x="970.0" y="383.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >VPP</text>
+<circle cx="934.0" cy="340.0" r="7" fill="#d4a017" stroke="#7c5e0a" stroke-width="1.2"/>
+<text x="934.0" y="365.0" font-size="11" fill="#fbbf24" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >2</text>
+<text x="934.0" y="383.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >VDD</text>
+<circle cx="898.0" cy="340.0" r="7" fill="#d4a017" stroke="#7c5e0a" stroke-width="1.2"/>
+<text x="898.0" y="365.0" font-size="11" fill="#fbbf24" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >3</text>
+<text x="898.0" y="383.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >GND</text>
+<circle cx="862.0" cy="340.0" r="7" fill="#d4a017" stroke="#7c5e0a" stroke-width="1.2"/>
+<text x="862.0" y="365.0" font-size="11" fill="#fbbf24" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >4</text>
+<text x="862.0" y="383.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >PGD</text>
+<circle cx="826.0" cy="340.0" r="7" fill="#d4a017" stroke="#7c5e0a" stroke-width="1.2"/>
+<text x="826.0" y="365.0" font-size="11" fill="#fbbf24" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >5</text>
+<text x="826.0" y="383.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >PGC</text>
+<circle cx="790.0" cy="340.0" r="7" fill="#d4a017" stroke="#7c5e0a" stroke-width="1.2"/>
+<text x="790.0" y="365.0" font-size="11" fill="#fbbf24" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >6</text>
+<text x="790.0" y="383.0" font-size="11" fill="#9ca3af" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >-NC</text>
+<text x="1000.0" y="366.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Conector ICSP del K150</text>
+<text x="1000.0" y="382.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >1 = pad cuadrado</text>
+<polyline points="364.0,199.0 256.0,199.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="364.0,199.0 256.0,199.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="194.0,199.0 170.0,199.0 170.0,476.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="194.0,199.0 170.0,199.0 170.0,476.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="194.0" y1="199.0" x2="212.0" y2="199.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="228.0" y1="199.0" x2="256.0" y2="199.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M209.0,188.8 A15,15 0 1 1 209.0,209.2 Z" fill="#b91c1c" stroke="#7f1d1d" stroke-width="1.5"/>
+<circle cx="220.0" cy="199.0" r="10.5" fill="url(#led)"/>
+<text x="198.0" y="190.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="244.0" y="190.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="220.0" y="231.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >LED</text>
+<polyline points="364.0,221.0 256.0,221.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="364.0,221.0 256.0,221.0" fill="none" stroke="#16a34a" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="194.0,221.0 170.0,221.0 170.0,476.0" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="194.0,221.0 170.0,221.0 170.0,476.0" fill="none" stroke="#1f2937" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="194.0" y1="221.0" x2="212.0" y2="221.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<line x1="228.0" y1="221.0" x2="256.0" y2="221.0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<path d="M209.0,210.8 A15,15 0 1 1 209.0,231.2 Z" fill="#b91c1c" stroke="#7f1d1d" stroke-width="1.5"/>
+<circle cx="220.0" cy="221.0" r="10.5" fill="url(#led)"/>
+<text x="198.0" y="212.0" font-size="13" fill="#1f2937" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >−</text>
+<text x="244.0" y="212.0" font-size="13" fill="#dc2626" text-anchor="middle" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >+</text>
+<text x="220.0" y="253.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >LED</text>
+<circle cx="134.0" cy="476.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+<circle cx="934.0" cy="177.0" r="4.5" fill="#dc2626" stroke="#fff" stroke-width="1.5"/>
+<circle cx="934.0" cy="34.0" r="4.5" fill="#dc2626" stroke="#fff" stroke-width="1.5"/>
+<circle cx="898.0" cy="476.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+<g transform="translate(722.0 315.0) rotate(90)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#111111"/>
+<rect x="3" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<text x="708.0" y="319.0" font-size="12" fill="#64748b" text-anchor="end" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">10 kΩ</text>
+<circle cx="722.0" cy="476.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+<circle cx="170.0" cy="476.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+<g transform="translate(290.0 199.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<text x="290.0" y="223.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">330 Ω</text>
+<circle cx="170.0" cy="476.0" r="4.5" fill="#1f2937" stroke="#fff" stroke-width="1.5"/>
+<g transform="translate(290.0 221.0) rotate(0)">
+<line x1="-34" y1="0" x2="34" y2="0" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/>
+<rect x="-22" y="-8" width="44" height="16" rx="7" fill="#e8d5a8" stroke="#a8884a" stroke-width="1"/>
+<rect x="-15" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="-6" y="-8" width="4" height="16" fill="#f97316"/>
+<rect x="3" y="-8" width="4" height="16" fill="#7c4a21"/>
+<rect x="16" y="-8" width="4" height="16" fill="#c9a227"/>
+</g>
+<text x="290.0" y="245.0" font-size="12" fill="#64748b" text-anchor="middle" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">330 Ω</text>
+<text x="34.0" y="528.0" font-size="11.5" fill="#64748b" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Vista desde arriba. Muesca y punto amarillo = pin 1 (arriba a la izquierda).</text></g>
+<rect x="1248.0" y="84.0" width="572.0" height="270.0" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
+<text x="1260.0" y="104.0" font-size="12" fill="#64748b" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Pata</text>
+<text x="1340.0" y="104.0" font-size="12" fill="#64748b" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Qué es</text>
+<text x="1541.6" y="104.0" font-size="12" fill="#64748b" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >A dónde va</text>
+<text x="1260.0" y="124.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >5</text>
+<text x="1340.0" y="124.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >VSS</text>
+<text x="1541.6" y="124.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >riel oscuro (GND)</text>
+<text x="1260.0" y="148.0" font-size="12.5" fill="#16a34a" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >6</text>
+<text x="1340.0" y="148.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >RB0 (salida)</text>
+<text x="1541.6" y="148.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >330 Ω → LED → GND</text>
+<text x="1260.0" y="172.0" font-size="12.5" fill="#16a34a" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >7</text>
+<text x="1340.0" y="172.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >RB1 (salida)</text>
+<text x="1541.6" y="172.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >330 Ω → LED → GND</text>
+<text x="1260.0" y="196.0" font-size="12.5" fill="#e08600" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >4</text>
+<text x="1340.0" y="196.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >MCLR (RA5)</text>
+<text x="1541.6" y="196.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >contacto 1 · VPP del conector ICSP</text>
+<text x="1260.0" y="220.0" font-size="12.5" fill="#dc2626" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >14</text>
+<text x="1340.0" y="220.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >VDD</text>
+<text x="1541.6" y="220.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >contacto 2 · VDD del conector (riel rojo)</text>
+<text x="1260.0" y="244.0" font-size="12.5" fill="#2563eb" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >13</text>
+<text x="1340.0" y="244.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >RB7 (PGD)</text>
+<text x="1541.6" y="244.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >contacto 4 · PGD del conector</text>
+<text x="1260.0" y="268.0" font-size="12.5" fill="#0891b2" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >12</text>
+<text x="1340.0" y="268.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >RB6 (PGC)</text>
+<text x="1541.6" y="268.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >contacto 5 · PGC del conector</text>
+<text x="1260.0" y="292.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >10</text>
+<text x="1340.0" y="292.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >RB4 (PGM)</text>
+<text x="1541.6" y="292.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >10 kΩ a GND (no va al conector)</text>
+<text x="1260.0" y="316.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >—</text>
+<text x="1340.0" y="316.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >contacto 3 · GND</text>
+<text x="1541.6" y="316.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >riel oscuro (GND), con VSS</text>
+<text x="1260.0" y="340.0" font-size="12.5" fill="#64748b" text-anchor="start" font-weight="bold" font-family="Consolas, Menlo, monospace" >—</text>
+<text x="1340.0" y="340.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >contacto 6 · -NC</text>
+<text x="1541.6" y="340.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >sin conectar</text>
+<text x="1252.0" y="376.0" font-size="14" fill="#0f172a" text-anchor="start" font-weight="bold" font-family="Segoe UI, Helvetica, Arial, sans-serif" >Para armarlo</text>
+<text x="1252.0" y="404.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >1. Sin el cable conectado, coloca el 16F628A con la muesca hacia arriba: la pata 1 queda</text>
+<text x="1268.0" y="422.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >arriba a la izquierda.</text>
+<text x="1252.0" y="448.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >2. Cable del conector ICSP del K150, desde el pad cuadrado: 1 VPP → pata 4 (MCLR); 2 VDD →</text>
+<text x="1268.0" y="466.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >pata 14; 3 GND → pata 5; 4 PGD → pata 13 (RB7); 5 PGC → pata 12 (RB6); 6 (-NC) sin</text>
+<text x="1268.0" y="484.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >conectar.</text>
+<text x="1252.0" y="510.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >3. PGM (pata 10, RB4) con 10 kΩ a GND: así el chip no entra en programación a bajo voltaje si</text>
+<text x="1268.0" y="528.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >LVP estuviera activo.</text>
+<text x="1252.0" y="554.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >4. Los LEDs de RB0 (pata 6) y RB1 (pata 7) pueden quedarse: no estorban la programación.</text>
+<text x="1252.0" y="580.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >5. Mientras se graba, el K150 alimenta el chip: no conectes otra fuente de 5 V a la vez.</text>
+<text x="1252.0" y="606.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >6. Graba con el Modo ICSP: en la CLI, «PicBrnCraft cli program --chip 16F628A --icsp</text>
+<text x="1268.0" y="624.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >prueba_k150.hex»; en la ventana, «Modo ICSP».</text>
+<text x="1252.0" y="650.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >7. Para que el programa corra, quita el cable ICSP y alimenta VDD (pata 14) y GND (pata 5)</text>
+<text x="1268.0" y="668.0" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >con 5 V.</text>
+<text x="1252.0" y="708.0" font-size="12.5" fill="#b91c1c" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >⚠ VPP llega a unos 13 V: conéctalo solo a MCLR (pata 4), nunca a otra pata.</text>
+<text x="1252.0" y="732.0" font-size="12.5" fill="#b91c1c" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >⚠ El 16F628A usa Vpp2Vcc; sin el Modo ICSP la placa daría VPP por VPP2, que no llega al</text>
+<text x="1252.0" y="750.0" font-size="12.5" fill="#b91c1c" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >   conector. Que el conector lleve VPP1 sale de MicroBrn y todavía no se ha medido en la</text>
+<text x="1252.0" y="768.0" font-size="12.5" fill="#b91c1c" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >   placa.</text>
+<text x="1252.0" y="792.0" font-size="12.5" fill="#b91c1c" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >⚠ Diagrama de montaje propuesto: el orden del conector se leyó de la serigrafía de la placa</text>
+<text x="1252.0" y="810.0" font-size="12.5" fill="#b91c1c" text-anchor="start" font-weight="normal" font-family="Segoe UI, Helvetica, Arial, sans-serif" >   y las patas, de la hoja de datos, pero esta conexión todavía no se ha armado ni probado.</text>
+</svg>

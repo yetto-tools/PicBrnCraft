@@ -61,6 +61,8 @@ fn first_font(names: &[&str]) -> Option<Vec<u8>> {
 /// Instala las fuentes del sistema delante de las de egui.
 pub fn install(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
+    // Iconos de un solo estilo (Phosphor): igual en cualquier PC, sin depender de las fuentes de emoji del sistema.
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
     // Solo .ttf/.otf: egui no lee colecciones .ttc.
     let sans: &[&str] =
         &["segoeui.ttf", "NotoSans-Regular.ttf", "Ubuntu-R.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf", "Cantarell-Regular.otf"];

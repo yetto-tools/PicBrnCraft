@@ -16,3 +16,6 @@
 /app/target/
 /app/shots/
 *.vsix
+
+# Índice local de CodeGraph
+.codegraph/

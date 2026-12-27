@@ -316,7 +316,7 @@ impl App {
                 };
                 ui.label(RichText::new(text).strong().color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("✖").size(15.0)).frame(false)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(egui_phosphor::regular::X).size(16.0)).frame(false)).clicked() {
                         close = true;
                     }
                 });
