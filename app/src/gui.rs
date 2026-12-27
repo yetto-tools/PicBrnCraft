@@ -4228,17 +4228,27 @@ fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u
 
     // Nombre del chip a lo largo, como viene impreso; de lado solo en los cortos donde cabe.
     let label = |size: f32| p.layout_no_wrap(chip.name.clone(), egui::FontId::monospace(size), Color32::from_gray(215));
-    let base = k * if narrow { 11.0 } else { 15.0 };
-    let flat = label(base.max(9.0));
+    let base = (k * if narrow { 11.0 } else { 15.0 }).max(9.0);
+    let flat = label(base);
+    // Letra más grande con la que el nombre cabe girado a lo largo del cuerpo.
+    let fit = (chip_rect.height() - 10.0) / label(10.0).size().x * 10.0;
     if rows < 10 && flat.size().x + 4.0 <= chip_rect.width() {
         p.galley(chip_rect.center() - flat.size() / 2.0, flat, Color32::WHITE);
-    } else {
-        // Girado: la letra se achica hasta que el nombre cabe a lo largo del cuerpo.
-        let fit = (chip_rect.height() - 6.0) / label(10.0).size().x * 10.0;
-        let name = label(base.max(9.0).min(fit));
+    } else if fit >= 8.5 {
+        let name = label(base.min(fit));
         let size = name.size();
         let pos = chip_rect.center() + Vec2::new(-size.y / 2.0, size.x / 2.0);
         p.add(egui::epaint::TextShape::new(pos, name, Color32::WHITE).with_angle(-std::f32::consts::FRAC_PI_2));
+    } else {
+        // En los chips cortos de una ventana baja no cabe dentro: va en una etiqueta debajo (o encima, si no hay sitio).
+        let name = label(11.0);
+        let size = name.size() + Vec2::new(10.0, 4.0);
+        let below = chip_rect.bottom() + size.y + 4.0 <= top + pitch * 20.0;
+        let y = if below { chip_rect.bottom() + 4.0 + size.y / 2.0 } else { chip_rect.top() - 4.0 - size.y / 2.0 };
+        let tag = egui::Rect::from_center_size(egui::pos2(cx, y), size);
+        p.rect_filled(tag, 3.0, Color32::from_rgb(0x16, 0x16, 0x18));
+        p.rect_stroke(tag, 3.0, Stroke::new(1.0_f32, Color32::from_gray(120)), egui::StrokeKind::Outside);
+        p.galley(tag.center() - name.size() / 2.0, name, Color32::WHITE);
     }
 
     // Números del zócalo: solo los que ayudan a ubicar el chip.
