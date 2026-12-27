@@ -1,10 +1,9 @@
-//! PICkit 3 en modo MPLAB, por HID y sin MPLAB. Protocolo deducido de capturas del tráfico de un 16F887.
-//! Leer vale para los PIC16F que se programan como el 16F887; borrar y programar, solo para el 16F887, el único
-//! probado en hardware. Voltajes, tiempos y memorias
+//! PICkit 3 en modo MPLAB, por HID y sin MPLAB. Protocolo deducido de capturas del tráfico de un 16F887 y un 16F1829.
+//! Leer vale para los PIC16F que se programan como el 16F887; borrar y programar, solo para esos dos. Voltajes, tiempos y memorias
 //! de cada chip salen de `pk3_device`.
 //!
 //! Cada mensaje: 2 bytes de orden y sus datos. En informes de 64 bytes; el primero lleva 60 de datos y en los
-//! últimos 4 la longitud total. No cambia el firmware del PICkit 3: exige que ya tenga el de la familia Midrange.
+//! últimos 4 la longitud total. No cambia el firmware del PICkit 3: exige que ya tenga el de la familia del chip.
 
 use crate::chipdb::Chip;
 use crate::hexfile::Image;
@@ -14,8 +13,9 @@ use crate::protocol::Res;
 
 pub const VID: u16 = 0x04D8;
 pub const PID: u16 = 0x900A;
-/// Familia de firmware en la respuesta de versiones (`PK3AP_07_…` = Midrange).
+/// Familias de firmware en la respuesta de versiones (`PK3AP_07_…` = Midrange, `09` = Enhanced Midrange).
 const MIDRANGE: u8 = 0x07;
+const ENHANCED: u8 = 0x09;
 /// Palabras de programa por bloque de lectura.
 const BLOCK: u32 = 0x300;
 
@@ -23,6 +23,8 @@ const BLOCK: u32 = 0x300;
 pub struct Target {
     device: Device,
     algorithm: [u16; 3],
+    /// Firmware que tiene que tener cargado el PICkit 3.
+    family: u8,
     /// El PICkit 3 alimenta el circuito (y entra con VDD primero); si no, VPP primero, como en las capturas.
     power: bool,
     /// VDD de la orden `63`, en octavos de voltio.
@@ -53,7 +55,7 @@ impl Target {
                 vdd = vdd
             ));
         }
-        Ok(Target { device, algorithm, power, vdd: (vdd * 8.0).round() as u8 })
+        Ok(Target { device, algorithm, family: MIDRANGE, power, vdd: (vdd * 8.0).round() as u8 })
     }
 }
 
@@ -186,12 +188,14 @@ impl<R: Reports> Pk3<R> {
 
     /// Entrega al PICkit 3 los datos del chip.
     fn setup(&mut self, versions: &[u8], target: &Target) -> Res<()> {
-        if versions[10] != MIDRANGE {
-            return Err(t!(
-                "El PICkit 3 tiene cargado el firmware de otra familia. Todavía no se puede cambiar desde aquí: hace falta el Midrange (cualquier operación de MPLAB con un 16F887 lo carga)",
-                "The PICkit 3 has another family's firmware. It cannot be changed from here yet: the Midrange one is needed (any MPLAB operation with a 16F887 loads it)"
-            )
-            .into());
+        if versions[10] != target.family {
+            let (name, chip) = if target.family == ENHANCED { ("Enhanced Midrange", "16F1829") } else { ("Midrange", "16F887") };
+            return Err(tf!(
+                "El PICkit 3 tiene cargado el firmware de otra familia. Todavía no se puede cambiar desde aquí: hace falta el {name} (cualquier operación de MPLAB con un {chip} lo carga)",
+                "The PICkit 3 has another family's firmware. It cannot be changed from here yet: the {name} one is needed (any MPLAB operation with a {chip} loads it)",
+                name = name,
+                chip = chip
+            ));
         }
         self.ask(&[0x49, 0])?;
         self.ask(&[0xA1, 0])?;
@@ -246,7 +250,7 @@ impl<R: Reports> Pk3<R> {
         zones.push((ZONE_ID, 0, 3));
         zones.push((ZONE_CONFIG, 0, device.config_words() as u32 - 1));
         let mut order = select(&zones, 0);
-        order[48..52].copy_from_slice(&0xFFu32.to_le_bytes()); // memoria de prueba, como MPLAB
+        order[48..52].copy_from_slice(&device.test_words().saturating_sub(1).to_le_bytes()); // memoria de prueba, como MPLAB
         self.ask(&order)?;
         self.run(&[0xA0, 0, 1, 0])?;
         self.run(&[0x53, 0])?;
@@ -287,10 +291,20 @@ impl<R: Reports> Pk3<R> {
             rep.progress(0.92, t!("Leyendo EEPROM", "Reading EEPROM"));
             img.eeprom = self.read_zone(ZONE_EEPROM, 0, device.eeprom_bytes - 1, device.eeprom_bytes)?;
         }
-        img.id = self.read_zone(ZONE_ID, 0, 3, 8)?.chunks_exact(2).map(|pair| pair[0]).collect();
+        let id = self.read_zone(ZONE_ID, 0, 3, 8)?;
+        img.id = id.chunks_exact(2).map(|pair| pair[0]).collect();
+        // La imagen solo guarda el byte bajo de cada palabra: aquí se muestran enteras.
+        let words: Vec<String> =
+            id.chunks_exact(2).map(|pair| format!("{:04X}", u16::from_le_bytes([pair[0], pair[1]]) & 0x3FFF)).collect();
+        rep.log(&tf!("ID de usuario: {}", "User ID: {}", words.join(" ")));
         let config = self.read_config(device)?;
-        img.fuses = vec![config[0]];
-        img.config2 = config.get(1).copied();
+        // En los 16F1xxx las dos palabras son fusibles; en los 16F88x la segunda es la CONFIG2 informativa.
+        if chip.enhanced() {
+            img.fuses = config;
+        } else {
+            img.fuses = vec![config[0]];
+            img.config2 = config.get(1).copied();
+        }
         Ok(img)
     }
 }
@@ -394,14 +408,14 @@ impl<R: Reports> Pk3<R> {
             rep.progress(0.95, t!("Programando ID y fusibles", "Writing ID and fuses"));
             let mut words = vec![img.fuses[0] & 0x3FFF];
             if device.config_words() > 1 {
-                words.push(img.config2.unwrap_or(0x3FFF));
+                words.push(if chip.enhanced() { img.fuses[1] & 0x3FFF } else { img.config2.unwrap_or(0x3FFF) });
             }
             let data: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
             self.write_zone(ZONE_CONFIG, 0, words.len() as u32 - 1, &data, 0x2000)?;
             if opts.verify_after {
                 let read = self.read_config(device)?;
                 let mut got = img.clone();
-                got.fuses = vec![read[0]];
+                got.fuses = read[..img.fuses.len().min(read.len())].to_vec();
                 check_match(chip, img, &got, false, false, true, rep)?;
                 if let (Some(want), Some(&have)) = (words.get(1), read.get(1)) {
                     let mask = device.config_mask(1);
@@ -456,6 +470,7 @@ fn session<R: Reports>(mut k: Pk3<R>, chip: &Chip, op: &Op, target: Option<Targe
                 id
             ));
         }
+        rep.log(&tf!("ID del dispositivo: {id:04X} (revisión {})", "Device ID: {id:04X} (revision {})", id & 0x1F, id = id));
         let device = &target.device;
         let mut image = None;
         match op {
@@ -530,10 +545,10 @@ pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, rep: &mut dyn 
                 chip.name
             )
         })?;
-        if matches!(op, Op::Program(..) | Op::Erase { .. }) && chip.name != "16F887" {
+        if matches!(op, Op::Program(..) | Op::Erase { .. }) && !["16F887", "16F1829"].contains(&chip.name.as_str()) {
             return Err(tf!(
-                "Con el PICkit 3 por ahora solo se puede borrar o programar el 16F887, no el {}",
-                "For now the PICkit 3 can only erase or program the 16F887, not the {}",
+                "Con el PICkit 3 por ahora solo se puede borrar o programar el 16F887 y el 16F1829, no el {}",
+                "For now the PICkit 3 can only erase or program the 16F887 and the 16F1829, not the {}",
                 chip.name
             ));
         }
@@ -545,10 +560,13 @@ pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, rep: &mut dyn 
                 chip.name
             ));
         }
-        if chip.name != "16F887" {
+        if !["16F887", "16F1829"].contains(&chip.name.as_str()) {
             rep.log(&tf!("Aviso: el {} está sin probar con el PICkit 3", "Warning: the {} is untested with the PICkit 3", chip.name));
         }
-        let target = Target::new(device, algorithm, power, volts)?;
+        let mut target = Target::new(device, algorithm, power, volts)?;
+        if chip.enhanced() {
+            target.family = ENHANCED;
+        }
         rep.log(&tf!(
             "Se aplicará VDD {} V y VPP {} V, los del {}: el chip puesto tiene que ser ese",
             "VDD {} V and VPP {} V will be applied, those of the {}: the chip in place must be that one",

@@ -27,7 +27,7 @@
   "config.programDelay": "Override ProgramDelay (units of ~0.1 ms; 0 = the chip's).",
   "config.usbDirect": "Use the PL2303 over direct USB with the built-in driver (needs WinUSB; see `PicBrnCraft cli driver-guide`).",
   "config.fuses": "Fuses to program per chip, saved in the project, e.g. {\"12F675\": \"31C4\"} (hex words separated by spaces). Empty: the ones in the HEX.",
-  "config.pickit3": "Use a PICkit 3 instead of the K150 board (erase and program: 16F887 only).",
+  "config.pickit3": "Use a PICkit 3 instead of the K150 board (erase and program: 16F887 and 16F1829 only).",
   "config.pickit3Power": "The PICkit 3 powers the circuit.",
   "config.pickit3Volts": "VDD the PICkit 3 supplies, in volts (0 = the chip nominal). It must be within the chip range.",
   "config.simulate": "Use the simulated programmer (no board).",

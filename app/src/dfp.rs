@@ -23,9 +23,13 @@ pub const BOARD_VDD: f32 = 5.0;
 #[derive(Debug, Clone)]
 pub struct CfgField {
     pub name: String,
+    /// Categoría («Watchdog Timer Enable bit»).
+    pub desc: String,
     pub shift: u32,
     /// (nombre, máscara y valor de la condición `(field & m) == v`).
     pub options: Vec<(String, u32, u32)>,
+    /// Texto de cada opción, en el mismo orden («WDT enabled»).
+    pub option_desc: Vec<String>,
     /// Opciones cuya condición no tiene la forma `(field & m) == v`.
     pub skipped: usize,
 }
@@ -33,6 +37,8 @@ pub struct CfgField {
 /// Un registro de configuración (`DCRDef`): un byte en los 18F, una palabra en los demás.
 #[derive(Debug, Clone)]
 pub struct CfgDef {
+    /// Nombre del registro («CONFIG1»).
+    pub name: String,
     pub addr: u32,
     pub implemented: u16,
     pub default: u16,
@@ -165,13 +171,19 @@ pub fn parse_pic(xml: &str) -> Result<Device, String> {
                             let width = attr(ch, "nzwidth").and_then(num).unwrap_or(1);
                             let mut options = Vec::new();
                             let mut skipped = 0;
+                            let mut option_desc = Vec::new();
                             for s in children(ch, "DCRFieldSemantic") {
                                 match attr(s, "when").and_then(parse_when) {
-                                    Some((m, v)) => options.push((attr(s, "cname").unwrap_or("").to_string(), m, v)),
+                                    Some((m, v)) => {
+                                        options.push((attr(s, "cname").unwrap_or("").to_string(), m, v));
+                                        option_desc.push(attr(s, "desc").unwrap_or("").to_string());
+                                    }
                                     None => skipped += 1,
                                 }
                             }
-                            fields.push(CfgField { name: attr(ch, "cname").unwrap_or("").to_string(), shift: cursor, options, skipped });
+                            let name = attr(ch, "cname").unwrap_or("").to_string();
+                            let desc = attr(ch, "desc").unwrap_or("").to_string();
+                            fields.push(CfgField { name, desc, shift: cursor, options, option_desc, skipped });
                             cursor += width;
                         }
                         _ => {}
@@ -179,6 +191,7 @@ pub fn parse_pic(xml: &str) -> Result<Device, String> {
                 }
             }
             d.cfg.push(CfgDef {
+                name: attr(def, "cname").unwrap_or("").to_string(),
                 addr: attr(def, "_addr").and_then(num).unwrap_or(0),
                 implemented: attr(def, "impl").and_then(num).unwrap_or(0) as u16,
                 default: attr(def, "default").and_then(num).unwrap_or(0) as u16,
