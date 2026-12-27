@@ -23,6 +23,8 @@ pub struct Wizard {
     pub kind: Kind,
     step: usize,
     filter: String,
+    /// Gama elegida en el paso del chip (índice de `ranges`); `None` son todas.
+    range: Option<usize>,
     placed: bool,
     /// Momento en que se lanzó la grabación (para mostrar su resultado).
     burn_started: Option<i64>,
@@ -40,6 +42,7 @@ impl Wizard {
             kind,
             step: 0,
             filter: String::new(),
+            range: None,
             placed: false,
             burn_started: None,
             ping_started: false,
@@ -764,53 +767,125 @@ impl App {
 
     // ------------------------------------------------------------------ grabar
 
+    fn programmer_takes(&self, chip: &Chip) -> bool {
+        if self.s.pk3() && !self.s.simulate {
+            crate::pk3_device::algorithm(&chip.name).is_some()
+        } else {
+            !chip.enhanced()
+        }
+    }
+
+    fn wizard_programmer(&mut self, ui: &mut egui::Ui) {
+        let before = self.s.programmer.clone();
+        egui::ComboBox::from_id_salt("wizard_programmer").width(WIDTH).selected_text(&before).show_ui(ui, |ui| {
+            for name in ["K128", "K149-A", "K149-B", "K150", "K182", crate::settings::PICKIT3] {
+                ui.selectable_value(&mut self.s.programmer, name.to_string(), name);
+            }
+        });
+        if self.s.programmer != before {
+            self.board = None;
+            self.s.save();
+        }
+    }
+
     fn burn_step(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, wz: &mut Wizard) -> bool {
         match wz.step {
             0 => {
                 heading(ui, t!("1. ¿Qué PIC va a grabar?", "1. Which PIC are you programming?"));
-                ui.horizontal(|ui| {
-                    ui.label(t!("Buscar:", "Search:"));
-                    ui.add(egui::TextEdit::singleline(&mut wz.filter).hint_text(t!("ej. 16F887", "e.g. 16F887")).desired_width(160.0));
-                });
-                let f = wz.filter.trim().to_ascii_uppercase();
                 let mut pick = None;
-                egui::ScrollArea::vertical().max_height(170.0).show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        // Los favoritos primero, en el mismo orden que el resto.
-                        let mut order: Vec<usize> = (0..self.chips.len()).collect();
-                        order.sort_by_key(|i| !self.favs.has(&self.chips[*i].name));
-                        for i in order {
-                            let c = &self.chips[i];
-                            if !f.is_empty() && !c.name.to_ascii_uppercase().contains(&f) {
-                                continue;
+                egui::Grid::new("wizard_device").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                    ui.label(t!("Programador:", "Programmer:"));
+                    self.wizard_programmer(ui);
+                    ui.end_row();
+
+                    let takes: Vec<usize> = (0..self.chips.len()).filter(|&i| self.programmer_takes(&self.chips[i])).collect();
+                    let titles = ranges();
+                    // Al cambiar de programador puede que la gama elegida ya no tenga chips.
+                    if wz.range.is_some_and(|r| !takes.iter().any(|&i| range_of(&self.chips[i]) == r)) {
+                        wz.range = None;
+                    }
+                    let all = t!("Todas las familias", "All families");
+                    ui.label(t!("Familia:", "Family:"));
+                    egui::ComboBox::from_id_salt("wizard_family").width(WIDTH).selected_text(wz.range.map_or(all, |r| titles[r])).show_ui(
+                        ui,
+                        |ui| {
+                            ui.selectable_value(&mut wz.range, None, all);
+                            for (range, title) in titles.into_iter().enumerate() {
+                                if takes.iter().any(|&i| range_of(&self.chips[i]) == range) {
+                                    ui.selectable_value(&mut wz.range, Some(range), title);
+                                }
                             }
-                            let mark = if self.favs.has(&c.name) {
-                                "★"
-                            } else if c.user {
-                                "✏"
-                            } else {
-                                ""
-                            };
-                            let text = format!("{mark}{}", c.name);
-                            if ui.selectable_label(i == self.chip_idx, RichText::new(text).monospace()).clicked() {
-                                pick = Some(i);
-                            }
+                        },
+                    );
+                    ui.end_row();
+
+                    // Lo que se escribe filtra la lista del desplegable.
+                    ui.label(t!("Buscar:", "Search:"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut wz.filter).hint_text(t!("ej. 16F887", "e.g. 16F887")).desired_width(WIDTH - 8.0),
+                    );
+                    ui.end_row();
+
+                    let f = wz.filter.trim().to_ascii_uppercase();
+                    let mut families: std::collections::BTreeMap<(usize, String), Vec<usize>> = Default::default();
+                    for i in takes {
+                        let c = &self.chips[i];
+                        if wz.range.is_none_or(|r| range_of(c) == r) && c.name.to_ascii_uppercase().contains(&f) {
+                            families.entry((range_of(c), c.family_group())).or_default().push(i);
                         }
-                    });
+                    }
+                    ui.label(t!("Chip:", "Device:"));
+                    egui::ComboBox::from_id_salt("wizard_chip").width(WIDTH).height(240.0).selected_text(self.chip().name.clone()).show_ui(
+                        ui,
+                        |ui| {
+                            let entry = |ui: &mut egui::Ui, i: usize, pick: &mut Option<usize>| {
+                                if ui.selectable_label(i == self.chip_idx, RichText::new(&self.chips[i].name).monospace()).clicked() {
+                                    *pick = Some(i);
+                                }
+                            };
+                            let favs: Vec<usize> =
+                                families.values().flatten().copied().filter(|&i| self.favs.has(&self.chips[i].name)).collect();
+                            if !favs.is_empty() {
+                                ui.label(RichText::new(t!("★ Favoritos", "★ Favorites")).strong().color(NAVY));
+                                favs.into_iter().for_each(|i| entry(ui, i, &mut pick));
+                            }
+                            for ((_, family), chips) in &families {
+                                ui.label(RichText::new(family).strong().color(NAVY));
+                                chips.iter().for_each(|&i| entry(ui, i, &mut pick));
+                            }
+                            if families.is_empty() {
+                                hint(ui, t!("Ningún chip coincide.", "No chip matches."));
+                            }
+                        },
+                    );
+                    ui.end_row();
                 });
                 if let Some(i) = pick {
                     self.select_chip(i);
                 }
                 let c = self.chip().clone();
                 ui.add_space(6.0);
-                ok_line(ui, true, &tf!("Elegido: {}", "Selected: {}", c.description()));
+                let usable = self.programmer_takes(&c);
+                if usable {
+                    ok_line(ui, true, &tf!("Elegido: {}", "Selected: {}", c.description()));
+                } else {
+                    ok_line(
+                        ui,
+                        false,
+                        &tf!(
+                            "El {} no se puede grabar con este programador: elija otro",
+                            "The {} cannot be programmed with this programmer: pick another",
+                            c.name
+                        ),
+                    );
+                }
                 ui.horizontal(|ui| {
                     hint(ui, t!("¿No está en la lista?", "Not in the list?"));
                     if ui.small_button(t!("Añadir un chip propio...", "Add your own chip...")).clicked() {
                         self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
                     }
                 });
-                true
+                usable
             }
             1 => {
                 heading(ui, t!("2. Elija el archivo .hex", "2. Choose the .hex file"));
@@ -879,7 +954,11 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(250.0);
-                        draw_socket(ui, &chip, self.icsp_mode);
+                        if self.s.pk3() && !self.s.simulate {
+                            draw_pk3(ui, &chip, self.icsp_mode, chip.lvp_enabled(&self.image.fuses));
+                        } else {
+                            draw_socket(ui, &chip, self.icsp_mode);
+                        }
                     });
                     ui.vertical(|ui| {
                         if chip.icsp_only || chip.socket_pin1().is_none() || self.icsp_mode {
@@ -997,5 +1076,27 @@ fn open_device_manager() {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
         let _ = command.spawn();
+    }
+}
+
+/// Ancho de las listas del paso del chip.
+const WIDTH: f32 = 300.0;
+
+/// Gamas de Microchip, en el orden en que se muestran (ver `range_of`).
+fn ranges() -> [&'static str; 4] {
+    [
+        t!("Gama base (12 bits)", "Baseline (12-bit)"),
+        t!("Gama media (14 bits)", "Mid-range (14-bit)"),
+        t!("Gama media mejorada (16F1xxx)", "Enhanced mid-range (16F1xxx)"),
+        t!("Gama alta (PIC18)", "High-end (PIC18)"),
+    ]
+}
+
+fn range_of(chip: &Chip) -> usize {
+    match chip.family() {
+        crate::chipdb::CoreFamily::Bit12 => 0,
+        _ if chip.enhanced() => 2,
+        crate::chipdb::CoreFamily::Bit14 => 1,
+        crate::chipdb::CoreFamily::Bit16 => 3,
     }
 }

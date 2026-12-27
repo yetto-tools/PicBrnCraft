@@ -1,6 +1,6 @@
 [package]
 name = "picbrncraft"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 description = "PicBrnCraft: programador PIC para placas K150 (protocolo P18A) - app de escritorio y CLI"
 
@@ -33,6 +33,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Shell",
     "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_System_Diagnostics_Debug",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Graphics_Gdi",
     "Win32_System_LibraryLoader",

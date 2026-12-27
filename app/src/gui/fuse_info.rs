@@ -30,7 +30,7 @@ impl App {
         let bits: Vec<String> = (0..16).filter(|b| mask >> b & 1 == 1).map(|b| b.to_string()).collect();
         let address = match chip.family() {
             CoreFamily::Bit16 => format!("0x{:06X}", 0x300000 + 2 * list.fuse),
-            CoreFamily::Bit14 => format!("0x{:04X}", 0x2007 + list.fuse),
+            CoreFamily::Bit14 => format!("0x{:04X}", crate::hexfile::config_address(&chip) + list.fuse as u32),
             CoreFamily::Bit12 => format!("0x{:04X}", 0xFFF + list.fuse),
         };
         let mut close = false;

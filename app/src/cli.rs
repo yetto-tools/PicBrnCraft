@@ -41,7 +41,7 @@ Options:
   --cid PATH         chipdata.cid file
   --sim              Use the simulated programmer
   --pk3              Use a PICkit 3 over ICSP: read, verify and blank (PIC16F like the 16F887);
-                     erase and program: 16F887 only
+                     erase and program: 16F887 and 16F1829 only
   --pk3-power        The PICkit 3 powers the circuit
   --pk3-volts 3.3    VDD it supplies (default: the chip nominal)
   --download-pack    Download Microchip's device pack if it is missing
@@ -104,7 +104,7 @@ Opciones:
   --cid RUTA         Archivo chipdata.cid
   --sim              Usar el programador simulado
   --pk3              Usar un PICkit 3 por ICSP: read, verify y blank (PIC16F como el 16F887);
-                     erase y program: solo 16F887
+                     erase y program: solo 16F887 y 16F1829
   --pk3-power        El PICkit 3 alimenta el circuito
   --pk3-volts 3.3    VDD que entrega (por defecto, el nominal del chip)
   --download-pack    Descargar el paquete de Microchip del chip si falta
@@ -774,8 +774,8 @@ pub fn main(args: &[String]) -> i32 {
         Some(Err(_)) => return fail(t!("--pk3-volts no es un número", "--pk3-volts is not a number")),
     };
     // La descarga solo ocurre si se pide, y no repite la que ya está.
-    if a.flags.contains_key("--download-pack") && crate::pk3_device::find_pack().is_none() {
-        if let Err(e) = crate::pk3_device::download() {
+    if a.flags.contains_key("--download-pack") && crate::pk3_device::find_pack(&chip.name).is_none() {
+        if let Err(e) = crate::pk3_device::download(&chip.name) {
             return fail(&e);
         }
     }

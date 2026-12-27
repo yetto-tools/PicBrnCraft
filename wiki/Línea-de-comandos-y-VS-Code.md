@@ -28,8 +28,10 @@ El K150 y el PICkit 3 conviven: en la ventana se elige en la tarjeta del program
 ajustes `k150.pickit3`, `k150.pickit3Power` y `k150.pickit3Volts`, y en la línea de comandos con `--pk3`. Con el PICkit 3, el panel derecho muestra dónde va el chip en la base ZIF y los jumpers J1–J3, o el cableado ICSP.
 
 `--pk3` usa un PICkit 3 en modo MPLAB por ICSP, sin MPLAB instalado: `ping`, `info`, `read`, `verify` y `blank` de los PIC16F que se
-programan como el 16F887 (probado solo con ese), y `erase` y `program` solo del 16F887. El ID no se graba. Si el programa escribe en la EEPROM al arrancar, la
-grabación puede fallar (con MPLAB pasa igual): el chip se ejecuta entre una orden y otra. El PICkit 3 debe tener cargado el firmware Midrange.
+programan como el 16F887 y del 16F1829; `erase` y `program` solo del 16F887 y del 16F1829. El ID no se graba. Si el programa
+escribe en la EEPROM al arrancar, la grabación puede fallar (con MPLAB pasa igual): el chip se ejecuta entre una orden y otra.
+El PICkit 3 debe tener cargado el firmware de la familia del chip (Midrange, o Enhanced Midrange para el 16F1829): MPLAB lo
+carga al hacer cualquier operación con un chip de esa familia. El 16F1829 no se puede usar con la placa K150.
 `--pk3-power` alimenta el circuito (no lo use si hay otra fuente conectada) y `--pk3-volts` elige el VDD dentro de lo
 que admite el chip. Los voltajes, tiempos y memorias salen del paquete de dispositivos de Microchip: se usa el que ya
 haya en el equipo y, si no, `--download-pack` lo descarga (unos 6 MB, licencia Apache 2.0).

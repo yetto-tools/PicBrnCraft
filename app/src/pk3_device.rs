@@ -5,11 +5,22 @@ use roxmltree::{Document, Node};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const PACK: &str = "PIC16Fxxx_DFP";
+/// Paquete de Microchip que describe el chip.
+pub fn pack(chip: &str) -> &'static str {
+    if chip.starts_with("18F") {
+        "PIC18Fxxxx_DFP"
+    } else if chip.starts_with("16F1") || chip.starts_with("12F1") {
+        "PIC12-16F1xxx_DFP"
+    } else if chip.starts_with("10F") || chip.starts_with("12F") {
+        "PIC10-12Fxxx_DFP"
+    } else {
+        "PIC16Fxxx_DFP"
+    }
+}
 const SERVER: &str = "https://packs.download.microchip.com";
 
-/// Chips con el mismo algoritmo de programación que el 16F887 (`algorithmtype` 7) y sus tres números propios
-/// del PICkit 3, que el DFP no trae: borrado, depuración y menor.
+/// Chips admitidos (los PIC16F de `algorithmtype` 7, como el 16F887, y el 16F1829, de las capturas) y sus tres
+/// números propios del PICkit 3, que el DFP no trae: borrado, depuración y menor.
 const ALGORITHMS: &str = "
 16F627A 4 18 5; 16F628A 4 18 5; 16F630 5 12 6; 16F636 4 1 1; 16F639 4 1 1; 16F648A 4 18 5; 16F676 5
 12 6; 16F631 4 2 1; 16F677 4 3 1; 16F684 4 3 1; 16F685 4 4 1; 16F687 4 3 1; 16F688 4 4 1; 16F689 4 4
@@ -20,7 +31,7 @@ const ALGORITHMS: &str = "
 8 2; 16F876 2 9 4; 16F876A 3 9 2; 16F877 2 9 4; 16F877A 3 9 2; 16F88 3 20 7; 16F882 5 17 1; 16F883 5
 5 1; 16F884 5 5 1; 16F886 5 6 1; 16F887 5 6 1; 16F913 5 7 1; 16F914 5 7 1; 16F916 5 7 1; 16F917 5 7
 1; 16F946 5 7 1; 16F610 4 15 6; 16F616 4 16 6; 16F627 9 0 5; 16F628 9 0 5; 16F72 10 0 3; 16F73 1 0
-3; 16F74 1 0 3; 16F76 1 0 3; 16F77 1 0 3; 16F83 8 0 4; 16F84 8 0 4; 16F84A 8 0 4; 16F753 1 31 6;
+3; 16F74 1 0 3; 16F76 1 0 3; 16F77 1 0 3; 16F83 8 0 4; 16F84 8 0 4; 16F84A 8 0 4; 16F753 1 31 6; 16F1829 0 34 1;
 ";
 
 /// (borrado, depuración, menor) de un chip admitido.
@@ -63,6 +74,12 @@ pub struct Device {
     erase_algorithm: u16,
     row_erase: bool,
     pub vpp_first: bool,
+    revisions: Vec<u32>,
+    /// Inicio de la zona de prueba (0x2000, o 0x8000 en los 16F1xxx) y de la configuración.
+    test_address: u32,
+    config_address: u32,
+    /// Palabra de configuración que tiene el bit DEBUG.
+    debug_word: u32,
 }
 
 fn attr<'a>(n: Node<'a, 'a>, name: &str) -> Option<&'a str> {
@@ -82,6 +99,10 @@ fn volts(n: Node, name: &str) -> f32 {
 }
 
 impl Device {
+    pub fn test_words(&self) -> u32 {
+        self.test_words
+    }
+
     pub fn config_words(&self) -> usize {
         self.config.len()
     }
@@ -127,7 +148,9 @@ impl Device {
                 }
                 "CodeSector" => d.rom_words = d.rom_words.max(number(n, "endaddr")),
                 "EEDataSector" => d.eeprom_bytes = span(n),
-                "TestZone" => d.test_words = span(n),
+                "TestZone" => (d.test_words, d.test_address) = (span(n), number(n, "beginaddr")),
+                "ConfigFuseSector" => d.config_address = number(n, "beginaddr"),
+                "DEVIDToRev" => d.revisions.push(number(n, "value")),
                 "DeviceIDSector" => {
                     d.id_address = number(n, "beginaddr");
                     d.id_mask = number(n, "mask");
@@ -136,8 +159,9 @@ impl Device {
                 "CalDataZone" => d.calibration = (number(n, "beginaddr"), span(n)),
                 "DCRDef" => {
                     d.config.push((number(n, "impl") as u16, number(n, "default") as u16));
-                    if d.config.len() == 1 {
-                        d.debug_mask = field_mask(n, "DEBUG");
+                    let mask = field_mask(n, "DEBUG");
+                    if d.debug_mask == 0 && mask != 0 {
+                        (d.debug_mask, d.debug_word) = (mask, d.config.len() as u32 - 1);
                     }
                 }
                 _ => {}
@@ -157,19 +181,23 @@ impl Device {
         let eighths = |v: f32| (v * 8.0).round() as u8;
         u16s(&mut b, &[self.proc_id, 2]); // 2 = modo programación
         u32s(&mut b, &[self.id_address, self.id_mask, self.id_value]);
-        u32s(&mut b, &[0; 8]); // revisiones
+        for i in 0..8 {
+            u32s(&mut b, &[self.revisions.get(i).copied().unwrap_or(0)]);
+        }
         u16s(&mut b, &self.waits);
         u16s(&mut b, &[erase]);
         b.extend_from_slice(&self.rows);
         for v in [self.vdd_min, self.vdd_max, self.vdd_nominal, self.vpp[0], self.vpp[1], self.vpp[2]] {
             b.push(eighths(v));
         }
-        for v in [self.vdd_min_default, self.vdd_max_default, self.lvp_threshold] {
+        for v in [self.vdd_min_default, self.vdd_max_default] {
             b.push(eighths(v));
         }
+        // Este MPLAB lo trunca: 2,7 V sale como 21 octavos.
+        b.push((self.lvp_threshold * 8.0) as u8);
         // Memorias: programa, EEPROM, ID, configuración, prueba y «prueba de aplicación».
-        u32s(&mut b, &[0, self.rom_words * 2, 0, self.eeprom_bytes, 0x2000, 8]);
-        u32s(&mut b, &[0x2007, self.config.len() as u32 * 2, 0x2000, self.test_words * 2, 0, 0]);
+        u32s(&mut b, &[0, self.rom_words * 2, 0, self.eeprom_bytes, self.test_address, 8]);
+        u32s(&mut b, &[self.config_address, self.config.len() as u32 * 2, self.test_address, self.test_words * 2, 0, 0]);
         u16s(&mut b, &[1, 0]); // paneles
         for i in 0..10 {
             u16s(&mut b, &[self.config.get(i).map_or(0, |c| c.0)]);
@@ -178,7 +206,7 @@ impl Device {
             u16s(&mut b, &[self.config.get(i).map_or(0, |c| c.1)]);
         }
         let (cal_address, cal_words) = self.calibration;
-        u32s(&mut b, &[cal_address, 0, self.debug_mask, 0]);
+        u32s(&mut b, &[cal_address, self.debug_word, self.debug_mask, 0]);
         u16s(&mut b, &[minor]);
         u32s(&mut b, &[0, 0]); // configuración de arranque
         u16s(&mut b, &[debug]);
@@ -214,12 +242,12 @@ fn version(folder: &str) -> Option<[u32; 3]> {
 }
 
 /// Paquetes `PACK` presentes en el equipo, con su versión: los descargados, los de MPLAB X y los de `~/.mchp_packs`.
-fn installed() -> Vec<([u32; 3], PathBuf)> {
+fn installed(pack: &str) -> Vec<([u32; 3], PathBuf)> {
     let mut found = vec![];
     let list = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
     for file in list(&downloads()) {
         let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let v = name.strip_prefix(&format!("Microchip.{PACK}.")).and_then(|n| n.strip_suffix(".atpack")).and_then(version);
+        let v = name.strip_prefix(&format!("Microchip.{pack}.")).and_then(|n| n.strip_suffix(".atpack")).and_then(version);
         if let Some(v) = v {
             found.push((v, file));
         }
@@ -237,7 +265,7 @@ fn installed() -> Vec<([u32; 3], PathBuf)> {
     };
     roots.extend(installs.iter().flat_map(|r| list(r)).map(|v| v.join("packs")));
     for root in roots {
-        for dir in list(&root.join("Microchip").join(PACK)) {
+        for dir in list(&root.join("Microchip").join(pack)) {
             if let Some(v) = dir.file_name().and_then(|n| version(&n.to_string_lossy())) {
                 found.push((v, dir));
             }
@@ -251,11 +279,11 @@ fn downloads() -> PathBuf {
 }
 
 /// El paquete más nuevo del equipo (o el de `PICBRNCRAFT_DFP`); None si no hay ninguno.
-pub fn find_pack() -> Option<PathBuf> {
+pub fn find_pack(chip: &str) -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("PICBRNCRAFT_DFP") {
         return Some(path.into()).filter(|p: &PathBuf| p.exists());
     }
-    installed().into_iter().max().map(|(_, path)| path)
+    installed(pack(chip)).into_iter().max().map(|(_, path)| path)
 }
 
 fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
@@ -272,20 +300,21 @@ fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
 }
 
 /// Versión publicada del paquete según el índice de Microchip.
-fn latest(index: &str) -> Option<String> {
-    let rest = &index[index.find(&format!("name=\"Microchip.{PACK}.pdsc\""))?..];
+fn latest(index: &str, pack: &str) -> Option<String> {
+    let rest = &index[index.find(&format!("name=\"Microchip.{pack}.pdsc\""))?..];
     let rest = &rest[rest.find("version=\"")? + 9..];
     let v = &rest[..rest.find('"')?];
     version(v).map(|_| v.to_string())
 }
 
 /// Descarga el paquete más reciente. Solo se llama cuando la persona lo pide.
-pub fn download() -> Result<PathBuf, String> {
+pub fn download(chip: &str) -> Result<PathBuf, String> {
+    let pack = pack(chip);
     let index = String::from_utf8_lossy(&curl(&[&format!("{SERVER}/index.idx")])?).into_owned();
-    let v = latest(&index).ok_or_else(|| {
+    let v = latest(&index, pack).ok_or_else(|| {
         t!("El índice de Microchip no trae la versión del paquete", "Microchip's index lacks the pack version").to_string()
     })?;
-    let name = format!("Microchip.{PACK}.{v}.atpack");
+    let name = format!("Microchip.{pack}.{v}.atpack");
     let dir = downloads();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (part, done) = (dir.join(format!("{name}.part")), dir.join(&name));
@@ -296,11 +325,11 @@ pub fn download() -> Result<PathBuf, String> {
 
 /// Datos del chip desde el paquete del equipo.
 pub fn load(chip: &str) -> Result<Device, String> {
-    let path = find_pack().ok_or_else(|| {
+    let path = find_pack(chip).ok_or_else(|| {
         tf!(
             "Falta el paquete de dispositivos {} de Microchip (unos 6 MB, licencia Apache 2.0). Para descargarlo, repita con --download-pack",
             "Microchip's {} device pack is missing (about 6 MB, Apache 2.0 license). To download it, repeat with --download-pack",
-            PACK
+            pack(chip)
         )
     })?;
     let xml = crate::dfp::Source::open(&path)?.xml(chip)?;
@@ -318,7 +347,7 @@ mod tests {
 <ProgrammingWaitTime progop="cfg" time="2500"/><ProgrammingWaitTime progop="userid" time="2500"/><ProgrammingWaitTime progop="erase" time="6000"/>
 <ProgrammingRowSize progop="pgm" nzsize="8"/><ProgrammingRowSize progop="eedata" nzsize="1"/><ProgrammingRowSize progop="cfg" nzsize="1"/>
 <ProgrammingRowSize progop="userid" nzsize="1"/><ProgrammingRowSize progop="rowerase" nzsize="16"/></Programming>
-<CodeSector beginaddr="0x0" endaddr="0x2000"/><EEDataSector beginaddr="0x2100" endaddr="0x2200"/><TestZone beginaddr="0x2000" endaddr="0x2100"/>
+<ConfigFuseSector beginaddr="0x2007" endaddr="0x2009"/><CodeSector beginaddr="0x0" endaddr="0x2000"/><EEDataSector beginaddr="0x2100" endaddr="0x2200"/><TestZone beginaddr="0x2000" endaddr="0x2100"/>
 <DeviceIDSector beginaddr="0x2006" endaddr="0x2007" mask="0x3fe0" value="0x2080"/><CalDataZone beginaddr="0x2009" endaddr="0x200A"/>
 <DCRDef impl="0x3fff" default="0x3FFF"><DCRModeList><DCRMode><DCRFieldDef cname="FOSC" nzwidth="0xD"/><DCRFieldDef cname="DEBUG" nzwidth="0x1"/></DCRMode></DCRModeList></DCRDef>
 <DCRDef impl="0x700" default="0x3FFF"/></PIC>"#;
@@ -334,10 +363,55 @@ mod tests {
         assert_eq!(built, CAPTURED);
     }
 
+    /// Lo que del DFP del 16F1829 usa el bloque.
+    const PIC16F1829: &str = r#"<PIC procid="0x1829">
+<VDD minvoltage="1.800" maxvoltage="5.500" nominalvoltage="5.000" mindefaultvoltage="1.800" maxdefaultvoltage="5.500"/>
+<VPP minvoltage="8.000" maxvoltage="9.000" defaultvoltage="9.000"/>
+<Programming erasealgo="1" hasvppfirst="true" lvpthresh="2.700">
+<ProgrammingWaitTime progop="lvpgm" time="2500" timeunits="us"/>
+<ProgrammingWaitTime progop="erase" time="6000" timeunits="us"/>
+<ProgrammingWaitTime progop="pgm" time="2500" timeunits="us"/>
+<ProgrammingWaitTime progop="cfg" time="5000" timeunits="us"/>
+<ProgrammingWaitTime progop="eedata" time="8000" timeunits="us"/>
+<ProgrammingWaitTime progop="userid" time="2500" timeunits="us"/>
+<ProgrammingRowSize nzsize="32" progop="rowerase"/>
+<ProgrammingRowSize nzsize="32" progop="pgm"/>
+<ProgrammingRowSize nzsize="1" progop="cfg"/>
+<ProgrammingRowSize nzsize="1" progop="eedata"/>
+<ProgrammingRowSize nzsize="1" progop="userid"/>
+</Programming>
+<CodeSector beginaddr="0x0" endaddr="0x2000"/>
+<EEDataSector beginaddr="0xF000" endaddr="0xF100"/>
+<TestZone beginaddr="0x8000" endaddr="0x8200"/>
+<DeviceIDSector beginaddr="0x8006" endaddr="0x8007" mask="0x3fe0" value="0x27E0"/>
+<ConfigFuseSector beginaddr="0x8007" endaddr="0x8009"/>
+<DEVIDToRev revlist="a0" value="0x27E0"/>
+<DCRDef impl="0x3fff" default="0x3FFF"/>
+<DCRDef impl="0x3713" default="0x3FFF">
+<DCRModeList>
+<DCRMode>
+<DCRFieldDef cname="WRT" nzwidth="0xC"/>
+<DCRFieldDef cname="DEBUG" nzwidth="0x1"/>
+</DCRMode>
+</DCRModeList>
+</DCRDef>
+</PIC>"#;
+
+    /// El bloque que MPLAB envió por USB al leer un 16F1829.
+    const CAPTURED_1829: &str = "2918020006800000e03f0000e0270000e027000000000000000000000000000000000000000000000000000000000000c409c409401f8813c40970170000000020010101200e2c284048480e2c1500000000004000000000000000010000008000000800000007800000040000000080000000040000000000000000000001000000ff3f133700000000000000000000000000000000ff3fff3f0000000000000000000000000000000000000000010000000010000000000000010000000000000000002200000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000b3c";
+
+    #[test]
+    fn the_enhanced_block_is_the_one_mplab_sent() {
+        let d = Device::parse(PIC16F1829).unwrap();
+        assert_eq!((d.rom_words, d.eeprom_bytes, d.config_words()), (0x2000, 256, 2));
+        let built: String = d.block(algorithm("16F1829").unwrap(), false).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(built, CAPTURED_1829);
+    }
+
     #[test]
     fn the_index_and_the_chip_table_are_read() {
         let index = r#"<pdsc name="Microchip.PIC16Fxxx_DFP.pdsc" version="1.9.176"/>"#;
-        assert_eq!(latest(index).as_deref(), Some("1.9.176"));
+        assert_eq!(latest(index, pack("16F887")).as_deref(), Some("1.9.176"));
         assert_eq!(algorithm("16F887"), Some([5, 6, 1]));
         assert_eq!(algorithm("18F2550"), None);
     }
@@ -346,7 +420,7 @@ mod tests {
     #[test]
     #[ignore = "descarga unos 6 MB de Microchip"]
     fn downloads_the_pack() {
-        let pack = download().unwrap();
+        let pack = download("16F887").unwrap();
         let xml = crate::dfp::Source::open(&pack).unwrap().xml("16F887").unwrap();
         assert_eq!(Device::parse(&xml).unwrap().block([5, 6, 1], false), Device::parse(PIC16F887).unwrap().block([5, 6, 1], false));
     }

@@ -110,6 +110,22 @@ impl Chip {
         }
     }
 
+    /// «Enhanced mid-range» (16F1xxx): ID en 0x8000, configuración en 0x8007 y EEPROM en 0xF000. La placa K150 no
+    /// tiene un núcleo para ellos: solo se manejan con el PICkit 3.
+    pub fn enhanced(&self) -> bool {
+        self.core_type.eq_ignore_ascii_case("enhanced14")
+    }
+
+    /// La configuración `fuses` deja activada la programación en bajo voltaje. Falso si el chip no tiene ese fusible.
+    pub fn lvp_enabled(&self, fuses: &[u16]) -> bool {
+        let Some(list) = self.lists.iter().find(|l| l.name.eq_ignore_ascii_case("LVP")) else { return false };
+        let (mask, Some(word)) = (list.mask(), fuses.get(list.fuse)) else { return false };
+        list.options.iter().any(|o| {
+            let name = o.name.to_ascii_lowercase();
+            (name.starts_with("enab") || name == "on") && o.value & mask == word & mask
+        })
+    }
+
     /// Número de núcleo que espera el firmware (tablas en 0x050/0x05D/0x07E/0x09D de epk150.hex).
     pub fn core_type_code(&self) -> u8 {
         match self.core_type.to_ascii_lowercase().as_str() {
