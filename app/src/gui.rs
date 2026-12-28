@@ -2249,9 +2249,10 @@ impl App {
             self.favs_search = (f.clone(), self.favs.clone());
         }
         let favs = if searching { &self.favs_search.1 } else { &self.favs };
-        let mut groups = favorites::groups(&self.chips, favs, &f, show_hidden);
         // Con el PICkit 3 solo se ofrecen los chips que admite; con la placa K150 sobran los que solo valen con él.
         let only_pk3 = self.s.pk3() && !self.s.simulate;
+        // Oculto en la lista suele querer decir «la K150 no lo graba»: con el PICkit 3 se muestran.
+        let mut groups = favorites::groups(&self.chips, favs, &f, show_hidden || only_pk3);
         for (_, chips) in &mut groups {
             chips.retain(
                 |&i| if only_pk3 { crate::pk3_device::algorithm(&self.chips[i].name).is_some() } else { !self.chips[i].enhanced() },

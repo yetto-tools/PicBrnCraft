@@ -19,7 +19,7 @@ pub fn pack(chip: &str) -> &'static str {
 }
 const SERVER: &str = "https://packs.download.microchip.com";
 
-/// Chips admitidos (los PIC16F de `algorithmtype` 7, como el 16F887, el 12F675, que MPLAB trata igual, y el 16F1829, de las capturas) y sus tres
+/// Chips admitidos (los PIC16F de `algorithmtype` 7, como el 16F887, el 12F675, que MPLAB trata igual, el 16F1829 y los 18F2455/2550/4455/4550, de las capturas) y sus tres
 /// números propios del PICkit 3, que el DFP no trae: borrado, depuración y menor.
 const ALGORITHMS: &str = "
 16F627A 4 18 5; 16F628A 4 18 5; 16F630 5 12 6; 16F636 4 1 1; 16F639 4 1 1; 16F648A 4 18 5; 16F676 5
@@ -31,7 +31,7 @@ const ALGORITHMS: &str = "
 8 2; 16F876 2 9 4; 16F876A 3 9 2; 16F877 2 9 4; 16F877A 3 9 2; 16F88 3 20 7; 16F882 5 17 1; 16F883 5
 5 1; 16F884 5 5 1; 16F886 5 6 1; 16F887 5 6 1; 16F913 5 7 1; 16F914 5 7 1; 16F916 5 7 1; 16F917 5 7
 1; 16F946 5 7 1; 16F610 4 15 6; 16F616 4 16 6; 16F627 9 0 5; 16F628 9 0 5; 16F72 10 0 3; 16F73 1 0
-3; 16F74 1 0 3; 16F76 1 0 3; 16F77 1 0 3; 16F83 8 0 4; 16F84 8 0 4; 16F84A 8 0 4; 16F753 1 31 6; 16F1829 0 34 1; 12F675 5 12 6;
+3; 16F74 1 0 3; 16F76 1 0 3; 16F77 1 0 3; 16F83 8 0 4; 16F84 8 0 4; 16F84A 8 0 4; 16F753 1 31 6; 16F1829 0 34 1; 12F675 5 12 6; 18F2455 7 5 2; 18F2550 7 5 2; 18F4455 7 5 2; 18F4550 7 5 2;
 ";
 
 /// (borrado, depuración, menor) de un chip admitido.
@@ -99,12 +99,22 @@ fn volts(n: Node, name: &str) -> f32 {
 }
 
 impl Device {
+    /// PIC18F: configuración en 0x300000.
+    pub fn is_pic18(&self) -> bool {
+        self.config_address >= 0x30_0000
+    }
+
     pub fn test_words(&self) -> u32 {
         self.test_words
     }
 
     pub fn config_words(&self) -> usize {
         self.config.len()
+    }
+
+    /// Valor de una palabra de configuración recién borrada (solo los bits implementados).
+    pub fn config_default(&self, word: usize) -> u16 {
+        self.config.get(word).map_or(0, |c| c.1 & c.0)
     }
 
     /// Bits implementados de una palabra de configuración.
@@ -158,7 +168,23 @@ impl Device {
                 }
                 "CalDataZone" => d.calibration = (number(n, "beginaddr"), span(n)),
                 "DCRDef" => {
-                    d.config.push((number(n, "impl") as u16, number(n, "default") as u16));
+                    let (implemented, default) = (number(n, "impl") as u16, number(n, "default") as u16);
+                    // Los 18F describen la configuración byte a byte: se juntan de dos en dos; los huecos quedan en 0.
+                    if d.is_pic18() {
+                        let at = number(n, "_addr").saturating_sub(d.config_address);
+                        let (word, shift) = ((at / 2) as usize, 8 * (at % 2));
+                        if word >= d.config.len() {
+                            d.config.resize(word + 1, (0, 0));
+                        }
+                        d.config[word].0 |= implemented << shift;
+                        d.config[word].1 |= default << shift;
+                        let mask = field_mask(n, "DEBUG");
+                        if mask != 0 {
+                            (d.debug_mask, d.debug_word) = (mask, at); // por byte, como MPLAB
+                        }
+                        continue;
+                    }
+                    d.config.push((implemented, default));
                     let mask = field_mask(n, "DEBUG");
                     if d.debug_mask == 0 && mask != 0 {
                         (d.debug_mask, d.debug_word) = (mask, d.config.len() as u32 - 1);
@@ -167,7 +193,18 @@ impl Device {
                 _ => {}
             }
         }
-        if d.proc_id == 0 || d.rom_words == 0 || d.vdd_max <= 0.0 || d.vpp[2] <= 0.0 || d.config.is_empty() || d.config.len() > 2 {
+        // Los 18F dan las direcciones de programa y prueba en bytes; aquí se cuentan palabras.
+        if d.is_pic18() {
+            d.rom_words /= 2;
+            d.test_words /= 2;
+        }
+        if d.proc_id == 0
+            || d.rom_words == 0
+            || d.vdd_max <= 0.0
+            || d.vpp[2] <= 0.0
+            || d.config.is_empty()
+            || d.config.len() > if d.is_pic18() { 7 } else { 2 }
+        {
             return Err(t!("El paquete no trae los datos completos de este chip", "The pack lacks complete data for this chip").into());
         }
         Ok(d)
@@ -226,6 +263,11 @@ fn field_mask(word: Node, name: &str) -> u32 {
     for mode in word.descendants().filter(|n| n.tag_name().name() == "DCRMode") {
         let mut shift = 0;
         for n in mode.children().filter(Node::is_element) {
+            // Hueco sin campo: desplaza los siguientes.
+            if n.tag_name().name() == "AdjustPoint" {
+                shift += number(n, "offset");
+                continue;
+            }
             let width = number(n, "nzwidth");
             if n.tag_name().name() == "DCRFieldDef" && attr(n, "cname") == Some(name) {
                 return ((1 << width) - 1) << shift;
@@ -413,7 +455,25 @@ mod tests {
         let index = r#"<pdsc name="Microchip.PIC16Fxxx_DFP.pdsc" version="1.9.176"/>"#;
         assert_eq!(latest(index, pack("16F887")).as_deref(), Some("1.9.176"));
         assert_eq!(algorithm("16F887"), Some([5, 6, 1]));
-        assert_eq!(algorithm("18F2550"), None);
+        assert_eq!(algorithm("18F2550"), Some([7, 5, 2]));
+        assert_eq!(algorithm("18F45K22"), None);
+    }
+
+    #[test]
+    fn pic18_config_is_joined_two_bytes_per_word_like_mplab() {
+        let xml = r#"<PIC procid="0x4550"><CodeSector beginaddr="0x0" endaddr="0x8000"/>
+<TestZone beginaddr="0x200000" endaddr="0x200040"/><ConfigFuseSector beginaddr="0x300000" endaddr="0x30000e"/>
+<VDD maxvoltage="5.5"/><VPP defaultvoltage="12"/>
+<DCRDef _addr="0x300000" impl="0x3f" default="0x00"/><DCRDef _addr="0x300001" impl="0xcf" default="0x05"/>
+<DCRDef _addr="0x300006" impl="0xe5" default="0x85"><DCRModeList><DCRMode>
+<DCRFieldDef cname="A" nzwidth="0x3"/><AdjustPoint offset="4"/><DCRFieldDef cname="DEBUG" nzwidth="0x1"/>
+</DCRMode></DCRModeList></DCRDef></PIC>"#;
+        let d = Device::parse(xml).unwrap();
+        assert!(d.is_pic18());
+        assert_eq!((d.rom_words, d.test_words(), d.config_words()), (0x4000, 0x20, 4));
+        assert_eq!((d.config_mask(0), d.config_default(0), d.config_mask(3)), (0xCF3F, 0x0500, 0x00E5));
+        // El bit DEBUG se da por posición de byte.
+        assert_eq!((d.debug_mask, d.debug_word), (0x80, 6));
     }
 
     /// Con red: `APPDATA=<carpeta vacía> cargo test downloads_the_pack -- --ignored`.
