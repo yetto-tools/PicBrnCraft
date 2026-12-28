@@ -720,7 +720,7 @@ pub fn main(args: &[String]) -> i32 {
         if json {
             let list: Vec<_> = chips
                 .iter()
-                .map(|c| json!({"name":c.name,"rom":c.rom_size,"eeprom":c.eeprom_size,"core":c.core_type,"socket":c.socket,"flash":c.flash,"include":c.include,"user":c.user}))
+                .map(|c| json!({"name":c.name,"rom":c.rom_size,"eeprom":c.eeprom_size,"core":c.core_type,"socket":c.socket,"flash":c.flash,"include":c.include,"user":c.user,"pickit3":crate::pk3_device::algorithm(&c.name).is_some()}))
                 .collect();
             println!("{}", json!({"type":"result","ok":true,"source":source,"chips":list}));
         } else {

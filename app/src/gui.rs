@@ -97,7 +97,6 @@ pub struct App {
     chips_source: String,
     chip_idx: usize,
     chip_filter: String,
-    only_included: bool,
     /// Panel del selector de chip abierto, y si hay que poner el cursor en la búsqueda.
     chip_popup: bool,
     chip_popup_focus: bool,
@@ -255,7 +254,6 @@ impl App {
             chips_source: source.clone(),
             chip_idx,
             chip_filter: String::new(),
-            only_included: false,
             chip_popup: false,
             chip_popup_focus: false,
             image,
@@ -2364,7 +2362,6 @@ impl App {
         // Recién abierto: llevar la lista hasta el chip elegido.
         let scroll_current = self.chip_popup_focus;
         let f = self.chip_filter.trim().to_ascii_uppercase();
-        let show_hidden = !self.only_included;
         let searching = !f.is_empty();
         // Al buscar, el reparto en grupos usa los favoritos que había al escribir: marcar una
         // estrella no mueve los resultados. Al cambiar el texto, la lista vuelve arriba.
@@ -2376,7 +2373,7 @@ impl App {
         // Con el PICkit 3 solo se ofrecen los chips que admite; con la placa K150 sobran los que solo valen con él.
         let only_pk3 = self.s.pk3() && !self.s.simulate;
         // Oculto en la lista suele querer decir «la K150 no lo graba»: con el PICkit 3 se muestran.
-        let mut groups = favorites::groups(&self.chips, favs, &f, show_hidden || only_pk3);
+        let mut groups = favorites::groups(&self.chips, favs, &f, only_pk3);
         for (_, chips) in &mut groups {
             chips.retain(
                 |&i| if only_pk3 { crate::pk3_device::algorithm(&self.chips[i].name).is_some() } else { !self.chips[i].enhanced() },
@@ -2422,10 +2419,6 @@ impl App {
                         pick = groups.first().and_then(|(_, v)| v.first().copied());
                     }
                     ui.horizontal(|ui| {
-                        let mut show = show_hidden;
-                        if ui.checkbox(&mut show, t!("Mostrar ocultos (INCLUDE=N)", "Show hidden (INCLUDE=N)")).changed() {
-                            self.only_included = !show;
-                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let text = if total == 1 { "1 chip".to_string() } else { format!("{total} chips") };
                             ui.label(RichText::new(text).size(11.5).color(GRAY));
@@ -2477,14 +2470,7 @@ impl App {
                                     let c = &self.chips[i];
                                     let row = ui.horizontal(|ui| {
                                         let selected = i == self.chip_idx;
-                                        let mut name = RichText::new(&c.name).monospace().size(14.0);
-                                        if !c.include {
-                                            name = name.italics();
-                                            // Sobre el azul de lo elegido el gris no se lee.
-                                            if !selected {
-                                                name = name.color(GRAY);
-                                            }
-                                        }
+                                        let name = RichText::new(&c.name).monospace().size(14.0);
                                         let r = ui.selectable_label(selected, name);
                                         if scroll_current && !has_favs && selected {
                                             r.scroll_to_me(Some(egui::Align::Center));
@@ -2506,10 +2492,7 @@ impl App {
                                                 star = Some((c.name.clone(), in_favs));
                                             }
                                             let pins = if c.socket == "0pin" { "ICSP".to_string() } else { c.socket.replace("pin", "p") };
-                                            let mut info = format!("{} pal · EE {} · {pins}", c.rom_size, c.eeprom_size);
-                                            if !c.include {
-                                                info = format!("oculto · {info}");
-                                            }
+                                            let info = format!("{} pal · EE {} · {pins}", c.rom_size, c.eeprom_size);
                                             ui.label(RichText::new(info).size(11.0).color(GRAY));
                                         });
                                     });
@@ -2564,8 +2547,9 @@ impl App {
         ui.label(RichText::new(t!("Selector de chip", "Chip selector")).strong());
         let c = self.chip();
         let mut current = if c.user { format!("✏ {}", c.name) } else { c.name.clone() };
-        if !c.include {
-            current.push_str(t!("  (oculto)", "  (hidden)"));
+        if !c.include && !(self.s.pk3() && !self.s.simulate) {
+            // Quedó elegido al cambiar de programador: la lista del K150 no lo ofrece.
+            current.push_str(t!("  (no es de K150)", "  (not for K150)"));
         }
         // Botón que abre el panel de chips (no se usa ComboBox: se cerraba al hacer clic en la búsqueda).
         let w = ui.available_width() - 4.0;

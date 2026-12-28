@@ -404,12 +404,14 @@ async function selectChip() {
   const extra = cfg().get('cidPath') ? ['--cid', cfg().get('cidPath')] : [];
   const res = await runJson(['chips', ...extra]);
   if (!res.ok) return report(res);
-  const items = res.chips.map((c) => ({
+  // Cada programador tiene su lista: el PICkit 3, los que sabe manejar; el K150, los visibles que no son solo suyos.
+  const chips = res.chips.filter((c) => (cfg().get('pickit3') ? c.pickit3 : c.include));
+  const items = chips.map((c) => ({
     label: c.name,
     description: `ROM ${c.rom} · EEPROM ${c.eeprom} · ${c.core}`,
     detail: c.socket === '0pin' ? t('solo ICSP', 'ICSP only') : `${t('zócalo', 'socket')} ${c.socket}${c.flash ? '' : ' · OTP'}`,
   }));
-  const pick = await vscode.window.showQuickPick(items, { placeHolder: t(`Chip (${res.chips.length} desde ${res.source})`, `Chip (${res.chips.length} from ${res.source})`), matchOnDescription: true });
+  const pick = await vscode.window.showQuickPick(items, { placeHolder: t(`Chip (${chips.length} desde ${res.source})`, `Chip (${chips.length} from ${res.source})`), matchOnDescription: true });
   if (pick) {
     await saveSetting('chip', pick.label);
     updateStatus();
