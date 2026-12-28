@@ -1,5 +1,5 @@
 //! PICkit 3 en modo MPLAB, por HID y sin MPLAB. Protocolo deducido de capturas del tráfico de un 16F887 y un 16F1829.
-//! Leer vale para los PIC16F que se programan como el 16F887; borrar y programar, solo para esos dos. Voltajes, tiempos y memorias
+//! Leer vale para los PIC16F que se programan como el 16F887; borrar y programar, para esos dos; el 18F4550 solo se programa. Voltajes, tiempos y memorias
 //! de cada chip salen de `pk3_device`.
 //!
 //! Cada mensaje: 2 bytes de orden y sus datos. En informes de 64 bytes; el primero lleva 60 de datos y en los
@@ -410,19 +410,28 @@ impl<R: Reports> Pk3<R> {
     /// ejecutarse entre medias y cambie la EEPROM. La configuración va al final: su protección de código impediría
     /// releer el programa.
     fn program(&mut self, chip: &Chip, device: &Device, img: &Image, opts: &ProgramOptions, rep: &mut dyn Reporter) -> Res<()> {
-        if opts.erase_first {
+        // En los 18F MPLAB no manda ninguna orden de borrado: borra la primera escritura de programa (marca 1).
+        let pic18 = device.is_pic18();
+        if opts.erase_first && !pic18 {
             rep.progress(0.2, t!("Borrando", "Erasing"));
             self.erase(device)?;
         }
         self.run(&[0xA0, 0, 1, 0])?;
         let row = u32::from(device.rows[0]).max(1);
-        let used = if opts.rom { (img.used_rom_words(chip) as u32).next_multiple_of(row).min(device.rom_words) } else { 0 };
+        // En los 18F se escribe la memoria entera, como MPLAB; las zonas se cuentan en bytes.
+        let used = match (opts.rom, pic18) {
+            (false, _) => 0,
+            (true, true) => device.rom_words,
+            (true, false) => (img.used_rom_words(chip) as u32).next_multiple_of(row).min(device.rom_words),
+        };
+        let scale = if pic18 { 2 } else { 1 };
         for block in 0..used.div_ceil(BLOCK) {
             let start = block * BLOCK;
             let end = (start + BLOCK).min(used);
             rep.progress(0.25 + 0.3 * start as f32 / used as f32, t!("Programando ROM", "Writing ROM"));
-            let data: Vec<u8> = (start..end).flat_map(|i| img.rom.get(i as usize).map_or(0x3FFF, |w| *w).to_le_bytes()).collect();
-            self.write_zone(ZONE_ROM, start, end - 1, &data, u32::from(block == 0))?;
+            let blank = chip.family().word_mask();
+            let data: Vec<u8> = (start..end).flat_map(|i| img.rom.get(i as usize).map_or(blank, |w| *w).to_le_bytes()).collect();
+            self.write_zone(ZONE_ROM, start * scale, end * scale - 1, &data, u32::from(block == 0))?;
         }
         // La EEPROM va después del programa: entre órdenes el chip puede ejecutar lo ya grabado, y un programa a
         // medias puede escribir en cualquier parte de la EEPROM.
@@ -431,28 +440,48 @@ impl<R: Reports> Pk3<R> {
             rep.progress(0.58, t!("Programando EEPROM", "Writing EEPROM"));
             self.write_zone(ZONE_EEPROM, 0, device.eeprom_bytes - 1, &img.eeprom, 0)?;
         }
-        if img.id != Image::blank(chip).id {
+        let id = img.id != Image::blank(chip).id;
+        if id && pic18 {
+            self.write_zone(ZONE_ID, 0, img.id.len() as u32 - 1, &img.id, 0)?;
+        } else if id {
             rep.log(t!("Aviso: el ID no se graba con el PICkit 3", "Warning: the ID is not written with the PICkit 3"));
         }
         if opts.verify_after {
             rep.log(t!("Verificando", "Verifying"));
             let got = self.read_chip(chip, device, rep)?;
-            check_match(chip, img, &got, opts.rom, eeprom || (opts.eeprom && opts.erase_first && chip.eeprom_size > 0), false, rep)?;
+            check_match(
+                chip,
+                img,
+                &got,
+                opts.rom,
+                eeprom || (!pic18 && opts.eeprom && opts.erase_first && chip.eeprom_size > 0),
+                false,
+                rep,
+            )?;
+            if id && pic18 && got.id != img.id {
+                return Err(t!("La verificación falló: el ID no coincide", "Verification failed: the ID does not match").into());
+            }
         }
         if opts.fuses {
             rep.progress(0.95, t!("Programando ID y fusibles", "Writing ID and fuses"));
-            let mut words = vec![img.fuses[0] & 0x3FFF];
-            if device.config_words() > 1 {
-                words.push(if chip.enhanced() { img.fuses[1] & 0x3FFF } else { img.config2.unwrap_or(0x3FFF) });
-            }
+            let words = if pic18 {
+                img.fuses.clone()
+            } else {
+                let mut words = vec![img.fuses[0] & 0x3FFF];
+                if device.config_words() > 1 {
+                    words.push(if chip.enhanced() { img.fuses[1] & 0x3FFF } else { img.config2.unwrap_or(0x3FFF) });
+                }
+                words
+            };
             let data: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-            self.write_zone(ZONE_CONFIG, 0, words.len() as u32 - 1, &data, 0x2000)?;
+            let end = if pic18 { data.len() } else { words.len() } as u32 - 1;
+            self.write_zone(ZONE_CONFIG, 0, end, &data, 0x2000)?;
             if opts.verify_after {
                 let read = self.read_config(device)?;
                 let mut got = img.clone();
                 got.fuses = read[..img.fuses.len().min(read.len())].to_vec();
                 check_match(chip, img, &got, false, false, true, rep)?;
-                if let (Some(want), Some(&have)) = (words.get(1), read.get(1)) {
+                if let (false, Some(want), Some(&have)) = (pic18, words.get(1), read.get(1)) {
                     let mask = device.config_mask(1);
                     if want & mask != have & mask {
                         return Err(tf!(
@@ -586,12 +615,34 @@ pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, rep: &mut dyn 
                 chip.name
             )
         })?;
-        if matches!(op, Op::Program(..) | Op::Erase { .. }) && !["16F887", "16F1829"].contains(&chip.name.as_str()) {
+        let allowed: &[&str] = match op {
+            Op::Program(..) => &["16F887", "16F1829", "18F4550"],
+            Op::Erase { .. } => &["16F887", "16F1829"],
+            _ => &[],
+        };
+        if matches!(op, Op::Program(..) | Op::Erase { .. }) && !allowed.contains(&chip.name.as_str()) {
             return Err(tf!(
-                "Con el PICkit 3 por ahora solo se puede borrar o programar el 16F887 y el 16F1829, no el {}",
-                "For now the PICkit 3 can only erase or program the 16F887 and the 16F1829, not the {}",
+                "Con el PICkit 3 por ahora solo se puede programar el 16F887, el 16F1829 y el 18F4550, y borrar los dos primeros; no el {}",
+                "For now the PICkit 3 can only program the 16F887, the 16F1829 and the 18F4550, and erase the first two; not the {}",
                 chip.name
             ));
+        }
+        // Del 18F solo se capturó la grabación completa y sin EEPROM.
+        if let Op::Program(img, opts) = op {
+            if chip.name == "18F4550" && !(opts.erase_first && opts.rom) {
+                return Err(t!(
+                    "En el 18F4550 el PICkit 3 solo programa borrando antes y con la memoria de programa",
+                    "On the 18F4550 the PICkit 3 only programs with erase first and program memory"
+                )
+                .into());
+            }
+            if chip.name == "18F4550" && opts.eeprom && img.used_eeprom_bytes() > 0 {
+                return Err(t!(
+                    "El PICkit 3 todavía no graba la EEPROM de los 18F: desmarque la EEPROM o use el K150",
+                    "The PICkit 3 does not write the 18F EEPROM yet: untick EEPROM or use the K150"
+                )
+                .into());
+            }
         }
         let device = pk3_device::load(&chip.name)?;
         if device.eeprom_bytes != chip.eeprom_size || device.rom_words != chip.rom_size {
