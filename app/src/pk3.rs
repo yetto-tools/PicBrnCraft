@@ -500,13 +500,19 @@ impl<R: Reports> Pk3<R> {
 
 fn session<R: Reports>(mut k: Pk3<R>, chip: &Chip, op: &Op, target: Option<Target>, rep: &mut dyn Reporter) -> Res<Outcome> {
     let mut out = Outcome { message: String::new(), image: None, firmware: None, chip_id: None };
-    let versions = k.hello()?;
+    let versions = k.hello().map_err(|e| {
+        tf!(
+            "El PICkit 3 no respondió en modo MPLAB ({e}). Desconéctelo y vuelva a conectarlo; si usó «PICkit 3 Programmer» u otro programa, devuélvalo a modo MPLAB.",
+            "The PICkit 3 did not answer in MPLAB mode ({e}). Unplug it and plug it back in; if you used 'PICkit 3 Programmer' or another program, put it back in MPLAB mode.",
+            e = e
+        )
+    })?;
     let firmware = format!("{:02}.{:02}.{:02}", versions[11], versions[12], versions[13]);
     let family = versions[10];
-    out.firmware = Some(format!("PICkit 3 {family:02}/{firmware}"));
+    out.firmware = Some(format!("{family:02}/{firmware}"));
     rep.log(&tf!(
-        "PICkit 3: firmware de familia {family:02}, versión {firmware}",
-        "PICkit 3: family {family:02} firmware, version {firmware}",
+        "PICkit 3 en modo MPLAB: firmware de familia {family:02}, versión {firmware}",
+        "PICkit 3 in MPLAB mode: family {family:02} firmware, version {firmware}",
         family = family,
         firmware = firmware
     ));

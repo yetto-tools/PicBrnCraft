@@ -198,7 +198,7 @@ fn draw_wiring(ui: &mut egui::Ui, chip: &Chip, pins: &Pins, size: Vec2, pk3: boo
     }
 
     // Miniatura de la placa entera en el hueco de abajo, si cabe.
-    let free_right = if pins.is_dip() { cx - 42.0 - 84.0 - if pgm_left { 66.0 } else { 0.0 } } else { rect.right() };
+    let free_right = if pins.is_dip() { cx - 52.0 - 84.0 - if pgm_left { 66.0 } else { 0.0 } } else { rect.right() };
     let mini_x = if narrow { rect.left() + 10.0 } else { board.right() + 12.0 };
     let mut mini_w = (free_right - mini_x - 8.0).min(210.0);
     if narrow {
@@ -245,7 +245,8 @@ fn draw_wiring(ui: &mut egui::Ui, chip: &Chip, pins: &Pins, size: Vec2, pk3: boo
     let rows = pins.count / 2;
     let pitch = ((size.y - 112.0) / rows as f32).min(30.0);
     let tag = Vec2::new(64.0, (pitch - 2.0).clamp(10.0, 20.0));
-    let half = 42.0;
+    // Los de 600 milésimas (28 patas o más) van más anchos, como son.
+    let half = if rows >= 14 { 52.0 } else { 42.0 };
     // El chip se baja un poco si un cable quedaría a la misma altura que el contacto de otro
     // (se verían como un solo cable).
     let base = cy + 14.0 - pitch * rows as f32 / 2.0;
@@ -266,15 +267,26 @@ fn draw_wiring(ui: &mut egui::Ui, chip: &Chip, pins: &Pins, size: Vec2, pk3: boo
             (pos2(body.right(), top + pitch * ((pins.count - n) as f32 + 0.5)), false)
         }
     };
+    // Patas metálicas: hombro ancho pegado al cuerpo y punta fina hacia el cable.
     for n in 1..=pins.count {
         let (c, left) = pin_pos(n);
-        let d = if left { -10.0 } else { 10.0 };
-        p.rect_filled(Rect::from_two_pos(pos2(c.x, c.y - 2.5), pos2(c.x + d, c.y + 2.5)), 0.0, Color32::from_gray(160));
+        let d = if left { -1.0 } else { 1.0 };
+        for (from, to, tall) in [(0.0, 4.0, pitch * 0.6), (4.0, 10.0, pitch * 0.3)] {
+            let leg = Rect::from_two_pos(pos2(c.x + d * from, c.y - tall / 2.0), pos2(c.x + d * to, c.y + tall / 2.0));
+            p.rect_filled(leg, 1.0, Color32::from_rgb(0xB4, 0xBA, 0xC2));
+        }
     }
-    p.rect_filled(body, 4.0, Color32::from_rgb(0x1C, 0x1C, 0x20));
-    p.circle_filled(body.center_top(), 8.0, Color32::from_gray(110));
+    draw_dip_body(&p, body, 1.0, rows >= 14, background);
     p.circle_filled(pos2(body.left() + 9.0, top + pitch * 0.5), 3.5, Color32::from_rgb(0xFF, 0xD8, 0x30));
-    p.text(body.center(), Align2::CENTER_CENTER, &chip.name, FontId::monospace(14.0), Color32::WHITE);
+    // El nombre a lo largo, como viene impreso; en los cortos, donde no cabe girado, va derecho.
+    let name = p.layout_no_wrap(chip.name.clone(), FontId::monospace(15.0), Color32::WHITE);
+    let size = name.size();
+    if size.x + 16.0 <= body.height() && rows >= 10 {
+        let pos = body.center() + Vec2::new(-size.y / 2.0, size.x / 2.0);
+        p.add(egui::epaint::TextShape::new(pos, name, Color32::WHITE).with_angle(-std::f32::consts::FRAC_PI_2));
+    } else {
+        p.galley(body.center() - size / 2.0, name, Color32::WHITE);
+    }
     p.text(
         pos2(cx, rect.bottom() - 13.0),
         Align2::CENTER_CENTER,
