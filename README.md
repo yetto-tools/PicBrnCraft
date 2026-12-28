@@ -10,7 +10,7 @@ comandos, más una extensión de VS Code.
 
 ## Capturas
 
-Las capturas son de la versión 0.6.0 en **modo simulador** (las del PICkit 3, sin operar sobre ningún chip).
+Las capturas son de la versión 0.6.6 en **modo simulador** (las del PICkit 3, de la 0.6.0, sin operar sobre ningún chip).
 
 | Conexión ICSP | Selector de chip con favoritos |
 |---|---|
