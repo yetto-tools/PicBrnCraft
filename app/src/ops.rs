@@ -21,6 +21,8 @@ pub struct Connection {
     pub pk3_power: bool,
     /// VDD que da el PICkit 3 (None = el nominal del chip).
     pub pk3_volts: Option<f32>,
+    /// La persona aceptó borrar o programar con el PICkit 3 un chip sin probar.
+    pub accept_untested: bool,
 }
 
 impl Default for Connection {
@@ -34,6 +36,7 @@ impl Default for Connection {
             pk3: false,
             pk3_power: false,
             pk3_volts: None,
+            accept_untested: false,
         }
     }
 }
@@ -243,7 +246,8 @@ impl Reporter for DiagnosticReporter<'_> {
 }
 
 fn run_with_connection(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op: &Op, rep: &mut dyn Reporter) -> Res<Outcome> {
-    if chip.enhanced() && (conn.simulate || !conn.pk3) && !matches!(op, Op::Ping) {
+    // Antes que nada: en la placa, hasta leer aplica VPP.
+    if !chip.board_takes() && (conn.simulate || !conn.pk3) && !matches!(op, Op::Ping) {
         return Err(tf!(
             "El {} solo se maneja con el PICkit 3: la placa K150 no lo admite",
             "The {} is only handled with the PICkit 3: the K150 board does not support it",
@@ -255,7 +259,7 @@ fn run_with_connection(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip
         let link = SimLink::new(sim);
         run_on(K150::new(link), conn, chip, op, rep)
     } else if conn.pk3 {
-        crate::pk3::run(chip, op, conn.pk3_power, conn.pk3_volts, rep)
+        crate::pk3::run(chip, op, conn.pk3_power, conn.pk3_volts, conn.accept_untested, rep)
     } else if conn.usb_direct {
         rep.log(&tf!(
             "Abriendo el PL2303 directo por USB (WinUSB) a {} baudios",
@@ -757,6 +761,21 @@ mod tests {
             self.0.push((f, text.to_owned()));
         }
         fn log(&mut self, _: &str) {}
+    }
+
+    #[test]
+    fn a_pickit_only_chip_never_reaches_the_board() {
+        let mut chip = crate::chipdb::builtin().remove(0);
+        chip.pk3_only = true;
+        let saved = crate::chipdb::parse(&chip.to_cid_block()).remove(0);
+        assert!(saved.pk3_only && !saved.board_takes());
+        struct Quiet;
+        impl Reporter for Quiet {
+            fn progress(&mut self, _: f32, _: &str) {}
+            fn log(&mut self, _: &str) {}
+        }
+        let conn = Connection { simulate: true, ..Default::default() };
+        assert!(run(&conn, None, &saved, &Op::Read, &mut Quiet).is_err());
     }
 
     #[test]

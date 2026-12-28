@@ -17,6 +17,13 @@ pub const PID: u16 = 0x900A;
 const MIDRANGE: u8 = 0x07;
 const ENHANCED: u8 = 0x09;
 const PIC18: u8 = 0x05;
+/// Chips cuya grabación se ha comprobado.
+const TESTED: [&str; 4] = ["16F887", "16F1829", "18F4550", "18F45K22"];
+
+/// Borrar o programar este chip necesita que la persona lo acepte.
+pub fn untested(chip: &str) -> bool {
+    !TESTED.contains(&chip)
+}
 /// Palabras de programa por bloque de lectura.
 const BLOCK: u32 = 0x300;
 
@@ -599,7 +606,53 @@ fn session<R: Reports>(mut k: Pk3<R>, chip: &Chip, op: &Op, target: Option<Targe
     Ok(out)
 }
 
-pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, rep: &mut dyn Reporter) -> Res<Outcome> {
+/// Lo que no se borra ni se programa, sin abrir el PICkit 3.
+fn check_write(chip: &Chip, op: &Op, accept_untested: bool) -> Res<()> {
+    if !matches!(op, Op::Program(..) | Op::Erase { .. }) {
+        return Ok(());
+    }
+    if chip.cal_word || chip.band_gap {
+        return Err(tf!(
+            "El {} guarda calibración de fábrica y todavía no se conserva al borrar: con el PICkit 3 solo se lee",
+            "The {} holds factory calibration that is not preserved yet: the PICkit 3 only reads it",
+            chip.name
+        ));
+    }
+    // De los 18F solo se capturó la grabación completa y sin EEPROM.
+    if chip.family() == crate::chipdb::CoreFamily::Bit16 {
+        let Op::Program(img, opts) = op else {
+            return Err(t!(
+                "El PICkit 3 todavía no borra suelto un 18F: al programar se borra antes",
+                "The PICkit 3 does not erase an 18F on its own yet: programming erases it first"
+            )
+            .into());
+        };
+        if !(opts.erase_first && opts.rom) {
+            return Err(t!(
+                "En un 18F el PICkit 3 solo programa borrando antes y con la memoria de programa",
+                "On an 18F the PICkit 3 only programs with erase first and program memory"
+            )
+            .into());
+        }
+        if opts.eeprom && img.used_eeprom_bytes() > 0 {
+            return Err(t!(
+                "El PICkit 3 todavía no graba la EEPROM de los 18F: desmarque la EEPROM o use el K150",
+                "The PICkit 3 does not write the 18F EEPROM yet: untick EEPROM or use the K150"
+            )
+            .into());
+        }
+    }
+    if untested(&chip.name) && !accept_untested {
+        return Err(tf!(
+            "El {} está sin probar con el PICkit 3: hay que confirmarlo antes de borrarlo o programarlo",
+            "The {} is untested with the PICkit 3: confirm before erasing or programming it",
+            chip.name
+        ));
+    }
+    Ok(())
+}
+
+pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, accept_untested: bool, rep: &mut dyn Reporter) -> Res<Outcome> {
     if matches!(op, Op::WriteCal(_) | Op::VoltageTest(_)) {
         return Err(tf!("«{}» todavía no está disponible con el PICkit 3", "'{}' is not available with the PICkit 3 yet", op.name()));
     }
@@ -616,40 +669,12 @@ pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, rep: &mut dyn 
     } else {
         let algorithm = pk3_device::algorithm(&chip.name).ok_or_else(|| {
             tf!(
-                "El {} no está entre los chips que se pueden leer con el PICkit 3 (PIC16F como el 16F887, el 12F675 y los 18F2455/2550/4455/4550)",
-                "The {} is not among the chips the PICkit 3 can read (PIC16F like the 16F887, the 12F675 and the 18F2455/2550/4455/4550)",
+                "El {} no está entre los que PicBrnCraft maneja con el PICkit 3 (PIC16F y PIC18F; no los 18F J, Q ni los de línea base)",
+                "The {} is not among those PicBrnCraft handles with the PICkit 3 (PIC16F and PIC18F; not the 18F J, Q or baseline parts)",
                 chip.name
             )
         })?;
-        let allowed: &[&str] = match op {
-            Op::Program(..) => &["16F887", "16F1829", "18F4550"],
-            Op::Erase { .. } => &["16F887", "16F1829"],
-            _ => &[],
-        };
-        if matches!(op, Op::Program(..) | Op::Erase { .. }) && !allowed.contains(&chip.name.as_str()) {
-            return Err(tf!(
-                "Con el PICkit 3 por ahora solo se puede programar el 16F887, el 16F1829 y el 18F4550, y borrar los dos primeros; no el {}",
-                "For now the PICkit 3 can only program the 16F887, the 16F1829 and the 18F4550, and erase the first two; not the {}",
-                chip.name
-            ));
-        }
-        // Del 18F solo se capturó la grabación completa y sin EEPROM.
-        if let Op::Program(img, opts) = op {
-            if chip.name == "18F4550" && !(opts.erase_first && opts.rom) {
-                return Err(t!(
-                    "En el 18F4550 el PICkit 3 solo programa borrando antes y con la memoria de programa",
-                    "On the 18F4550 the PICkit 3 only programs with erase first and program memory"
-                )
-                .into());
-            }
-            if chip.name == "18F4550" && opts.eeprom && img.used_eeprom_bytes() > 0 {
-                return Err(t!(
-                    "El PICkit 3 todavía no graba la EEPROM de los 18F: desmarque la EEPROM o use el K150",
-                    "The PICkit 3 does not write the 18F EEPROM yet: untick EEPROM or use the K150"
-                )
-                .into());
-            }
-        }
+        check_write(chip, op, accept_untested)?;
         let device = pk3_device::load(&chip.name)?;
         if device.eeprom_bytes != chip.eeprom_size || device.rom_words != chip.rom_size {
             return Err(tf!(
@@ -658,17 +683,11 @@ pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, rep: &mut dyn 
                 chip.name
             ));
         }
-        // El 18F4550 solo se ha probado leyendo, y por cable ICSP: en la base ZIF no respondió.
-        if !["16F887", "16F1829", "18F4550"].contains(&chip.name.as_str()) {
+        if untested(&chip.name) {
             rep.log(&tf!("Aviso: el {} está sin probar con el PICkit 3", "Warning: the {} is untested with the PICkit 3", chip.name));
         }
         let mut target = Target::new(device, algorithm, power, volts)?;
-        if chip.enhanced() {
-            target.family = ENHANCED;
-        }
-        if target.device.is_pic18() {
-            target.family = PIC18;
-        }
+        target.family = pk3_device::family(&chip.name).unwrap_or(MIDRANGE);
         rep.log(&tf!(
             "Se aplicará VDD {} V y VPP {} V, los del {}: el chip puesto tiene que ser ese",
             "VDD {} V and VPP {} V will be applied, those of the {}: the chip in place must be that one",
@@ -758,6 +777,22 @@ mod tests {
         assert!(check_blank(&chip, &device, &img).is_ok());
         img.rom[0] = 0;
         assert!(check_blank(&chip, &device, &img).is_err());
+    }
+
+    #[test]
+    fn untested_and_calibrated_chips_are_guarded_before_opening_the_pickit() {
+        let mut chip = crate::chipdb::builtin().into_iter().find(|c| c.name == "16F887").unwrap();
+        let erase = Op::Erase { check_id: true };
+        assert!(check_write(&chip, &erase, false).is_ok());
+        chip.name = "16F877A".into();
+        assert!(check_write(&chip, &erase, false).is_err());
+        assert!(check_write(&chip, &erase, true).is_ok());
+        assert!(check_write(&chip, &Op::Read, false).is_ok());
+        chip.cal_word = true;
+        assert!(check_write(&chip, &erase, true).is_err());
+        chip.cal_word = false;
+        chip.core_type = "bit16_A".into();
+        assert!(check_write(&chip, &erase, true).is_err());
     }
 
     #[test]

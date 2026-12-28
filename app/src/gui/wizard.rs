@@ -771,7 +771,7 @@ impl App {
         if self.s.pk3() && !self.s.simulate {
             crate::pk3_device::algorithm(&chip.name).is_some()
         } else {
-            !chip.enhanced()
+            chip.board_takes()
         }
     }
 

@@ -15,6 +15,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
+mod atpack;
 mod chip_id;
 mod code_editor;
 mod config2;
@@ -23,6 +24,7 @@ mod fuse_info;
 mod icsp_board;
 mod icsp_view;
 mod inline_edit;
+mod untested;
 mod updates;
 mod wizard;
 
@@ -126,6 +128,7 @@ pub struct App {
     fw_report: Option<(PathBuf, crate::firmware::FirmwareReport)>,
     show_chip_list: bool,
     chip_editor: Option<crate::chip_editor::ChipEditor>,
+    atpack: Option<atpack::Import>,
     wizard: Option<wizard::Wizard>,
     edit_hex: bool,
     /// Editor de código (doble clic en el visor) y posiciones cambiadas a mano.
@@ -142,6 +145,9 @@ pub struct App {
     config2_confirm: Option<(Op, u16)>,
     /// Ya se aceptó el aviso de CONFIG2 para el siguiente arranque.
     config2_accepted: bool,
+    /// Borrar o programar un chip sin probar con el PICkit 3, a la espera de confirmación; y su respuesta.
+    untested_confirm: Option<Op>,
+    untested_accepted: bool,
     /// Texto seleccionado en el registro y línea bajo el último clic derecho.
     log_selection: Option<LogSelection>,
     log_line: Option<String>,
@@ -282,6 +288,7 @@ impl App {
             fw_report: None,
             show_chip_list: false,
             chip_editor: None,
+            atpack: None,
             wizard: None,
             edit_hex: false,
             code_editor: None,
@@ -292,6 +299,8 @@ impl App {
             fuse_info: None,
             config2_confirm: None,
             config2_accepted: false,
+            untested_confirm: None,
+            untested_accepted: false,
             log_selection: None,
             log_line: None,
             log_collapsed: false,
@@ -398,6 +407,14 @@ impl App {
             Ok("about") => app.show_about = true,
             Ok("editor") => app.chip_editor = Some(crate::chip_editor::ChipEditor::new(app.chip(), false)),
             // Chip nuevo en blanco (con la guía y el selector de referencia), para capturas.
+            Ok("atpack") => {
+                if let Ok(path) = std::env::var("PICBRNCRAFT_DFP") {
+                    app.atpack = atpack::Import::open(std::path::Path::new(&path)).ok();
+                    if let (Some(import), Ok(chip)) = (app.atpack.as_mut(), std::env::var("PICBRNCRAFT_CHIP")) {
+                        import.choose(&chip, &app.chips);
+                    }
+                }
+            }
             Ok("newchip") => app.chip_editor = Some(crate::chip_editor::ChipEditor::blank()),
             // Textos largos en todas partes (solo para la captura, no habla con la placa).
             Ok("long") if app.shot.is_some() => {
@@ -809,6 +826,7 @@ impl App {
             pk3: self.s.pk3(),
             pk3_power: self.s.pk3_power,
             pk3_volts: self.s.pk3_power.then(|| self.s.pk3_volts.get(&self.chip().name).copied()).flatten(),
+            accept_untested: self.untested_accepted,
         }
     }
 
@@ -846,6 +864,9 @@ impl App {
         }
         // CONFIG2 de un 16F88x: la placa no la graba; hay que aceptarlo antes de programar (una sola vez por arranque).
         if self.config2_needs_confirm(&chip, &op) {
+            return;
+        }
+        if self.untested_needs_confirm(&chip, &op) {
             return;
         }
         self.config2_accepted = false;
@@ -888,6 +909,7 @@ impl App {
         self.last_op = Some(op.clone());
         self.id_mismatch = None;
         let conn = self.conn();
+        self.untested_accepted = false;
         let sim = self.sim.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -1886,6 +1908,10 @@ impl App {
                         }
                     }
                 });
+                if ui.button(t!("Importar chip desde .atpack...", "Import a chip from an .atpack...")).clicked() {
+                    ui.close_menu();
+                    self.pick_atpack();
+                }
                 if ui.button(t!("Importar lista de chips (.cid)...", "Import chip list (.cid)...")).clicked() {
                     ui.close_menu();
                     if let Some(p) = rfd::FileDialog::new().add_filter(t!("Lista de chips", "Chip list"), &["cid"]).pick_file() {
@@ -2376,7 +2402,7 @@ impl App {
         let mut groups = favorites::groups(&self.chips, favs, &f, only_pk3);
         for (_, chips) in &mut groups {
             chips.retain(
-                |&i| if only_pk3 { crate::pk3_device::algorithm(&self.chips[i].name).is_some() } else { !self.chips[i].enhanced() },
+                |&i| if only_pk3 { crate::pk3_device::algorithm(&self.chips[i].name).is_some() } else { self.chips[i].board_takes() },
             );
         }
         groups.retain(|(_, chips)| !chips.is_empty());
@@ -2663,7 +2689,7 @@ impl App {
         if self.s.pk3() && !self.s.simulate {
             socket_tabs(ui, "PICkit 3", t!("Base ZIF", "ZIF board"), true, &mut self.icsp_mode);
             draw_pk3(ui, &chip, self.icsp_mode, chip.lvp_enabled(&self.image.fuses));
-        } else if chip.enhanced() {
+        } else if !chip.board_takes() {
             // La placa K150 no puede con este chip: nada de zócalo ni conector suyos.
             ui.label(
                 RichText::new(tf!("El {} solo se programa con el PICkit 3", "The {} can only be programmed with the PICkit 3", chip.name))
@@ -3688,10 +3714,12 @@ impl eframe::App for App {
         self.dialogs(ctx);
         self.driver_confirm_window(ctx);
         self.chip_editor_window(ctx);
+        self.atpack_window(ctx);
         self.wizard_window(ctx);
         self.code_editor_window(ctx);
         self.fuse_info_window(ctx);
         self.config2_window(ctx);
+        self.untested_window(ctx);
         self.chip_id_window(ctx);
         self.icsp_window(ctx);
         self.notice_window(ctx);

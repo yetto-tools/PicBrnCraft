@@ -227,6 +227,9 @@ async function programHex(hex, chip) {
         return;
       }
       extra.push('--accept-config2');
+    } else if (!res.ok && res.needs_untested && !extra.includes('--accept-untested')) {
+      if (!(await acceptUntested(res))) return;
+      extra.push('--accept-untested');
     } else if (!res.ok && res.needs_id && !extra.includes('--accept-id')) {
       // El chip del zócalo no es el elegido: no se tocó nada.
       if (!(await acceptOtherChip(res, t('Programar de todos modos', 'Program anyway')))) return;
@@ -237,6 +240,12 @@ async function programHex(hex, chip) {
     res = await runCli(['program', ...args, ...extra, hex], title);
   }
   report(res);
+}
+
+/** Chip nunca borrado ni programado con el PICkit 3: se pide permiso. */
+async function acceptUntested(res) {
+  const go = t('Continuar', 'Continue');
+  return (await vscode.window.showWarningMessage(`PicBrnCraft: ${res.message}`, { modal: true }, go)) === go;
 }
 
 /** El ID del chip no es el del chip elegido: muestra lo que dijo la CLI (y a qué chips corresponde ese ID) y pregunta. */
@@ -383,10 +392,16 @@ async function erase(_uri, options) {
   const ok = await vscode.window.showWarningMessage(question, { modal: true }, remove);
   if (ok !== remove) return;
   const title = t('PicBrnCraft: borrando chip', 'PicBrnCraft: erasing chip');
+  const extra = [];
   let res = await runCli(['erase', ...commonArgs(chip)], title);
+  if (!res.ok && res.needs_untested) {
+    if (!(await acceptUntested(res))) return;
+    extra.push('--accept-untested');
+    res = await runCli(['erase', ...commonArgs(chip), ...extra], title);
+  }
   if (!res.ok && res.needs_id) {
     if (!(await acceptOtherChip(res, t('Borrar de todos modos', 'Erase anyway')))) return;
-    res = await runCli(['erase', ...commonArgs(chip), '--accept-id'], title);
+    res = await runCli(['erase', ...commonArgs(chip), ...extra, '--accept-id'], title);
   }
   report(res);
 }
