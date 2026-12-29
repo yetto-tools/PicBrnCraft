@@ -53,6 +53,8 @@ pub struct ProgramOptions {
     pub keep_cal: bool,
     /// Comprueba antes de borrar que el ID del chip del zócalo es el del chip elegido.
     pub check_id: bool,
+    /// En un 18F, anota la fecha en IDLOC2..4 si esos bytes vienen vacíos.
+    pub stamp_date: bool,
 }
 
 impl Default for ProgramOptions {
@@ -66,6 +68,7 @@ impl Default for ProgramOptions {
             ignore_blank: false,
             keep_cal: true,
             check_id: true,
+            stamp_date: false,
         }
     }
 }
@@ -188,6 +191,18 @@ pub fn run(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op:
     let start = std::time::Instant::now();
     let mut reporter = DiagnosticReporter { inner: rep, stage: "open".into() };
     let result = run_with_connection(conn, sim, chip, op, &mut reporter);
+    // Si el chip leído trae algo en el ID se muestra (con el PICkit 3 ya lo registra pk3.rs).
+    if let Some(image) = result.as_ref().ok().and_then(|outcome| outcome.image.as_ref()) {
+        if !conn.pk3 && image.id != Image::blank(chip).id && image.id.iter().any(|&b| b != 0xFF) {
+            let id: Vec<String> = image.id.iter().map(|b| format!("{b:02X}")).collect();
+            reporter.log(&tf!("ID de usuario: {}", "User ID: {}", id.join(" ")));
+        }
+    }
+    // Lo leído de un 18F puede traer la fecha en que se grabó.
+    let read = result.as_ref().ok().and_then(|outcome| outcome.image.as_ref()).filter(|_| chip.family() == CoreFamily::Bit16);
+    if let Some(date) = read.and_then(|image| stamped_date(&image.id)) {
+        reporter.log(&tf!("Fecha anotada en el ID del chip: {date}", "Date written in the chip ID: {date}", date = date));
+    }
     let elapsed_ms = start.elapsed().as_millis();
     match &result {
         Ok(outcome) => event("INFO", "operation.finish", &format!("elapsed_ms={elapsed_ms} {}", outcome.message)),
@@ -245,6 +260,22 @@ impl Reporter for DiagnosticReporter<'_> {
     }
 }
 
+/// Escribe `yymmdd` en IDLOC2..4 (año, mes y día en BCD) solo si los tres están vacíos.
+fn stamp(id: &mut [u8], yymmdd: &str) -> bool {
+    let Some(slot) = id.get_mut(2..5).filter(|s| s.iter().all(|&b| b == 0xFF)) else { return false };
+    for (byte, digits) in slot.iter_mut().zip(yymmdd.as_bytes().chunks(2)) {
+        *byte = ((digits[0] - b'0') << 4) | (digits[1] - b'0');
+    }
+    true
+}
+
+/// La fecha de IDLOC2..4 como «dd/mm/20aa», si lo que hay ahí es una fecha.
+fn stamped_date(id: &[u8]) -> Option<String> {
+    let bcd = |b: u8| (b >> 4 < 10 && b & 15 < 10).then(|| (b >> 4) * 10 + (b & 15));
+    let [y, m, d] = [bcd(*id.get(2)?)?, bcd(*id.get(3)?)?, bcd(*id.get(4)?)?];
+    ((1..=12).contains(&m) && (1..=31).contains(&d)).then(|| format!("{d:02}/{m:02}/20{y:02}"))
+}
+
 fn run_with_connection(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip: &Chip, op: &Op, rep: &mut dyn Reporter) -> Res<Outcome> {
     // Antes que nada: en la placa, hasta leer aplica VPP.
     if !chip.board_takes() && (conn.simulate || !conn.pk3) && !matches!(op, Op::Ping) {
@@ -253,6 +284,23 @@ fn run_with_connection(conn: &Connection, sim: Option<Arc<Mutex<SimChip>>>, chip
             "The {} is only handled with the PICkit 3: the K150 board does not support it",
             chip.name
         ));
+    }
+    let stamped;
+    let mut op = op;
+    if let Op::Program(img, opts) = op {
+        if opts.stamp_date && chip.family() == CoreFamily::Bit16 {
+            let mut img = img.clone();
+            let today = chrono::Local::now().format("%y%m%d").to_string();
+            if stamp(&mut img.id, &today) {
+                rep.log(&tf!(
+                    "Se anota la fecha de hoy en el ID (IDLOC2..4): {}",
+                    "Today's date is written to the ID (IDLOC2..4): {}",
+                    stamped_date(&img.id).unwrap_or_default()
+                ));
+                stamped = Op::Program(img, opts.clone());
+                op = &stamped;
+            }
+        }
     }
     if conn.simulate {
         let sim = sim.unwrap_or_default();
@@ -745,6 +793,16 @@ fn do_op<L: Link>(k: &mut K150<L>, chip: &Chip, op: &Op, rep: &mut dyn Reporter,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_date_only_fills_empty_id_bytes() {
+        let mut id = vec![1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
+        assert!(super::stamp(&mut id, "261228"));
+        assert_eq!(id, [1, 0, 0x26, 0x12, 0x28, 0xFF, 0xFF, 0xFF]);
+        assert_eq!(super::stamped_date(&id).unwrap(), "28/12/2026");
+        assert!(!super::stamp(&mut id, "270101"));
+        assert!(super::stamped_date(&[0xFF; 8]).is_none());
+    }
+
     use super::*;
 
     struct Quiet;

@@ -21,6 +21,7 @@ mod code_editor;
 mod config2;
 mod config_bits;
 mod fuse_info;
+mod hex_target;
 mod icsp_board;
 mod icsp_view;
 mod inline_edit;
@@ -148,6 +149,9 @@ pub struct App {
     /// Borrar o programar un chip sin probar con el PICkit 3, a la espera de confirmación; y su respuesta.
     untested_confirm: Option<Op>,
     untested_accepted: bool,
+    /// Programar un .hex que no parece ser del chip elegido, a la espera de confirmación; y su respuesta.
+    hex_confirm: Option<(Op, Vec<String>)>,
+    hex_accepted: bool,
     /// Texto seleccionado en el registro y línea bajo el último clic derecho.
     log_selection: Option<LogSelection>,
     log_line: Option<String>,
@@ -301,6 +305,8 @@ impl App {
             config2_accepted: false,
             untested_confirm: None,
             untested_accepted: false,
+            hex_confirm: None,
+            hex_accepted: false,
             log_selection: None,
             log_line: None,
             log_collapsed: false,
@@ -766,6 +772,11 @@ impl App {
                 self.file = Some(path);
                 self.sync_fuse_text();
                 self.status = t!("Archivo cargado", "File loaded").into();
+                if let Some(map) = &self.file_map {
+                    for problem in hexfile::target_problems(&chip, self.file.as_deref(), map) {
+                        self.push_log(tf!("Aviso: {problem}", "Warning: {problem}", problem = problem), BAD);
+                    }
+                }
             }
             Err(e) => self.push_log(e, BAD),
         }
@@ -866,6 +877,9 @@ impl App {
         if self.config2_needs_confirm(&chip, &op) {
             return;
         }
+        if self.hex_needs_confirm(&chip, &op) {
+            return;
+        }
         if self.untested_needs_confirm(&chip, &op) {
             return;
         }
@@ -910,6 +924,7 @@ impl App {
         self.id_mismatch = None;
         let conn = self.conn();
         self.untested_accepted = false;
+        self.hex_accepted = false;
         let sim = self.sim.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -1761,6 +1776,7 @@ impl App {
         ProgramOptions {
             erase_first: self.s.erase_first,
             verify_after: self.s.verify_after,
+            stamp_date: self.s.stamp_date,
             ignore_blank: self.s.ignore_blank,
             keep_cal: self.s.keep_cal,
             ..Default::default()
@@ -2126,6 +2142,12 @@ impl App {
                 changed |= ui.checkbox(&mut self.s.erase_first, t!("Borrar antes de programar", "Erase before programming")).changed();
                 changed |=
                     ui.checkbox(&mut self.s.verify_after, t!("Verificar después de programar", "Verify after programming")).changed();
+                changed |= ui
+                    .checkbox(
+                        &mut self.s.stamp_date,
+                        t!("18F: anotar la fecha en el ID (IDLOC2..4)", "18F: write the date to the ID (IDLOC2..4)"),
+                    )
+                    .changed();
                 changed |= ui.checkbox(&mut self.s.ignore_blank, t!("Ignorar blank check", "Skip blank check")).changed();
                 changed |= ui
                     .checkbox(&mut self.s.keep_cal, t!("Conservar calibración original (OSCCAL)", "Keep original calibration (OSCCAL)"))
@@ -3773,6 +3795,7 @@ impl eframe::App for App {
         self.fuse_info_window(ctx);
         self.config2_window(ctx);
         self.untested_window(ctx);
+        self.hex_window(ctx);
         self.chip_id_window(ctx);
         self.icsp_window(ctx);
         self.notice_window(ctx);

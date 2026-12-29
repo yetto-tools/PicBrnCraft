@@ -8,6 +8,7 @@
 
 use crate::chipdb::{Chip, CoreFamily};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 /// Contenido completo de un chip: lo que se programa o se leyó.
 #[derive(Clone, Debug, PartialEq)]
@@ -274,6 +275,57 @@ pub fn image_from_map(chip: &Chip, map: &ByteMap) -> (Image, LoadReport) {
     (img, rep)
 }
 
+/// «PIC16LF887» → «16F887»; `None` si la palabra no es el nombre de un PIC.
+fn pic_name(word: &str) -> Option<String> {
+    let w = word.to_ascii_uppercase();
+    let w = w.strip_prefix("PIC").unwrap_or(&w).replacen("LF", "F", 1);
+    let rest = ["10F", "12F", "12C", "16F", "16C", "18F"].iter().find_map(|p| w.strip_prefix(p))?;
+    rest.starts_with(|c: char| c.is_ascii_digit()).then(|| w.clone())
+}
+
+/// El PIC para el que dice estar compilado el .hex: el del proyecto MPLAB X que lo contiene o, sin proyecto, el que
+/// aparece en el nombre del archivo.
+fn declared_chip(path: &Path) -> Option<String> {
+    let project = path.ancestors().skip(1).find_map(|dir| std::fs::read_to_string(dir.join("nbproject/configurations.xml")).ok());
+    if let Some(xml) = project {
+        let device = xml.split("<targetDevice>").nth(1).and_then(|rest| rest.split('<').next());
+        if let Some(name) = device.and_then(|d| pic_name(d.trim())) {
+            return Some(name);
+        }
+    }
+    path.file_stem()?.to_str()?.split(|c: char| !c.is_ascii_alphanumeric()).find_map(pic_name)
+}
+
+/// Por qué el .hex cargado no parece ser para `chip` (vacío si nada lo indica). Un HEX no lleva el nombre del PIC:
+/// esto detecta los errores evidentes, no garantiza que sea el correcto.
+pub fn target_problems(chip: &Chip, path: Option<&Path>, map: &ByteMap) -> Vec<String> {
+    let mut problems = Vec::new();
+    if let Some(declared) = path.and_then(declared_chip) {
+        if pic_name(&chip.name) != Some(declared.clone()) {
+            problems.push(tf!(
+                "El programa está hecho para el PIC{declared} y el chip elegido es el {}",
+                "The program was built for the PIC{declared} and the selected chip is the {}",
+                chip.name,
+                declared = declared
+            ));
+        }
+    }
+    let (_, rep) = image_from_map(chip, map);
+    if rep.outside > 0 {
+        problems.push(tf!(
+            "{} datos del archivo no caben en la memoria del {} y no se grabarían",
+            "{} values in the file do not fit in the {}'s memory and would not be written",
+            rep.outside,
+            chip.name
+        ));
+    }
+    // Un HEX de 16F trae su configuración en 0x2007 (byte 0x400E), que en un 18F cae dentro del programa.
+    if chip.family() == CoreFamily::Bit16 && !rep.fuses_found && map.contains_key(&0x400E) {
+        problems.push(t!("Parece un programa de un PIC16, no de un PIC18", "It looks like a PIC16 program, not a PIC18 one").into());
+    }
+    problems
+}
+
 /// `full`: guardar también las zonas en blanco (toda la ROM y la EEPROM).
 pub fn map_from_image(chip: &Chip, img: &Image, full: bool) -> ByteMap {
     let mut map = ByteMap::new();
@@ -345,6 +397,21 @@ pub fn merge(base: &ByteMap, extra: &ByteMap) -> ByteMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_for_another_pic_is_reported() {
+        let chips = crate::chipdb::builtin();
+        let chip = chips.iter().find(|c| c.name == "16F887").unwrap();
+        let mut map = ByteMap::new();
+        map.insert(0, 0);
+        map.insert(1, 0);
+        assert!(target_problems(chip, None, &map).is_empty());
+        assert!(target_problems(chip, Some(Path::new("x/16LF887_blink.hex")), &map).is_empty());
+        assert_eq!(target_problems(chip, Some(Path::new("x/18F45K22_BLINK.hex")), &map).len(), 1);
+        map.insert(0x60_0000, 1);
+        map.insert(0x60_0001, 1);
+        assert_eq!(target_problems(chip, None, &map).len(), 1);
+    }
 
     #[test]
     fn roundtrip_14bit() {
