@@ -227,6 +227,14 @@ async function programHex(hex, chip) {
         return;
       }
       extra.push('--accept-config2');
+    } else if (!res.ok && res.needs_hex && !extra.includes('--accept-mismatch')) {
+      const go = t('Programar de todos modos', 'Program anyway');
+      const pick = await vscode.window.showWarningMessage(`PicBrnCraft: ${res.message}`, { modal: true }, go);
+      if (pick !== go) {
+        output.appendLine(t('Programación cancelada: el .hex parece de otro PIC', 'Programming cancelled: the .hex looks built for another PIC'));
+        return;
+      }
+      extra.push('--accept-mismatch');
     } else if (!res.ok && res.needs_untested && !extra.includes('--accept-untested')) {
       if (!(await acceptUntested(res))) return;
       extra.push('--accept-untested');

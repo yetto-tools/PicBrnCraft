@@ -51,6 +51,8 @@ Options:
   --no-verify        Do not verify after programming
   --ignore-blank     Do not blank check non-Flash chips
   --fuses 31C4[,..]  Configuration word(s) to use instead of the HEX ones (hex, comma-separated)
+  --no-date          18F: do not write today's date to the empty IDLOC2..4
+  --accept-mismatch  program even if the HEX looks built for another PIC
   --accept-untested  --pk3: erase or program a chip never tested with the PICkit 3
   --accept-config2   16F88x: program even if the HEX asks for a CONFIG2 other than 3FFF (the board cannot write it)
   --accept-id        Program or erase even if the chip ID is not the selected chip's
@@ -115,6 +117,8 @@ Opciones:
   --no-verify        No verificar después de programar
   --ignore-blank     No comprobar blanco en chips no Flash
   --fuses 31C4[,..]  Palabra(s) de configuración que mandan sobre las del HEX (hex, separadas por coma)
+  --no-date          18F: no anotar la fecha en IDLOC2..4 cuando vienen vacíos
+  --accept-mismatch  programar aunque el HEX parezca de otro PIC
   --accept-untested  --pk3: borrar o programar un chip nunca probado con el PICkit 3
   --accept-config2   16F88x: programar aunque el HEX pida un CONFIG2 distinto de 3FFF (la placa no lo graba)
   --accept-id        Programar o borrar aunque el ID del chip no sea el del chip elegido
@@ -805,10 +809,28 @@ pub fn main(args: &[String]) -> i32 {
         "vtest" => Op::VoltageTest(a.flags.get("--seconds").and_then(|s| s.parse().ok()).unwrap_or(10)),
         "program" | "verify" => {
             let Some(f) = &file else { return fail(t!("Falta el archivo .hex", "The .hex file is missing")) };
-            let mut img = match hexfile::load_file(&chip, std::path::Path::new(f)) {
-                Ok((img, _, _)) => img,
+            let (mut img, map) = match hexfile::load_file(&chip, std::path::Path::new(f)) {
+                Ok((img, _, map)) => (img, map),
                 Err(e) => return fail(&e),
             };
+            // Como la ventana: un programa que parece de otro PIC hay que aceptarlo expresamente.
+            if a.cmd == "program" && !a.flags.contains_key("--accept-mismatch") {
+                let problems = hexfile::target_problems(&chip, Some(std::path::Path::new(f)), &map);
+                if !problems.is_empty() {
+                    let msg = tf!(
+                        "{}. No se ha tocado el chip; repita con --accept-mismatch para programar de todos modos",
+                        "{}. The chip has not been touched; repeat with --accept-mismatch to program anyway",
+                        problems.join(". ")
+                    );
+                    crate::diagnostics::event("ERROR", "cli.error", &msg);
+                    if json {
+                        println!("{}", json!({"type":"result","ok":false,"message":msg,"needs_hex":true}));
+                    } else {
+                        eprintln!("\nError: {msg}");
+                    }
+                    return 1;
+                }
+            }
             // --fuses 31C4[,xxxx]: palabras de configuración que mandan sobre las del HEX (las guarda el proyecto).
             if let Some(list) = a.flags.get("--fuses").filter(|l| !l.is_empty()) {
                 let words: Result<Vec<u16>, _> =
@@ -842,6 +864,7 @@ pub fn main(args: &[String]) -> i32 {
                     ignore_blank: a.flags.contains_key("--ignore-blank"),
                     keep_cal: true,
                     check_id: !a.flags.contains_key("--accept-id"),
+                    stamp_date: settings.stamp_date && !a.flags.contains_key("--no-date"),
                 };
                 // Como la ventana: si el HEX pide un CONFIG2 que la placa no graba, hay que aceptarlo expresamente.
                 if let (Some(c2), true) = (img.config2, opts.fuses) {

@@ -43,6 +43,8 @@ pub struct Settings {
     pub verify_after: bool,
     pub erase_first: bool,
     pub keep_cal: bool,
+    /// En un 18F, anotar la fecha en IDLOC2..4 al programar si vienen vacíos.
+    pub stamp_date: bool,
     pub auto_reload: bool,
     /// Guardar también las zonas en blanco.
     pub save_full: bool,
@@ -97,6 +99,7 @@ impl Default for Settings {
             verify_after: true,
             erase_first: true,
             keep_cal: true,
+            stamp_date: true,
             auto_reload: true,
             save_full: false,
             power_override: String::new(),

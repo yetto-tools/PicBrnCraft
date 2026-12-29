@@ -57,3 +57,7 @@ Elija **PICkit 3** en la tarjeta del programador. El panel derecho dibuja dónde
 Revise oscilador, WDT, MCLRE, LVP y protección de código; el botón **ℹ** de cada fusible explica qué hace (vea [La ventana](La-ventana.md)). En los **16F88x** el firmware de la placa no escribe la segunda palabra de configuración (`0x2008`: BOR4V y protección de escritura de la Flash). La pestaña **Configuración** la muestra como solo lectura (la del HEX o la leída del chip). Si lo cargado pide un valor distinto de `3FFF`, **Programar** avisa y pide confirmación: con «Programar de todos modos» el chip queda con `3FFF` (BOR a 4,0 V y sin protección de escritura). Si su programa usa `BOR4V = BOR40V` y `WRT = OFF`, no le afecta.
 
 Mantenga activa **Conservar calibración original (OSCCAL)**. Use **CALIB** solo si sabe qué valor escribir.
+
+## Fecha de grabación en el ID (18F)
+
+Al programar un 18F, si `IDLOC2`, `IDLOC3` e `IDLOC4` vienen vacíos (`FF`), se anota la fecha del día (año, mes y día; por ejemplo `26 12 28`). `IDLOC0` e `IDLOC1` quedan para la versión de tu programa. Si ya traen algo no se tocan, y **Leer** muestra la fecha en el registro. Se desactiva en las opciones (o con `--no-date`). Con el PICkit 3 los 16F no graban el ID.
