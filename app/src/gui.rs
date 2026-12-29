@@ -953,6 +953,13 @@ impl App {
             self.push_log(message, NAVY);
         }
         self.presence = p;
+        // Se cambió el adaptador de puerto USB: se sigue al puerto nuevo (la comprobación la repite el cambio).
+        let com = !self.s.simulate && !self.s.pk3() && !self.s.usb_direct;
+        if com && !self.presence.present && self.busy.is_none() {
+            if let Some(name) = self.adapter_com_port().filter(|n| !n.eq_ignore_ascii_case(&self.s.port)) {
+                self.select_port(name);
+            }
+        }
         self.refresh_driver_options(false);
         if appeared && self.s.auto_check && self.busy.is_none() && self.shot.is_none() {
             self.start(ctx, Op::Ping);
@@ -1054,6 +1061,58 @@ impl App {
         self.s.save();
         self.ports = protocol::list_ports_detailed();
         found
+    }
+
+    fn select_port(&mut self, name: String) {
+        self.push_log(tf!("Puerto del programador: {name}", "Programmer port: {name}", name = name), NAVY);
+        self.s.port = name;
+        self.s.usb_direct = false;
+        self.s.save();
+    }
+
+    /// El puerto en la barra de estado: con la K150 es un menú con los puertos presentes.
+    fn port_menu(&mut self, ui: &mut egui::Ui) {
+        if self.s.simulate || self.s.pk3() {
+            let text = if self.s.simulate { t!("SIMULADOR", "SIMULATOR") } else { "USB HID" };
+            ui.label(RichText::new(format!(" {text} ")).monospace().background_color(PANEL));
+            return;
+        }
+        let current = if self.s.usb_direct { "USB PL2303".to_string() } else { self.s.port.clone() };
+        self.port_button(ui, RichText::new(format!("{current} ▲")).monospace());
+    }
+
+    /// Botón que abre la lista de puertos COM (barra de estado y tarjeta del programador).
+    fn port_button(&mut self, ui: &mut egui::Ui, text: RichText) {
+        let mut pick = None;
+        let mut advanced = false;
+        let menu = ui.menu_button(text, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            if self.ports.is_empty() {
+                ui.label(t!("No hay puertos COM", "There are no COM ports"));
+            }
+            for p in &self.ports {
+                let selected = !self.s.usb_direct && p.name.eq_ignore_ascii_case(&self.s.port);
+                if ui.selectable_label(selected, format!("{} — {}", p.name, p.chip)).clicked() {
+                    pick = Some(p.name.clone());
+                    ui.close_menu();
+                }
+            }
+            ui.separator();
+            if ui.button(t!("Ajustes de conexión…", "Connection settings…")).clicked() {
+                advanced = true;
+                ui.close_menu();
+            }
+        });
+        if menu.response.on_hover_text(t!("Cambiar el puerto", "Change the port")).clicked() {
+            self.ports = protocol::list_ports_detailed();
+        }
+        if let Some(name) = pick {
+            self.select_port(name);
+        }
+        if advanced {
+            self.ports = protocol::list_ports_detailed();
+            self.show_port = true;
+        }
     }
 
     fn adapter_com_port(&self) -> Option<String> {
@@ -1525,7 +1584,17 @@ impl App {
                         }
                         _ => self.presence.label.clone(),
                     };
-                    line(ui, label, 11.5, GRAY);
+                    // Con la K150 la línea del puerto es también el botón para cambiarlo.
+                    if self.s.pk3() || self.s.simulate {
+                        line(ui, label, 11.5, GRAY);
+                    } else {
+                        ui.add_enabled_ui(!busy, |ui| {
+                            ui.spacing_mut().button_padding = Vec2::ZERO;
+                            ui.spacing_mut().interact_size.y = 0.0;
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                            self.port_button(ui, RichText::new(format!("{label} ▼")).size(11.5).color(NAVY));
+                        });
+                    }
                     if let Some((fw, at)) = &self.board {
                         let at = crate::status::fmt_time(*at);
                         line(ui, format!("Firmware {fw} · {at}"), 11.5, GRAY).on_hover_text(tf!(
@@ -3645,23 +3714,7 @@ impl eframe::App for App {
             ctx,
             |ui| {
                 ui.horizontal(|ui| {
-                    let port_txt = if self.s.simulate {
-                        t!("SIMULADOR", "SIMULATOR").to_string()
-                    } else if self.s.pk3() {
-                        "USB HID".to_string()
-                    } else if self.s.usb_direct {
-                        "USB PL2303".to_string()
-                    } else {
-                        self.s.port.clone()
-                    };
-                    let r = ui.add(
-                        egui::Label::new(RichText::new(format!(" {port_txt} ")).monospace().background_color(PANEL))
-                            .sense(egui::Sense::click()),
-                    );
-                    if r.on_hover_text(t!("Doble clic para cambiar el puerto", "Double-click to change the port")).double_clicked() {
-                        self.ports = protocol::list_ports_detailed();
-                        self.show_port = true;
-                    }
+                    self.port_menu(ui);
                     ui.label(RichText::new(format!(" {} ", self.s.programmer)).monospace().background_color(PANEL));
                     ui.label(
                         RichText::new(if self.icsp_mode { " ICSP " } else { t!(" ZÓCALO ", " SOCKET ") })
