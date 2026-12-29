@@ -37,8 +37,10 @@ Probado a mano en una placa K150 real, con el PL2303 por USB directo (driver pro
 ajustar los fusibles**. Es una sola placa y una sola persona probando; otras placas y otros chips
 no tienen una comprobación registrada. En el 16F887 se usa la secuencia `VccVpp1`; `Vpp1Vcc` no se ha probado.
 
-Con el **PICkit 3** se probó en placa el **16F887** (leer, borrar y programar, en la versión 0.5) y el **16F1829**
-(programar, verificar, leer, borrar y comprobar en blanco). El 16F887 no se ha repetido con los cambios de la 0.6.0.
+Con el **PICkit 3** se probó en placa el **18F45K22** y el **18F4550** (leer y programar; en el 18F45K22 también borrar y
+la EEPROM), el **16F887** (leer, borrar y programar, en la versión 0.5) y el **16F1829** (en la 0.6.0). Los dos 16F no se
+han repetido después. El **12F675** solo se leyó. El resto de chips que admite está sin probar y la app pide
+confirmación antes de borrarlos o programarlos.
 
 Las pruebas automáticas, en cambio, se ejecutan contra un **programador simulado**; que algo pase en el
 simulador no garantiza que funcione igual con otras placas o chips.
@@ -52,6 +54,8 @@ simulador no garantiza que funcione igual con otras placas o chips.
 - Programar, leer, verificar, borrar y comprobar blanco, con aviso al terminar de grabar o borrar.
 - PICkit 3 en modo MPLAB, sin MPLAB ni cambiar su firmware, con el dibujo de la base ZIF, los jumpers y el cable ICSP.
 - ROM, EEPROM, ID y fusibles de núcleos de 12, 14 y 16 bits (18F).
+- Importar chips desde los paquetes `.atpack` de Microchip (**Archivo › Importar chip desde .atpack**), para la K150,
+  el PICkit 3 o ambos según lo que admita cada chip.
 - Lista de chips en formato `chipdata.cid`. Incluye una lista mínima propia y puede importar
   la del software K150. Aplica las correcciones y los chips nuevos de la revisión V2 de esa lista (2008).
 - Conexión por puerto serie, o directa por USB con un PL2303 usando el driver del sistema.
