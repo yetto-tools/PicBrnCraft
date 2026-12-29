@@ -40,7 +40,7 @@ Options:
   --baud 19200       Speed
   --cid PATH         chipdata.cid file
   --sim              Use the simulated programmer
-  --pk3              Use a PICkit 3 over ICSP: read, verify and blank (PIC16F like the 16F887, 12F675);
+  --pk3              Use a PICkit 3 over ICSP: read, verify and blank (PIC16F like the 16F887, 12F675, 18F4550);
                      erase and program: 16F887 and 16F1829 only
   --pk3-power        The PICkit 3 powers the circuit
   --pk3-volts 3.3    VDD it supplies (default: the chip nominal)
@@ -51,6 +51,7 @@ Options:
   --no-verify        Do not verify after programming
   --ignore-blank     Do not blank check non-Flash chips
   --fuses 31C4[,..]  Configuration word(s) to use instead of the HEX ones (hex, comma-separated)
+  --accept-untested  --pk3: erase or program a chip never tested with the PICkit 3
   --accept-config2   16F88x: program even if the HEX asks for a CONFIG2 other than 3FFF (the board cannot write it)
   --accept-id        Program or erase even if the chip ID is not the selected chip's
   --no-eeprom / --no-fuses / --no-rom
@@ -103,7 +104,7 @@ Opciones:
   --baud 19200       Velocidad
   --cid RUTA         Archivo chipdata.cid
   --sim              Usar el programador simulado
-  --pk3              Usar un PICkit 3 por ICSP: read, verify y blank (PIC16F como el 16F887, 12F675);
+  --pk3              Usar un PICkit 3 por ICSP: read, verify y blank (PIC16F como el 16F887, 12F675, 18F4550);
                      erase y program: solo 16F887 y 16F1829
   --pk3-power        El PICkit 3 alimenta el circuito
   --pk3-volts 3.3    VDD que entrega (por defecto, el nominal del chip)
@@ -114,6 +115,7 @@ Opciones:
   --no-verify        No verificar después de programar
   --ignore-blank     No comprobar blanco en chips no Flash
   --fuses 31C4[,..]  Palabra(s) de configuración que mandan sobre las del HEX (hex, separadas por coma)
+  --accept-untested  --pk3: borrar o programar un chip nunca probado con el PICkit 3
   --accept-config2   16F88x: programar aunque el HEX pida un CONFIG2 distinto de 3FFF (la placa no lo graba)
   --accept-id        Programar o borrar aunque el ID del chip no sea el del chip elegido
   --no-eeprom / --no-fuses / --no-rom
@@ -428,7 +430,10 @@ fn import_dfp(a: &Args, settings: &Settings, json: bool) -> Result<(), String> {
     ))?;
     let dev = src.device(name)?;
     let tpl = template_for(&dev)?;
-    let imp = crate::dfp::to_chip(&dev, tpl.as_ref(), a.flags.get("--socket").map(String::as_str));
+    let mut imp = crate::dfp::to_chip(&dev, tpl.as_ref(), a.flags.get("--socket").map(String::as_str));
+    if crate::dfp::adapt_for_pk3(&dev, &mut imp) && !json {
+        eprintln!("{}", t!("Solo para el PICkit 3: la placa K150 no lo programará", "PICkit 3 only: the K150 board will not program it"));
+    }
     let note = tf!(
         "importado de un DFP de Microchip: PIC{n} (psid {psid}, núcleo {arch})",
         "imported from a Microchip DFP: PIC{n} (psid {psid}, core {arch})",
@@ -720,7 +725,7 @@ pub fn main(args: &[String]) -> i32 {
         if json {
             let list: Vec<_> = chips
                 .iter()
-                .map(|c| json!({"name":c.name,"rom":c.rom_size,"eeprom":c.eeprom_size,"core":c.core_type,"socket":c.socket,"flash":c.flash,"include":c.include,"user":c.user}))
+                .map(|c| json!({"name":c.name,"rom":c.rom_size,"eeprom":c.eeprom_size,"core":c.core_type,"socket":c.socket,"flash":c.flash,"include":c.include,"user":c.user,"pickit3":crate::pk3_device::algorithm(&c.name).is_some()}))
                 .collect();
             println!("{}", json!({"type":"result","ok":true,"source":source,"chips":list}));
         } else {
@@ -788,6 +793,7 @@ pub fn main(args: &[String]) -> i32 {
         pk3: a.flags.contains_key("--pk3"),
         pk3_power: a.flags.contains_key("--pk3-power"),
         pk3_volts,
+        accept_untested: a.flags.contains_key("--accept-untested"),
     };
     let file = a.positional.first().cloned();
     let op = match a.cmd.as_str() {
@@ -869,6 +875,26 @@ Error: {msg}"
         }
         other => return fail(&tf!("Orden desconocida '{other}'. Use 'help'.", "Unknown command '{other}'. Use 'help'.", other = other)),
     };
+    // Como la ventana: escribir un chip sin probar con el PICkit 3 hay que aceptarlo expresamente.
+    if conn.pk3
+        && !conn.simulate
+        && !conn.accept_untested
+        && matches!(op, Op::Program(..) | Op::Erase { .. })
+        && crate::pk3::untested(&chip.name)
+    {
+        let msg = tf!(
+            "El {} está sin probar con el PICkit 3. Repita con --accept-untested para borrarlo o programarlo",
+            "The {} is untested with the PICkit 3. Repeat with --accept-untested to erase or program it",
+            chip.name
+        );
+        crate::diagnostics::event("ERROR", "cli.error", &msg);
+        if json {
+            println!("{}", json!({"type":"result","ok":false,"message":msg,"needs_untested":true}));
+        } else {
+            eprintln!("\nError: {msg}");
+        }
+        return 1;
+    }
     let mut out = Out { json, last_pct: -1, id_mismatch: None };
     let sim = if conn.simulate {
         let s = Arc::new(Mutex::new(crate::sim::SimChip::default()));

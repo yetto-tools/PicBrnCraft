@@ -1,10 +1,16 @@
-//! CONFIG2 (0x2008) de los 16F882..16F887: se muestra como solo lectura y, si lo cargado pide un valor que la placa no
-//! puede grabar, `start` pregunta antes de programar (el firmware P18A solo escribe CONFIG1; ver Ayuda › Notas).
+//! CONFIG2 (0x2008) de los 16F882..16F887. Con el PICkit 3 se edita y se graba; con la placa es solo lectura y, si lo
+//! cargado pide un valor que no puede grabar, `start` pregunta antes de programar (el firmware P18A solo escribe
+//! CONFIG1; ver Ayuda › Notas).
 
 use super::*;
 
 impl App {
-    /// Fila de solo lectura de la pestaña Configuración: el CONFIG2 de la memoria (del HEX o leído del chip), ya traducido.
+    /// El CONFIG2 del chip elegido se puede editar y grabar: es un 16F88x y el programador es el PICkit 3.
+    pub(super) fn config2_writable(&self, chip: &Chip) -> bool {
+        chip.is_16f88x() && self.s.pk3()
+    }
+
+    /// Fila de la pestaña Configuración: el CONFIG2 de la memoria (del HEX, leído del chip o elegido), ya traducido.
     pub(super) fn config2_row(&self, ui: &mut egui::Ui, chip: &Chip) {
         if !chip.is_16f88x() {
             return;
@@ -32,14 +38,17 @@ impl App {
         }
         let Some(c2) = self.image.config2 else { return };
         ui.add_space(6.0);
-        ui.label(
-            RichText::new(tf!("CONFIG2 (0x2008): {c2:04X} · solo lectura", "CONFIG2 (0x2008): {c2:04X} · read only", c2 = c2))
-                .monospace()
-                .size(15.0)
-                .color(NAVY),
-        );
+        let writable = self.config2_writable(chip);
+        let title = if writable {
+            tf!("CONFIG2 (0x2008): {c2:04X}", "CONFIG2 (0x2008): {c2:04X}", c2 = c2)
+        } else {
+            tf!("CONFIG2 (0x2008): {c2:04X} · solo lectura", "CONFIG2 (0x2008): {c2:04X} · read only", c2 = c2)
+        };
+        ui.label(RichText::new(title).monospace().size(15.0).color(NAVY));
         ui.label(RichText::new(chip.config2_text(c2)).color(NAVY));
-        let (color, note) = if chip.config2_is_default(c2) {
+        let (color, note) = if writable {
+            (GRAY, t!("El PICkit 3 la graba junto con los fusibles.", "The PICkit 3 writes it along with the fuses."))
+        } else if chip.config2_is_default(c2) {
             (
                 GRAY,
                 t!(

@@ -47,7 +47,13 @@ impl App {
 
     pub(super) fn config_bits(&mut self, ui: &mut egui::Ui, chip: &Chip) {
         let (words, official) = self.config_table(chip);
-        let hex = self.hex_fuses(chip);
+        let mut hex = self.hex_fuses(chip);
+        // Con el PICkit 3, la CONFIG2 de los 16F88x cuenta como una palabra más.
+        if self.config2_writable(chip) {
+            if let (Some(h), Some(map)) = (&mut hex, &self.file_map) {
+                h.push(crate::hexfile::image_from_map(chip, map).0.config2.unwrap_or(0x3FFF));
+            }
+        }
         let mut action = None;
         self.config_header(ui, chip, &hex, official, &mut action);
         for word in words.iter() {
@@ -61,19 +67,26 @@ impl App {
         }
         match action {
             Some(Action::Set(index, value)) => {
-                if let Some(word) = self.image.fuses.get_mut(index) {
-                    *word = value;
-                    self.sync_fuse_text();
+                match self.image.fuses.get_mut(index) {
+                    Some(word) => *word = value,
+                    None => self.image.config2 = Some(value),
                 }
+                self.sync_fuse_text();
             }
             Some(Action::AllFromHex) => {
-                if let Some(hex) = hex {
+                if let Some(mut hex) = hex {
+                    if self.config2_writable(chip) {
+                        self.image.config2 = hex.pop();
+                    }
                     self.image.fuses = hex;
                     self.sync_fuse_text();
                 }
             }
             Some(Action::Defaults) => {
                 self.image.fuses = chip.blank_fuses().into_iter().collect();
+                if self.config2_writable(chip) {
+                    self.image.config2 = None;
+                }
                 self.sync_fuse_text();
             }
             Some(Action::Copy(text)) => ui.ctx().copy_text(text),
@@ -87,15 +100,19 @@ impl App {
     }
 
     fn config_header(&mut self, ui: &mut egui::Ui, chip: &Chip, hex: &Option<Vec<u16>>, official: bool, action: &mut Option<Action>) {
+        let mut current = self.image.fuses.clone();
+        if self.config2_writable(chip) {
+            current.push(self.image.config2.unwrap_or(0x3FFF));
+        }
         ui.horizontal_wrapped(|ui| {
             let (state, color) = match hex {
-                Some(h) if *h == self.image.fuses => (t!("Fusibles: los del archivo HEX", "Fuses: those in the HEX file"), OKGREEN),
+                Some(h) if *h == current => (t!("Fusibles: los del archivo HEX", "Fuses: those in the HEX file"), OKGREEN),
                 Some(_) => (t!("Fusibles: modificados respecto al HEX", "Fuses: changed from the HEX file"), EDITED),
                 None if self.file_map.is_some() => (t!("El HEX no trae fusibles", "The HEX file has no fuses"), GRAY),
                 None => (t!("Sin archivo HEX cargado", "No HEX file loaded"), GRAY),
             };
             ui.label(RichText::new(state).strong().color(color));
-            let differs = hex.as_ref().is_some_and(|h| *h != self.image.fuses);
+            let differs = hex.as_ref().is_some_and(|h| *h != current);
             if ui.add_enabled(differs, egui::Button::new(t!("Usar los del HEX", "Use the HEX ones"))).clicked() {
                 *action = Some(Action::AllFromHex);
             }
@@ -123,8 +140,8 @@ impl App {
 
     fn config_word(&mut self, ui: &mut egui::Ui, chip: &Chip, word: &Word, hex: &Option<Vec<u16>>, action: &mut Option<Action>) {
         ui.set_width(ui.available_width().min(1100.0));
-        // La palabra que la placa no graba (CONFIG2 de los 16F88x) solo se muestra.
-        let writable = word.index < self.image.fuses.len();
+        // La palabra que la placa no graba (CONFIG2 de los 16F88x) solo se muestra; el PICkit 3 sí la graba.
+        let writable = word.index < self.image.fuses.len() || self.config2_writable(chip);
         let value = self.image.fuses.get(word.index).copied().or(self.image.config2).unwrap_or(0x3FFF);
         ui.horizontal(|ui| {
             ui.label(RichText::new(&word.name).strong().color(NAVY));

@@ -18,6 +18,8 @@ const EDC: &str = "http://crownking/edc";
 
 /// Tensión de VDD que da la placa K150 (supuesto: no está medida en el repositorio).
 pub const BOARD_VDD: f32 = 5.0;
+/// La K150 aplica unos 13 V en MCLR: un chip que admita menos de esto se dañaría (los K de 18F admiten 9 V).
+pub const BOARD_MIN_VPP: f32 = 12.0;
 
 /// Un campo de un registro de configuración (`DCRFieldDef`).
 #[derive(Debug, Clone)]
@@ -56,6 +58,9 @@ pub struct Device {
     pub rom_words: u32,
     pub eeprom_bytes: u32,
     pub memtech: String,
+    /// Patas del encapsulado por defecto del paquete.
+    pub pins: usize,
+    pub vdd_min: Option<f32>,
     pub vdd_max: Option<f32>,
     pub vpp: Option<(f32, f32, f32)>,
     pub high_voltage_mclr: bool,
@@ -115,6 +120,9 @@ pub fn parse_pic(xml: &str) -> Result<Device, String> {
         psid: attr(root, "psid").unwrap_or("").to_string(),
         ..Default::default()
     };
+    if let Some(list) = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "PinList") {
+        d.pins = children(list, "Pin").count();
+    }
     if d.name.is_empty() {
         return Err(t!("El archivo no tiene el nombre del chip (edc:name)", "The file has no chip name (edc:name)").into());
     }
@@ -134,6 +142,7 @@ pub fn parse_pic(xml: &str) -> Result<Device, String> {
     if let Some(pw) = child(root, "Power") {
         d.high_voltage_mclr = attr(pw, "hashighvoltagemclr2") == Some("true") || attr(pw, "hashighvoltagemclr") == Some("true");
         let f = |n: Node, k: &str| attr(n, k).and_then(|v| v.parse::<f32>().ok());
+        d.vdd_min = child(pw, "VDD").and_then(|v| f(v, "minvoltage"));
         d.vdd_max = child(pw, "VDD").and_then(|v| f(v, "maxvoltage"));
         d.vpp = child(pw, "VPP").and_then(|v| Some((f(v, "minvoltage")?, f(v, "defaultvoltage")?, f(v, "maxvoltage")?)));
     }
@@ -349,6 +358,15 @@ pub fn refusal(d: &Device) -> Option<String> {
             ));
         }
     }
+    if let Some((_, _, max)) = d.vpp {
+        if max > 0.0 && max < BOARD_MIN_VPP {
+            return Some(tf!(
+                "La placa K150 no puede programar este chip: admite como máximo {v:.0} V en la pata MCLR y la placa aplica unos 13 V, que lo dañarían",
+                "The K150 board cannot program this chip: its MCLR pin takes {v:.0} V at most and the board applies about 13 V, which would damage it",
+                v = max
+            ));
+        }
+    }
     if !d.high_voltage_mclr {
         return Some(
             t!(
@@ -511,6 +529,8 @@ pub struct Imported {
     pub notes: Vec<String>,
     /// Si no es None, el chip queda oculto (INCLUDE=N) y no se guarda en la lista propia.
     pub blocked: Option<String>,
+    /// Falta saber cómo programarlo: hace falta un chip parecido del que copiarlo.
+    pub needs_template: bool,
 }
 
 pub fn to_chip(d: &Device, tpl: Option<&Template>, socket: Option<&str>) -> Imported {
@@ -650,7 +670,52 @@ pub fn to_chip(d: &Device, tpl: Option<&Template>, socket: Option<&str>) -> Impo
     if blocked.is_some() {
         c.include = false;
     }
-    Imported { chip: c, notes, blocked }
+    let needs_template = missing.iter().any(|m| *m != "KITSRUS.COM");
+    Imported { chip: c, notes, blocked, needs_template }
+}
+
+/// Zócalo según las patas del encapsulado.
+pub fn socket_for(pins: usize) -> Option<&'static str> {
+    match pins {
+        8 => Some("8pin"),
+        14 => Some("14pin"),
+        18 => Some("18pin"),
+        28 => Some("28Npin"),
+        40 => Some("40pin"),
+        _ => None,
+    }
+}
+
+/// Un chip que la K150 no puede (o no se sabe cómo) programar, pero el PICkit 3 sí: queda en la lista solo para él.
+/// Devuelve si lo cambió.
+pub fn adapt_for_pk3(d: &Device, imported: &mut Imported) -> bool {
+    // Si solo falta el zócalo basta elegirlo; no hay que quitarle la K150.
+    if imported.blocked.is_none() || (refusal(d).is_none() && !imported.needs_template) {
+        return false;
+    }
+    let core = match crate::pk3_device::family(&d.name) {
+        Some(5) => "bit16_A",
+        Some(7) => "bit14_G",
+        Some(9) => "enhanced14",
+        _ => return false,
+    };
+    let chip = &mut imported.chip;
+    chip.core_type = core.into();
+    // La imagen de un 16F de gama media guarda un fusible: la CONFIG2 va aparte.
+    if core == "bit14_G" {
+        chip.fuse_blank.truncate(1);
+        chip.lists.retain(|l| l.fuse == 0);
+    }
+    chip.cal_word = d.has_cal_zone;
+    chip.band_gap = d.has_bandgap_zone;
+    if chip.socket == "0pin" {
+        chip.socket = socket_for(d.pins).unwrap_or("0pin").into();
+    }
+    chip.include = true;
+    chip.pk3_only = true;
+    imported.blocked = None;
+    imported.needs_template = false;
+    true
 }
 
 /// Diferencias entre un chip que ya existe y lo que dice el DFP (ID, ROM, EEPROM, blanco, campos).
@@ -707,6 +772,13 @@ pub fn render(imp: &Imported, source_note: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chip_with_a_low_vpp_limit_is_never_offered_to_the_board() {
+        let chip = |max| Device { vdd_max: Some(5.5), vpp: Some((7.5, max, max)), high_voltage_mclr: true, ..Default::default() };
+        assert!(refusal(&chip(9.0)).is_some());
+        assert!(refusal(&chip(13.25)).is_none());
+    }
 
     /// Un `.PIC` mínimo escrito a mano con la misma estructura que los de Microchip (no es una copia).
     fn fixture(arch: &str, vdd_max: &str) -> String {
