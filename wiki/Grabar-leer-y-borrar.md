@@ -36,7 +36,7 @@ Elija **PICkit 3** en la tarjeta del programador. El panel derecho dibuja dónde
 - Lee y verifica los PIC16F que se programan como el 16F887 y el 16F1829; borra y programa solo esos dos.
 - El **12F675** con el PICkit 3 solo se lee, verifica y comprueba en blanco (J1 en B, J2 y J3 en 2-3). Borrar y grabar todavía no: habría que conservar su calibración de fábrica (OSCCAL y BandGap).
 - **Qué chips:** PIC16F y PIC18F (no los 18F J ni Q, ni los de línea base). Los que no vienen en la lista se añaden con **Archivo › Importar chip desde .atpack…**. Leer, verificar y comprobar en blanco son libres; **borrar o programar un chip sin probar pide confirmación**. Probados: 16F887, 16F1829, 18F4550 y 18F45K22.
-- **Límites:** los chips con calibración de fábrica (12F675 y similares) solo se leen; en los 18F todavía no se borra suelto ni se graba la EEPROM.
+- **Límites:** los chips con calibración de fábrica (12F675 y similares) solo se leen.
 - El 18F4550 se probó por **cable ICSP** con un condensador de 100 nF entre cada par VDD–VSS; en la base ZIF sin condensadores no respondió.
 - El PICkit 3 debe tener cargado el firmware de la familia del chip (Midrange, Enhanced Midrange para los 16F1xxx o PIC18F para los 18F). MPLAB lo carga al operar con un chip de esa familia.
 - No graba el ID ni programa en LVP.

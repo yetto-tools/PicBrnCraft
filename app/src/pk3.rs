@@ -255,15 +255,7 @@ impl<R: Reports> Pk3<R> {
 
     /// Borra todo el chip. La calibración de fábrica no se escribe nunca.
     fn erase(&mut self, device: &Device) -> Res<()> {
-        let mut zones = vec![(ZONE_ROM, 0, device.rom_words - 1)];
-        if device.eeprom_bytes > 0 {
-            zones.push((ZONE_EEPROM, 0, device.eeprom_bytes - 1));
-        }
-        zones.push((ZONE_ID, 0, 3));
-        zones.push((ZONE_CONFIG, 0, device.config_words() as u32 - 1));
-        let mut order = select(&zones, 0);
-        order[48..52].copy_from_slice(&device.test_words().saturating_sub(1).to_le_bytes()); // memoria de prueba, como MPLAB
-        self.ask(&order)?;
+        self.ask(&erase_order(device))?;
         self.run(&[0xA0, 0, 1, 0])?;
         self.run(&[0x53, 0])?;
         self.run(&[0xA0, 0, 0, 0])?;
@@ -357,6 +349,22 @@ fn select(zones: &[(u16, u32, u32)], flags: u32) -> [u8; 76] {
         order[at..at + 4].copy_from_slice(&start.to_le_bytes());
         order[at + 4..at + 8].copy_from_slice(&end.to_le_bytes());
     }
+    order
+}
+
+/// Zonas que borra `53`.
+fn erase_order(device: &Device) -> [u8; 76] {
+    let words = device.config_words() as u32;
+    // En los 18F las zonas se cuentan en bytes.
+    let (scale, id_end) = if device.is_pic18() { (2, 7) } else { (1, 3) };
+    let mut zones = vec![(ZONE_ROM, 0, device.rom_words * scale - 1)];
+    if device.eeprom_bytes > 0 {
+        zones.push((ZONE_EEPROM, 0, device.eeprom_bytes - 1));
+    }
+    zones.push((ZONE_ID, 0, id_end));
+    zones.push((ZONE_CONFIG, 0, words * scale - 1));
+    let mut order = select(&zones, 0);
+    order[48..52].copy_from_slice(&(device.test_words() * scale).saturating_sub(1).to_le_bytes()); // memoria de prueba, como MPLAB
     order
 }
 
@@ -618,26 +626,12 @@ fn check_write(chip: &Chip, op: &Op, accept_untested: bool) -> Res<()> {
             chip.name
         ));
     }
-    // De los 18F solo se capturó la grabación completa y sin EEPROM.
-    if chip.family() == crate::chipdb::CoreFamily::Bit16 {
-        let Op::Program(img, opts) = op else {
-            return Err(t!(
-                "El PICkit 3 todavía no borra suelto un 18F: al programar se borra antes",
-                "The PICkit 3 does not erase an 18F on its own yet: programming erases it first"
-            )
-            .into());
-        };
-        if !(opts.erase_first && opts.rom) {
+    // En un 18F no hay orden de borrado aparte al programar: la primera escritura de programa borra.
+    if let Op::Program(_, opts) = op {
+        if chip.family() == crate::chipdb::CoreFamily::Bit16 && !(opts.erase_first && opts.rom) {
             return Err(t!(
                 "En un 18F el PICkit 3 solo programa borrando antes y con la memoria de programa",
                 "On an 18F the PICkit 3 only programs with erase first and program memory"
-            )
-            .into());
-        }
-        if opts.eeprom && img.used_eeprom_bytes() > 0 {
-            return Err(t!(
-                "El PICkit 3 todavía no graba la EEPROM de los 18F: desmarque la EEPROM o use el K150",
-                "The PICkit 3 does not write the 18F EEPROM yet: untick EEPROM or use the K150"
             )
             .into());
         }
@@ -792,7 +786,7 @@ mod tests {
         assert!(check_write(&chip, &erase, true).is_err());
         chip.cal_word = false;
         chip.core_type = "bit16_A".into();
-        assert!(check_write(&chip, &erase, true).is_err());
+        assert!(check_write(&chip, &erase, true).is_ok());
     }
 
     #[test]
