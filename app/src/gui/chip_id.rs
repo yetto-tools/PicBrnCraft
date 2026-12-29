@@ -90,6 +90,7 @@ impl App {
                     );
                     // El aviso de CONFIG2, si lo hubo, ya se aceptó antes de este intento.
                     self.config2_accepted = true;
+                    self.untested_accepted = true;
                     self.start(ctx, op);
                 }
             }

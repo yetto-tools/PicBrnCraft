@@ -15,6 +15,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
+mod atpack;
 mod chip_id;
 mod code_editor;
 mod config2;
@@ -23,6 +24,7 @@ mod fuse_info;
 mod icsp_board;
 mod icsp_view;
 mod inline_edit;
+mod untested;
 mod updates;
 mod wizard;
 
@@ -97,7 +99,6 @@ pub struct App {
     chips_source: String,
     chip_idx: usize,
     chip_filter: String,
-    only_included: bool,
     /// Panel del selector de chip abierto, y si hay que poner el cursor en la búsqueda.
     chip_popup: bool,
     chip_popup_focus: bool,
@@ -127,6 +128,7 @@ pub struct App {
     fw_report: Option<(PathBuf, crate::firmware::FirmwareReport)>,
     show_chip_list: bool,
     chip_editor: Option<crate::chip_editor::ChipEditor>,
+    atpack: Option<atpack::Import>,
     wizard: Option<wizard::Wizard>,
     edit_hex: bool,
     /// Editor de código (doble clic en el visor) y posiciones cambiadas a mano.
@@ -143,6 +145,17 @@ pub struct App {
     config2_confirm: Option<(Op, u16)>,
     /// Ya se aceptó el aviso de CONFIG2 para el siguiente arranque.
     config2_accepted: bool,
+    /// Borrar o programar un chip sin probar con el PICkit 3, a la espera de confirmación; y su respuesta.
+    untested_confirm: Option<Op>,
+    untested_accepted: bool,
+    /// Texto seleccionado en el registro y línea bajo el último clic derecho.
+    log_selection: Option<LogSelection>,
+    log_line: Option<String>,
+    /// Registro plegado, y si hay que llevarlo al final en el próximo cuadro.
+    log_collapsed: bool,
+    log_jump: bool,
+    /// El PICkit 3 está conectado pero la última comprobación no obtuvo respuesta en modo MPLAB.
+    pk3_silent: bool,
     /// Datos del último chip consultado para el PICkit 3.
     pk3_device: Option<(String, crate::pk3_device::Device)>,
     /// Operación en curso, para repetirla si el ID del chip no coincide y se acepta seguir.
@@ -247,7 +260,6 @@ impl App {
             chips_source: source.clone(),
             chip_idx,
             chip_filter: String::new(),
-            only_included: false,
             chip_popup: false,
             chip_popup_focus: false,
             image,
@@ -276,6 +288,7 @@ impl App {
             fw_report: None,
             show_chip_list: false,
             chip_editor: None,
+            atpack: None,
             wizard: None,
             edit_hex: false,
             code_editor: None,
@@ -286,6 +299,13 @@ impl App {
             fuse_info: None,
             config2_confirm: None,
             config2_accepted: false,
+            untested_confirm: None,
+            untested_accepted: false,
+            log_selection: None,
+            log_line: None,
+            log_collapsed: false,
+            log_jump: false,
+            pk3_silent: false,
             pk3_device: None,
             last_op: None,
             id_mismatch: None,
@@ -387,6 +407,14 @@ impl App {
             Ok("about") => app.show_about = true,
             Ok("editor") => app.chip_editor = Some(crate::chip_editor::ChipEditor::new(app.chip(), false)),
             // Chip nuevo en blanco (con la guía y el selector de referencia), para capturas.
+            Ok("atpack") => {
+                if let Ok(path) = std::env::var("PICBRNCRAFT_DFP") {
+                    app.atpack = atpack::Import::open(std::path::Path::new(&path)).ok();
+                    if let (Some(import), Ok(chip)) = (app.atpack.as_mut(), std::env::var("PICBRNCRAFT_CHIP")) {
+                        import.choose(&chip, &app.chips);
+                    }
+                }
+            }
             Ok("newchip") => app.chip_editor = Some(crate::chip_editor::ChipEditor::blank()),
             // Textos largos en todas partes (solo para la captura, no habla con la placa).
             Ok("long") if app.shot.is_some() => {
@@ -425,45 +453,145 @@ impl App {
     /// Registro de la parte de abajo, con sus botones y el menú del clic derecho.
     fn log_panel(&mut self, ui: &mut egui::Ui) {
         let mut action = None;
+        // Barra de título como la de una ventana: nombre, acciones y, arriba a la derecha, plegar o desplegar.
         ui.horizontal(|ui| {
-            let hint = t!("Copia todo el texto de la salida al portapapeles", "Copies all the output text to the clipboard");
-            if ui.small_button(t!("Copiar todo", "Copy all")).on_hover_text(hint).clicked() {
-                action = Some(LogAction::CopyAll);
-            }
-            let hint = t!("Vacía esta salida; los archivos de registro se conservan", "Empties this output; the log files are kept");
-            if ui.add_enabled(!self.log.is_empty(), egui::Button::new(t!("Limpiar", "Clear")).small()).on_hover_text(hint).clicked() {
-                action = Some(LogAction::Clear);
-            }
-            if ui
-                .small_button(t!("Abrir carpeta de registros", "Open logs folder"))
-                .on_hover_text(crate::diagnostics::dir().display().to_string())
-                .clicked()
-            {
-                action = Some(LogAction::OpenDir);
-            }
+            ui.label(RichText::new(t!("Registro", "Log")).strong().color(NAVY));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (icon, hint) = if self.log_collapsed {
+                    (egui_phosphor::regular::CARET_UP, t!("Mostrar el registro", "Show the log"))
+                } else {
+                    (egui_phosphor::regular::MINUS, t!("Minimizar el registro", "Minimize the log"))
+                };
+                let toggle = egui::Button::new(RichText::new(icon).size(16.0)).frame(false).min_size(Vec2::splat(22.0));
+                if ui.add(toggle).on_hover_text(hint).clicked() {
+                    self.log_collapsed = !self.log_collapsed;
+                }
+                ui.separator();
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    // Plegado, en lugar de las acciones queda a la vista lo último que pasó.
+                    if self.log_collapsed {
+                        if let Some((text, color)) = self.log.last() {
+                            ui.add(egui::Label::new(RichText::new(text).color(*color)).truncate());
+                        }
+                        return;
+                    }
+                    let hint = t!("Copia todo el texto de la salida al portapapeles", "Copies all the output text to the clipboard");
+                    if ui.small_button(t!("Copiar todo", "Copy all")).on_hover_text(hint).clicked() {
+                        action = Some(LogAction::CopyAll);
+                    }
+                    let hint =
+                        t!("Vacía esta salida; los archivos de registro se conservan", "Empties this output; the log files are kept");
+                    let clear = egui::Button::new(t!("Limpiar", "Clear")).small();
+                    if ui.add_enabled(!self.log.is_empty(), clear).on_hover_text(hint).clicked() {
+                        action = Some(LogAction::Clear);
+                    }
+                    if ui
+                        .small_button(t!("Abrir carpeta de registros", "Open logs folder"))
+                        .on_hover_text(crate::diagnostics::dir().display().to_string())
+                        .clicked()
+                    {
+                        action = Some(LogAction::OpenDir);
+                    }
+                });
+            });
         });
-        // Selección clara: el texto conserva su color y se tiene que leer encima.
-        ui.visuals_mut().selection.bg_fill = Color32::from_rgb(0xB4, 0xCE, 0xF4);
-        // El fondo se registra antes que las líneas, para que ellas tengan preferencia.
-        let background = ui.interact(ui.available_rect_before_wrap(), ui.id().with("log_area"), egui::Sense::click());
-        background.context_menu(|ui| log_menu(ui, None, &mut action));
-        egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
-            for (t, c) in &self.log {
-                let label = egui::Label::new(RichText::new(t).size(15.0).line_height(Some(20.0)).color(*c)).wrap().selectable(true);
-                ui.add(label).context_menu(|ui| log_menu(ui, Some(t), &mut action));
-            }
-        });
+        if !self.log_collapsed {
+            self.log_body(ui, &mut action);
+        }
         match action {
-            Some(LogAction::CopyLine(line)) => ui.ctx().copy_text(line),
+            Some(LogAction::Copy(text)) => ui.ctx().copy_text(text),
             Some(LogAction::CopyAll) => ui.ctx().copy_text(self.log.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join("\n")),
-            Some(LogAction::Clear) => self.log.clear(),
+            Some(LogAction::Clear) => {
+                self.log.clear();
+                self.log_selection = None;
+            }
             Some(LogAction::OpenDir) => crate::diagnostics::open_dir(),
             None => {}
         }
     }
 
+    /// Abre el registro y lo lleva al final: hubo un problema o terminó una acción.
+    fn show_log(&mut self) {
+        self.log_collapsed = false;
+        self.log_jump = true;
+    }
+
+    fn log_body(&mut self, ui: &mut egui::Ui, action: &mut Option<LogAction>) {
+        // Selección clara: el texto conserva su color y se tiene que leer encima.
+        ui.visuals_mut().selection.bg_fill = Color32::from_rgb(0xB4, 0xCE, 0xF4);
+        // El fondo se registra antes que el texto, para que este tenga preferencia.
+        let background = ui.interact(ui.available_rect_before_wrap(), ui.id().with("log_area"), egui::Sense::click());
+        background.context_menu(|ui| log_menu(ui, None, self.log_selection.as_ref(), action));
+        egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
+            self.log_text(ui, action);
+            if std::mem::take(&mut self.log_jump) {
+                ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+            }
+        });
+    }
+
+    /// Las líneas van en un solo texto de solo lectura: así se seleccionan varias y la selección sobrevive al clic
+    /// derecho, que egui usa para mover el cursor.
+    fn log_text(&mut self, ui: &mut egui::Ui, action: &mut Option<LogAction>) {
+        let text = self.log.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join("\n");
+        let mut layouter = |ui: &egui::Ui, _: &str, width: f32| {
+            let mut job = egui::text::LayoutJob::default();
+            job.wrap.max_width = width;
+            for (i, (line, color)) in self.log.iter().enumerate() {
+                let format = egui::TextFormat {
+                    font_id: egui::FontId::proportional(15.0),
+                    line_height: Some(20.0),
+                    color: *color,
+                    ..Default::default()
+                };
+                let end = if i + 1 < self.log.len() { "\n" } else { "" };
+                job.append(&format!("{line}{end}"), 0.0, format);
+            }
+            ui.fonts(|f| f.layout_job(job))
+        };
+        let id = ui.id().with("log_text");
+        let mut buffer = text.as_str();
+        // Ocupa todo el hueco, para que el menú del clic derecho responda en cualquier parte.
+        let size = Vec2::new(ui.available_width(), ui.available_height());
+        let out = egui::TextEdit::multiline(&mut buffer)
+            .id(id)
+            .min_size(size)
+            .frame(false)
+            .desired_width(f32::INFINITY)
+            .desired_rows(1)
+            .layouter(&mut layouter)
+            .show(ui);
+        let secondary = ui.input(|i| i.pointer.secondary_down() || i.pointer.button_released(egui::PointerButton::Secondary));
+        if ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
+            self.log_line = ui
+                .input(|i| i.pointer.interact_pos())
+                .filter(|p| out.response.rect.contains(*p) && p.y <= out.galley_pos.y + out.galley.size().y)
+                .map(|p| {
+                    let at = out.galley.cursor_from_pos(p - out.galley_pos).ccursor.index;
+                    let before: String = text.chars().take(at).collect();
+                    text.split('\n').nth(before.matches('\n').count()).unwrap_or_default().to_string()
+                });
+        }
+        if secondary {
+            if let Some((range, _)) = &self.log_selection {
+                let mut state = out.state;
+                state.cursor.set_char_range(Some(*range));
+                state.store(ui.ctx(), id);
+                out.response.request_focus();
+            }
+        } else if out.response.has_focus() {
+            self.log_selection = out.cursor_range.filter(|r| !r.is_empty()).map(|r| {
+                let range = r.as_ccursor_range();
+                let [from, to] = range.sorted().map(|c| c.index);
+                (range, text.chars().skip(from).take(to - from).collect())
+            });
+        }
+        out.response.context_menu(|ui| log_menu(ui, self.log_line.as_deref(), self.log_selection.as_ref(), action));
+    }
+
     fn push_log(&mut self, text: String, color: Color32) {
         if color == BAD {
+            self.show_log();
             crate::diagnostics::event("WARN", "gui.warning", &text);
         }
         self.log.push((text, color));
@@ -512,7 +640,7 @@ impl App {
         }
         self.sync_fuse_text();
         self.push_log(tf!("Chip seleccionado: {}", "Selected chip: {}", chip.description()), DARK);
-        if chip.is_16f88x() {
+        if chip.is_16f88x() && !self.s.pk3() {
             self.push_log(
                 t!(
                     "16F88x: el firmware P18A no graba CONFIG2 (0x2008). Ver Ayuda › Notas 16F887",
@@ -528,7 +656,9 @@ impl App {
     fn memory_unsaved(&self) -> bool {
         let chip = self.chip();
         let has_data = self.image.used_rom_words(chip) > 0 || self.image.used_eeprom_bytes() > 0;
-        let fuses_changed = self.hex_fuses(chip).is_some_and(|h| h != self.image.fuses);
+        let config2_changed = self.config2_writable(chip)
+            && self.file_map.as_ref().is_some_and(|map| hexfile::image_from_map(chip, map).0.config2 != self.image.config2);
+        let fuses_changed = config2_changed || self.hex_fuses(chip).is_some_and(|h| h != self.image.fuses);
         fuses_changed || !self.edited_rom.is_empty() || !self.edited_ee.is_empty() || (self.file.is_none() && has_data)
     }
 
@@ -615,7 +745,7 @@ impl App {
                     ),
                     OKGREEN,
                 );
-                if let Some(c2) = rep.config2 {
+                if let Some(c2) = rep.config2.filter(|_| !self.s.pk3()) {
                     let color = if c2 == 0x3FFF { GRAY } else { BAD };
                     self.push_log(
                         tf!(
@@ -696,6 +826,7 @@ impl App {
             pk3: self.s.pk3(),
             pk3_power: self.s.pk3_power,
             pk3_volts: self.s.pk3_power.then(|| self.s.pk3_volts.get(&self.chip().name).copied()).flatten(),
+            accept_untested: self.untested_accepted,
         }
     }
 
@@ -733,6 +864,9 @@ impl App {
         }
         // CONFIG2 de un 16F88x: la placa no la graba; hay que aceptarlo antes de programar (una sola vez por arranque).
         if self.config2_needs_confirm(&chip, &op) {
+            return;
+        }
+        if self.untested_needs_confirm(&chip, &op) {
             return;
         }
         self.config2_accepted = false;
@@ -775,6 +909,7 @@ impl App {
         self.last_op = Some(op.clone());
         self.id_mismatch = None;
         let conn = self.conn();
+        self.untested_accepted = false;
         let sim = self.sim.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -1383,7 +1518,14 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_width((button.left() - ui.cursor().left() - 8.0).max(0.0));
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    line(ui, self.presence.label.clone(), 11.5, GRAY);
+                    let label = match (self.s.pk3() && !self.s.simulate && self.presence.present, &self.board) {
+                        (true, Some(_)) => t!("PICkit 3 en modo MPLAB", "PICkit 3 in MPLAB mode").into(),
+                        (true, None) if self.pk3_silent => {
+                            t!("PICkit 3: no responde en modo MPLAB", "PICkit 3: no answer in MPLAB mode").into()
+                        }
+                        _ => self.presence.label.clone(),
+                    };
+                    line(ui, label, 11.5, GRAY);
                     if let Some((fw, at)) = &self.board {
                         let at = crate::status::fmt_time(*at);
                         line(ui, format!("Firmware {fw} · {at}"), 11.5, GRAY).on_hover_text(tf!(
@@ -1571,6 +1713,7 @@ impl App {
                 Msg::Log(t) => self.push_log(t, DARK),
                 Msg::IdMismatch(read) => self.id_mismatch = Some(read),
                 Msg::Done(name, res, secs) => {
+                    self.show_log();
                     // Puede haber llegado el paquete de Microchip: la tabla se vuelve a leer.
                     self.config_table = None;
                     self.busy = None;
@@ -1590,6 +1733,7 @@ impl App {
                         }
                         Err(_) => {}
                     }
+                    self.pk3_silent = matches!(&res, Err(e) if e.contains("modo MPLAB") || e.contains("MPLAB mode"));
                     // Indicador de la última grabación.
                     if let Some(path) = self.pending_program.take() {
                         let chip = if self.s.simulate {
@@ -1764,6 +1908,10 @@ impl App {
                         }
                     }
                 });
+                if ui.button(t!("Importar chip desde .atpack...", "Import a chip from an .atpack...")).clicked() {
+                    ui.close_menu();
+                    self.pick_atpack();
+                }
                 if ui.button(t!("Importar lista de chips (.cid)...", "Import chip list (.cid)...")).clicked() {
                     ui.close_menu();
                     if let Some(p) = rfd::FileDialog::new().add_filter(t!("Lista de chips", "Chip list"), &["cid"]).pick_file() {
@@ -2240,7 +2388,6 @@ impl App {
         // Recién abierto: llevar la lista hasta el chip elegido.
         let scroll_current = self.chip_popup_focus;
         let f = self.chip_filter.trim().to_ascii_uppercase();
-        let show_hidden = !self.only_included;
         let searching = !f.is_empty();
         // Al buscar, el reparto en grupos usa los favoritos que había al escribir: marcar una
         // estrella no mueve los resultados. Al cambiar el texto, la lista vuelve arriba.
@@ -2249,12 +2396,13 @@ impl App {
             self.favs_search = (f.clone(), self.favs.clone());
         }
         let favs = if searching { &self.favs_search.1 } else { &self.favs };
-        let mut groups = favorites::groups(&self.chips, favs, &f, show_hidden);
         // Con el PICkit 3 solo se ofrecen los chips que admite; con la placa K150 sobran los que solo valen con él.
         let only_pk3 = self.s.pk3() && !self.s.simulate;
+        // Oculto en la lista suele querer decir «la K150 no lo graba»: con el PICkit 3 se muestran.
+        let mut groups = favorites::groups(&self.chips, favs, &f, only_pk3);
         for (_, chips) in &mut groups {
             chips.retain(
-                |&i| if only_pk3 { crate::pk3_device::algorithm(&self.chips[i].name).is_some() } else { !self.chips[i].enhanced() },
+                |&i| if only_pk3 { crate::pk3_device::algorithm(&self.chips[i].name).is_some() } else { self.chips[i].board_takes() },
             );
         }
         groups.retain(|(_, chips)| !chips.is_empty());
@@ -2297,10 +2445,6 @@ impl App {
                         pick = groups.first().and_then(|(_, v)| v.first().copied());
                     }
                     ui.horizontal(|ui| {
-                        let mut show = show_hidden;
-                        if ui.checkbox(&mut show, t!("Mostrar ocultos (INCLUDE=N)", "Show hidden (INCLUDE=N)")).changed() {
-                            self.only_included = !show;
-                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let text = if total == 1 { "1 chip".to_string() } else { format!("{total} chips") };
                             ui.label(RichText::new(text).size(11.5).color(GRAY));
@@ -2352,14 +2496,7 @@ impl App {
                                     let c = &self.chips[i];
                                     let row = ui.horizontal(|ui| {
                                         let selected = i == self.chip_idx;
-                                        let mut name = RichText::new(&c.name).monospace().size(14.0);
-                                        if !c.include {
-                                            name = name.italics();
-                                            // Sobre el azul de lo elegido el gris no se lee.
-                                            if !selected {
-                                                name = name.color(GRAY);
-                                            }
-                                        }
+                                        let name = RichText::new(&c.name).monospace().size(14.0);
                                         let r = ui.selectable_label(selected, name);
                                         if scroll_current && !has_favs && selected {
                                             r.scroll_to_me(Some(egui::Align::Center));
@@ -2381,10 +2518,7 @@ impl App {
                                                 star = Some((c.name.clone(), in_favs));
                                             }
                                             let pins = if c.socket == "0pin" { "ICSP".to_string() } else { c.socket.replace("pin", "p") };
-                                            let mut info = format!("{} pal · EE {} · {pins}", c.rom_size, c.eeprom_size);
-                                            if !c.include {
-                                                info = format!("oculto · {info}");
-                                            }
+                                            let info = format!("{} pal · EE {} · {pins}", c.rom_size, c.eeprom_size);
                                             ui.label(RichText::new(info).size(11.0).color(GRAY));
                                         });
                                     });
@@ -2439,8 +2573,9 @@ impl App {
         ui.label(RichText::new(t!("Selector de chip", "Chip selector")).strong());
         let c = self.chip();
         let mut current = if c.user { format!("✏ {}", c.name) } else { c.name.clone() };
-        if !c.include {
-            current.push_str(t!("  (oculto)", "  (hidden)"));
+        if !c.include && !(self.s.pk3() && !self.s.simulate) {
+            // Quedó elegido al cambiar de programador: la lista del K150 no lo ofrece.
+            current.push_str(t!("  (no es de K150)", "  (not for K150)"));
         }
         // Botón que abre el panel de chips (no se usa ComboBox: se cerraba al hacer clic en la búsqueda).
         let w = ui.available_width() - 4.0;
@@ -2554,7 +2689,7 @@ impl App {
         if self.s.pk3() && !self.s.simulate {
             socket_tabs(ui, "PICkit 3", t!("Base ZIF", "ZIF board"), true, &mut self.icsp_mode);
             draw_pk3(ui, &chip, self.icsp_mode, chip.lvp_enabled(&self.image.fuses));
-        } else if chip.enhanced() {
+        } else if !chip.board_takes() {
             // La placa K150 no puede con este chip: nada de zócalo ni conector suyos.
             ui.label(
                 RichText::new(tf!("El {} solo se programa con el PICkit 3", "The {} can only be programmed with the PICkit 3", chip.name))
@@ -3559,26 +3694,32 @@ impl eframe::App for App {
             },
         );
         // El registro va después de los laterales: así queda solo en el centro y no los recorta.
-        egui::TopBottomPanel::bottom("log")
-            .resizable(true)
-            .default_height(120.0)
-            // Que el registro no deje sin sitio al visor cuando la ventana es baja.
-            .max_height((ctx.screen_rect().height() * 0.3).max(90.0))
-            .frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(6.0).stroke(Stroke::new(1.0_f32, GRAY)))
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                self.log_panel(ui);
-            });
+        // Plegado usa otro panel, así el desplegado conserva la altura que se le dio.
+        let log = if self.log_collapsed {
+            egui::TopBottomPanel::bottom("log_collapsed").resizable(false)
+        } else {
+            egui::TopBottomPanel::bottom("log")
+                .resizable(true)
+                .default_height(120.0)
+                // Que el registro no deje sin sitio al visor cuando la ventana es baja.
+                .max_height((ctx.screen_rect().height() * 0.3).max(90.0))
+        };
+        log.frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(6.0).stroke(Stroke::new(1.0_f32, GRAY))).show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            self.log_panel(ui);
+        });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::from_rgb(0xF4, 0xF4, 0xEE)).inner_margin(8.0))
             .show(ctx, |ui| self.memory_view(ui));
         self.dialogs(ctx);
         self.driver_confirm_window(ctx);
         self.chip_editor_window(ctx);
+        self.atpack_window(ctx);
         self.wizard_window(ctx);
         self.code_editor_window(ctx);
         self.fuse_info_window(ctx);
         self.config2_window(ctx);
+        self.untested_window(ctx);
         self.chip_id_window(ctx);
         self.icsp_window(ctx);
         self.notice_window(ctx);
@@ -4043,13 +4184,15 @@ struct Notice {
 }
 
 enum LogAction {
-    CopyLine(String),
+    Copy(String),
     CopyAll,
     Clear,
     OpenDir,
 }
 
-fn log_menu(ui: &mut egui::Ui, line: Option<&str>, action: &mut Option<LogAction>) {
+type LogSelection = (egui::text::CCursorRange, String);
+
+fn log_menu(ui: &mut egui::Ui, line: Option<&str>, selection: Option<&LogSelection>, action: &mut Option<LogAction>) {
     ui.set_min_width(220.0);
     let mut item = |ui: &mut egui::Ui, text: &str, chosen: LogAction| {
         if ui.button(text).clicked() {
@@ -4057,8 +4200,11 @@ fn log_menu(ui: &mut egui::Ui, line: Option<&str>, action: &mut Option<LogAction
             ui.close_menu();
         }
     };
+    if let Some((_, text)) = selection {
+        item(ui, t!("Copiar selección", "Copy selection"), LogAction::Copy(text.clone()));
+    }
     if let Some(line) = line {
-        item(ui, t!("Copiar esta línea", "Copy this line"), LogAction::CopyLine(line.to_string()));
+        item(ui, t!("Copiar esta línea", "Copy this line"), LogAction::Copy(line.to_string()));
     }
     item(ui, t!("Copiar todo", "Copy all"), LogAction::CopyAll);
     item(ui, t!("Limpiar", "Clear"), LogAction::Clear);
@@ -4136,6 +4282,32 @@ fn draw_socket(ui: &mut egui::Ui, chip: &Chip, icsp: bool) {
 
 /// Zócalo ZIF visto desde arriba: 20 ranuras por lado y el chip encima de las suyas. Con `jumpers` es la base ZIF
 /// del PICkit 3, con J1, J2 y J3 a la derecha.
+/// Cuerpo de un DIP visto desde arriba: el mismo en la base ZIF y en la ventana ICSP. `notch` es el color de lo que
+/// hay debajo, que asoma por la muesca.
+fn draw_dip_body(p: &egui::Painter, body: egui::Rect, k: f32, marks: bool, notch: Color32) {
+    p.rect_filled(body, 3.0, Color32::from_rgb(0x16, 0x16, 0x18));
+    p.rect_stroke(body, 3.0, Stroke::new(1.0_f32, Color32::from_gray(90)), egui::StrokeKind::Outside);
+    p.rect_stroke(body.shrink(2.5), 2.0, Stroke::new(1.0_f32, Color32::from_gray(48)), egui::StrokeKind::Inside);
+    // Las dos marcas redondas del molde en los chips largos.
+    if marks {
+        for y in [body.top() + 30.0 * k, body.bottom() - 30.0 * k] {
+            p.circle_filled(egui::pos2(body.center().x, y), 5.0 * k, Color32::from_gray(10));
+            p.circle_stroke(egui::pos2(body.center().x, y), 5.0 * k, Stroke::new(1.0_f32, Color32::from_gray(55)));
+        }
+    }
+    // La muesca es una media luna hundida en el borde superior (como en el chip real), no una bolita que sobresale.
+    let c = body.center_top();
+    let r = 5.0 * k.max(0.7);
+    let arc: Vec<egui::Pos2> = (0..=16)
+        .map(|i| {
+            let a = std::f32::consts::PI * i as f32 / 16.0;
+            egui::pos2(c.x + r * a.cos(), c.y + r * a.sin())
+        })
+        .collect();
+    p.add(egui::Shape::convex_polygon(arc.clone(), notch, Stroke::NONE));
+    p.add(egui::Shape::line(arc, Stroke::new(1.0_f32, Color32::from_gray(120))));
+}
+
 fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u32, jumpers: Option<[&str; 3]>) {
     let h = rect.height();
     let rows = pins / 2;
@@ -4216,30 +4388,7 @@ fn draw_zif(p: &egui::Painter, rect: egui::Rect, chip: &Chip, pin1: u32, pins: u
         egui::pos2(cx - chip_half, top + pitch * first as f32 + 0.5),
         egui::pos2(cx + chip_half, top + pitch * (first + rows) as f32 - 0.5),
     );
-    p.rect_filled(chip_rect, 3.0, Color32::from_rgb(0x16, 0x16, 0x18));
-    p.rect_stroke(chip_rect, 3.0, Stroke::new(1.0_f32, Color32::from_gray(90)), egui::StrokeKind::Outside);
-    p.rect_stroke(chip_rect.shrink(2.5), 2.0, Stroke::new(1.0_f32, Color32::from_gray(48)), egui::StrokeKind::Inside);
-    // Las dos marcas redondas del molde en los chips largos.
-    if rows >= 14 {
-        for y in [chip_rect.top() + 30.0 * k, chip_rect.bottom() - 30.0 * k] {
-            p.circle_filled(egui::pos2(cx, y), 5.0 * k, Color32::from_gray(10));
-            p.circle_stroke(egui::pos2(cx, y), 5.0 * k, Stroke::new(1.0_f32, Color32::from_gray(55)));
-        }
-    }
-    // Muesca (indica la cabecera del chip) y punto del pin 1.
-    // La muesca es una media luna hundida en el borde superior (como en el chip real), no una bolita que sobresale.
-    {
-        let c = chip_rect.center_top();
-        let r = 5.0 * k.max(0.7);
-        let arc: Vec<egui::Pos2> = (0..=16)
-            .map(|k| {
-                let a = std::f32::consts::PI * k as f32 / 16.0;
-                egui::pos2(c.x + r * a.cos(), c.y + r * a.sin())
-            })
-            .collect();
-        p.add(egui::Shape::convex_polygon(arc.clone(), Color32::from_rgb(0x00, 0x5C, 0x5C), Stroke::NONE));
-        p.add(egui::Shape::line(arc, Stroke::new(1.0_f32, Color32::from_gray(120))));
-    }
+    draw_dip_body(p, chip_rect, k, rows >= 14, Color32::from_rgb(0x00, 0x5C, 0x5C));
     p.circle_filled(egui::pos2(chip_rect.left() + 6.0 * k, row_y(first)), 3.5 * k.max(0.7), yellow);
 
     // Nombre del chip a lo largo, como viene impreso; de lado solo en los cortos donde cabe.

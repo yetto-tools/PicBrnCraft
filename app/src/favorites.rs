@@ -89,11 +89,15 @@ pub fn groups(chips: &[Chip], favs: &Favorites, filter: &str, show_hidden: bool)
         if !f.is_empty() && !c.name.to_ascii_uppercase().contains(&f) {
             continue;
         }
+        // Un oculto no sale en ningún grupo, tampoco en Favoritos.
+        if !show_hidden && !c.include {
+            continue;
+        }
         let fav = favs.has(&c.name);
         if fav {
             add(FAVORITES.to_string(), i);
         }
-        if (show_hidden || c.include) && (!fav || f.is_empty()) {
+        if !fav || f.is_empty() {
             add(own_group(c), i);
         }
     }
@@ -142,7 +146,7 @@ mod tests {
         chips[index(&crate::chipdb::builtin(), "16F883")].user = true;
         let favs = Favorites::from_list("16F887,16F882,NOEXISTE");
         let g = groups(&chips, &favs, "", false);
-        assert_eq!(g[0], (FAVORITES.to_string(), vec![b, a])); // el oculto también, por nombre
+        assert_eq!(g[0], (FAVORITES.to_string(), vec![a])); // el oculto no, aunque sea favorito
         assert_eq!(g[1].0, OWN);
         let family = &g.iter().find(|(k, _)| k == "16F").unwrap().1;
         assert!(family.contains(&a) && !family.contains(&b));

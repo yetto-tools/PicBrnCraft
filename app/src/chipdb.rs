@@ -96,6 +96,8 @@ pub struct Chip {
     pub lists: Vec<FuseList>,
     /// Chip agregado por la persona (lista propia `user_chips.cid`), no de la lista base.
     pub user: bool,
+    /// Importado solo para el PICkit 3: la placa K150 lo dañaría o no sabe programarlo.
+    pub pk3_only: bool,
 }
 
 impl Chip {
@@ -114,6 +116,11 @@ impl Chip {
     /// tiene un núcleo para ellos: solo se manejan con el PICkit 3.
     pub fn enhanced(&self) -> bool {
         self.core_type.eq_ignore_ascii_case("enhanced14")
+    }
+
+    /// La placa K150 puede con él.
+    pub fn board_takes(&self) -> bool {
+        !self.enhanced() && !self.pk3_only
     }
 
     /// La configuración `fuses` deja activada la programación en bajo voltaje. Falso si el chip no tiene ese fusible.
@@ -328,6 +335,7 @@ fn new_chip(name: &str) -> Chip {
         chip_id: 0xFFFF,
         lists: vec![],
         user: false,
+        pk3_only: false,
     }
 }
 
@@ -378,6 +386,7 @@ pub fn parse(text: &str) -> Vec<Chip> {
             "calword" => chip.cal_word = parse_yn(v),
             "bandgap" => chip.band_gap = parse_yn(v),
             "icsponly" => chip.icsp_only = parse_yn(v),
+            "pk3only" => chip.pk3_only = parse_yn(v),
             "chipid" => chip.chip_id = u16::from_str_radix(v, 16).unwrap_or(0xFFFF),
             _ => {}
         }
@@ -580,6 +589,9 @@ impl Chip {
         s.push_str(&format!("BandGap={}\n", yn(self.band_gap)));
         s.push_str(&format!("ICSPonly={}\n", yn(self.icsp_only)));
         s.push_str(&format!("ChipID={:04X}\n", self.chip_id));
+        if self.pk3_only {
+            s.push_str("PK3only=Y\n");
+        }
         s.push_str(&lists_to_text(&self.lists));
         s
     }
