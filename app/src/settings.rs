@@ -57,6 +57,8 @@ pub struct Settings {
     pub last_programmed: Option<ProgrammedStamp>,
     /// Probar la conexión (sin voltajes) cuando aparece el adaptador.
     pub auto_check: bool,
+    /// Tema de la ventana: "light", "dark" o "system" (el de Windows).
+    pub theme: String,
     /// Ya se mostró (o se cerró) el asistente de primer uso.
     pub wizard_done: bool,
     /// Preguntar a GitHub por una versión nueva al abrir la ventana.
@@ -108,6 +110,7 @@ impl Default for Settings {
             last_loaded: None,
             last_programmed: None,
             auto_check: true,
+            theme: "system".into(),
             wizard_done: false,
             check_updates: true,
         }

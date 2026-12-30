@@ -9,6 +9,7 @@ use crate::chipdb::Chip;
 use crate::hexfile::Image;
 use crate::ops::{Op, Outcome, ProgramOptions, Reporter};
 use crate::pk3_device::{self, Device};
+use crate::pk3_firmware;
 use crate::protocol::Res;
 
 pub const VID: u16 = 0x04D8;
@@ -76,24 +77,67 @@ const ZONE_CONFIG: u16 = 4;
 pub trait Reports {
     fn write(&mut self, report: &[u8; 64]) -> Res<()>;
     fn read(&mut self) -> Res<[u8; 64]>;
+    /// Desde aquí, escribir espera lo que haga falta.
+    fn wait_on_write(&mut self) -> Res<()> {
+        Ok(())
+    }
+    /// Vuelve a abrir el dispositivo.
+    fn reopen(&mut self) -> Res<()> {
+        Ok(())
+    }
 }
 
-struct Usb(hidapi::HidDevice);
+struct Usb {
+    hid: hidapi::HidDevice,
+    /// El mismo dispositivo abierto como archivo: su escritura no se rinde. hidapi abandona en Windows al cabo de 1 s,
+    /// y mientras borra su firmware el PICkit 3 tarda más en aceptar datos.
+    patient: Option<std::fs::File>,
+}
 
 impl Reports for Usb {
+    /// Al terminar de cargar el firmware el PICkit 3 se reinicia en el USB: la conexión anterior ya no sirve.
+    fn reopen(&mut self) -> Res<()> {
+        let mut tries = 20;
+        loop {
+            match open() {
+                Ok(fresh) => {
+                    *self = fresh;
+                    return Ok(());
+                }
+                Err(e) if tries == 0 => return Err(e),
+                Err(_) => tries -= 1,
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    }
+
     fn write(&mut self, report: &[u8; 64]) -> Res<()> {
         let mut with_id = [0u8; 65];
         with_id[1..].copy_from_slice(report);
-        self.0.write(&with_id).map(drop).map_err(|e| tf!("Error al escribir al PICkit 3: {e}", "Error writing to the PICkit 3: {e}", e = e))
+        let fail = |e: String| tf!("Error al escribir al PICkit 3: {e}", "Error writing to the PICkit 3: {e}", e = e);
+        match &mut self.patient {
+            Some(file) => std::io::Write::write_all(file, &with_id).map_err(|e| fail(e.to_string())),
+            None => self.hid.write(&with_id).map(drop).map_err(|e| fail(e.to_string())),
+        }
     }
 
     fn read(&mut self) -> Res<[u8; 64]> {
         let mut report = [0u8; 64];
-        match self.0.read_timeout(&mut report, 10_000) {
+        match self.hid.read_timeout(&mut report, 10_000) {
             Ok(0) => Err(t!("El PICkit 3 no responde", "The PICkit 3 is not responding").into()),
             Ok(_) => Ok(report),
             Err(e) => Err(tf!("Error al leer del PICkit 3: {e}", "Error reading from the PICkit 3: {e}", e = e)),
         }
+    }
+
+    fn wait_on_write(&mut self) -> Res<()> {
+        let fail = |e: String| {
+            tf!("No se pudo abrir el PICkit 3 para cargar el firmware: {e}", "Could not open the PICkit 3 to load the firmware: {e}", e = e)
+        };
+        let info = self.hid.get_device_info().map_err(|e| fail(e.to_string()))?;
+        let path = info.path().to_str().map_err(|e| fail(e.to_string()))?;
+        self.patient = Some(std::fs::OpenOptions::new().read(true).write(true).open(path).map_err(|e| fail(e.to_string()))?);
+        Ok(())
     }
 }
 
@@ -117,7 +161,7 @@ fn open() -> Res<Usb> {
             e = e
         )
     })?;
-    Ok(Usb(device))
+    Ok(Usb { hid: device, patient: None })
 }
 
 struct Pk3<R: Reports>(R);
@@ -194,19 +238,47 @@ impl<R: Reports> Pk3<R> {
         Ok(versions)
     }
 
+    /// Escribe en el PICkit 3 el firmware de `family`, como MPLAB: anuncio `23`, todo el firmware de una vez y,
+    /// tras una pausa, `26`. `pause` es lo que tarda en volver.
+    fn load_firmware(&mut self, loaded: u8, family: u8, image: &[u8], pause: std::time::Duration) -> Res<()> {
+        // Sin firmware (familia 0, una carga interrumpida) solo está el cargador de arranque: va directo a `23`.
+        if loaded != 0 {
+            self.ask(&[0x49, 0])?;
+            self.ask(&[0xA1, 0])?;
+        }
+        self.0.wait_on_write()?; // antes de nada: si falla, el PICkit 3 sigue intacto
+        self.ask(&firmware_order())?;
+        let mut message = image.to_vec();
+        message.extend_from_slice(&0u16.wrapping_sub(word_sum(image)).to_le_bytes());
+        self.run(&message)?;
+        std::thread::sleep(pause);
+        self.0.reopen()?;
+        self.send(&[0x2D, 0])?;
+        self.ask(&[0x3F, 0])?;
+        self.run(&[0x26, 0])?;
+        let versions = self.hello()?;
+        if versions[10] != family {
+            return Err(tf!(
+                "El PICkit 3 no quedó con el firmware de familia {family:02}. Desconéctelo, vuelva a conectarlo y repita",
+                "The PICkit 3 did not end up with the family {family:02} firmware. Unplug it, plug it back in and try again",
+                family = family
+            ));
+        }
+        Ok(())
+    }
+
     /// Entrega al PICkit 3 los datos del chip.
     fn setup(&mut self, versions: &[u8], target: &Target) -> Res<()> {
         if versions[10] != target.family {
-            let (name, chip) = match target.family {
-                ENHANCED => ("Enhanced Midrange", "16F1829"),
-                PIC18 => ("PIC18F", "18F4550"),
-                _ => ("Midrange", "16F887"),
+            let name = match target.family {
+                ENHANCED => "Enhanced Midrange",
+                PIC18 => "PIC18F",
+                _ => "Midrange",
             };
             return Err(tf!(
-                "El PICkit 3 tiene cargado el firmware de otra familia. Todavía no se puede cambiar desde aquí: hace falta el {name} (cualquier operación de MPLAB con un {chip} lo carga)",
-                "The PICkit 3 has another family's firmware. It cannot be changed from here yet: the {name} one is needed (any MPLAB operation with a {chip} loads it)",
-                name = name,
-                chip = chip
+                "El PICkit 3 tiene cargado el firmware de otra familia: hace falta el {name}",
+                "The PICkit 3 has another family's firmware: the {name} one is needed",
+                name = name
             ));
         }
         self.ask(&[0x49, 0])?;
@@ -349,6 +421,14 @@ fn select(zones: &[(u16, u32, u32)], flags: u32) -> [u8; 76] {
         order[at..at + 4].copy_from_slice(&start.to_le_bytes());
         order[at + 4..at + 8].copy_from_slice(&end.to_le_bytes());
     }
+    order
+}
+
+/// Orden `23`: dónde va el firmware y cuánto ocupa.
+fn firmware_order() -> Vec<u8> {
+    let mut order = vec![0x23, 0];
+    order.extend_from_slice(&pk3_firmware::ADDRESS.to_le_bytes());
+    order.extend_from_slice(&(pk3_firmware::LENGTH as u32).to_le_bytes());
     order
 }
 
@@ -531,6 +611,12 @@ fn session<R: Reports>(mut k: Pk3<R>, chip: &Chip, op: &Op, target: Option<Targe
         family = family,
         firmware = firmware
     ));
+    if family == 0 {
+        rep.log(t!(
+            "El PICkit 3 está sin firmware de familia: elija el chip para cargárselo",
+            "The PICkit 3 has no family firmware: pick the chip to load it"
+        ));
+    }
     let Some(target) = target else {
         out.message = t!("Conexión correcta con el PICkit 3", "PICkit 3 connection OK").into();
         return Ok(out);
@@ -691,7 +777,24 @@ pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, accept_unteste
         ));
         Some(target)
     };
-    session(Pk3(open()?), chip, op, target, rep)
+    let mut k = Pk3(open()?);
+    // «Probar conexión» no enciende voltajes, pero deja el PICkit 3 listo para el chip elegido.
+    let wanted = target.as_ref().map(|t| t.family).or_else(|| pk3_device::family(&chip.name));
+    if let Some(wanted) = wanted {
+        let loaded = k.hello().map(|versions| versions[10]);
+        // Sin respuesta aquí, `session` lo explica.
+        if let Some(loaded) = loaded.ok().filter(|&family| family != wanted) {
+            let image = pk3_firmware::load(wanted)?;
+            rep.log(&tf!(
+                "Cargando en el PICkit 3 el firmware de familia {family:02}: tarda unos 20 segundos, no lo desconecte",
+                "Loading the family {family:02} firmware into the PICkit 3: takes about 20 seconds, do not unplug it",
+                family = wanted
+            ));
+            rep.progress(0.05, t!("Cargando firmware del PICkit 3", "Loading PICkit 3 firmware"));
+            k.load_firmware(loaded, wanted, &image, std::time::Duration::from_secs(14))?;
+        }
+    }
+    session(k, chip, op, target, rep)
 }
 
 #[cfg(test)]
@@ -787,6 +890,11 @@ mod tests {
         chip.cal_word = false;
         chip.core_type = "bit16_A".into();
         assert!(check_write(&chip, &erase, true).is_ok());
+    }
+
+    #[test]
+    fn the_firmware_order_matches_the_capture() {
+        assert_eq!(firmware_order(), [0x23, 0, 0x00, 0xF0, 0, 0, 0x00, 0x88, 0x02, 0x00]);
     }
 
     #[test]

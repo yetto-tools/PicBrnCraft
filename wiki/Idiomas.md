@@ -1,6 +1,6 @@
 # Idiomas
 
-PicBrnCraft viene en **español (es-GT)** e **inglés (en-US)**. Se cambia en el menú **🌐 Idioma · Language**; por defecto sigue el idioma de Windows (si no es inglés, español).
+PicBrnCraft viene en **español (es-GT)** e **inglés (en-US)**. Se cambia en **Ventana › 🌐 Idioma · Language**; por defecto sigue el idioma de Windows (si no es inglés, español).
 
 Se puede **añadir otro idioma sin recompilar**, con un archivo `.json`.
 
@@ -32,7 +32,7 @@ Se puede **añadir otro idioma sin recompilar**, con un archivo `.json`.
    | `%APPDATA%\PicBrnCraft\idiomas\` | Lo usa solo esa persona; no pide permisos de administrador |
    | `lang\` junto a `PicBrnCraft.exe` | Para todos los que usan esa copia (por ejemplo, con el `.zip`) |
 
-   Si el mismo código está en las dos, manda el de `%APPDATA%`. El idioma nuevo aparece en el menú **Idioma · Language**. Para probarlo sin cambiar lo guardado: `PICBRNCRAFT_LANG=fr-FR`.
+   Si el mismo código está en las dos, manda el de `%APPDATA%`. El idioma nuevo aparece en **Ventana › Idioma · Language**. Para probarlo sin cambiar lo guardado: `PICBRNCRAFT_LANG=fr-FR`.
 
 ## Reglas del archivo
 

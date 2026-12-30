@@ -1,4 +1,4 @@
-//! Archivo › Importar chip desde .atpack: la ventana de `cli import-dfp`.
+//! Chip › Importar chip desde .atpack: la ventana de `cli import-dfp`.
 
 use super::*;
 use crate::dfp;

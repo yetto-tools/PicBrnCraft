@@ -54,7 +54,7 @@ simulador no garantiza que funcione igual con otras placas o chips.
 - Programar, leer, verificar, borrar y comprobar blanco, con aviso al terminar de grabar o borrar.
 - PICkit 3 en modo MPLAB, sin MPLAB ni cambiar su firmware, con el dibujo de la base ZIF, los jumpers y el cable ICSP.
 - ROM, EEPROM, ID y fusibles de núcleos de 12, 14 y 16 bits (18F).
-- Importar chips desde los paquetes `.atpack` de Microchip (**Archivo › Importar chip desde .atpack**), para la K150,
+- Importar chips desde los paquetes `.atpack` de Microchip (**Chip › Importar chip desde .atpack**), para la K150,
   el PICkit 3 o ambos según lo que admita cada chip.
 - Lista de chips en formato `chipdata.cid`. Incluye una lista mínima propia y puede importar
   la del software K150. Aplica las correcciones y los chips nuevos de la revisión V2 de esa lista (2008).

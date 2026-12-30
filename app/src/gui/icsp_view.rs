@@ -456,7 +456,9 @@ impl App {
                 Support::Yes(pins) => {
                     ui.horizontal_top(|ui| {
                         let text_w = if width < 1000.0 { 290.0 } else { 370.0 };
-                        draw_wiring(ui, &chip, pins, Vec2::new(width - text_w - 16.0, body_h), pk3, lvp);
+                        super::theme::keep(&ui.painter().clone(), || {
+                            draw_wiring(ui, &chip, pins, Vec2::new(width - text_w - 16.0, body_h), pk3, lvp)
+                        });
                         ui.vertical(|ui| {
                             ui.set_width(text_w);
                             egui::ScrollArea::vertical().id_salt("icsp_text").max_height(body_h).show(ui, |ui| {
