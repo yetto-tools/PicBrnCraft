@@ -121,6 +121,8 @@ pub trait Reporter {
     /// El chip del zócalo no es el elegido (ID leído). La operación termina con error justo después; quien la
     /// lanzó puede preguntar y repetirla con la comprobación desactivada.
     fn id_mismatch(&mut self, _read: u16) {}
+    /// Empieza o termina la carga del firmware del PICkit 3, que se reinicia en el USB.
+    fn pk3_loading(&mut self, _loading: bool) {}
 }
 
 /// Antes de borrar o programar, como MicroBrn (estado 15): el ID del chip (0x2006) debe ser el del chip elegido.
