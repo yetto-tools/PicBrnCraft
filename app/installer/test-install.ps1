@@ -33,6 +33,20 @@ if (-not ((& "$dir/PicBrnCraft.exe" cli chips --json | Out-String) | ConvertFrom
 $p = Start-Process $setup.FullName -ArgumentList $argumentos -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "Actualizar después de cerrar terminó con código $($p.ExitCode)" }
 
+# Instalación limpia: quita la anterior y conserva los datos; «cero» además los mueve a un respaldo.
+$datos = Join-Path $env:APPDATA 'PicBrnCraft'
+New-Item -ItemType Directory -Force $datos | Out-Null
+Set-Content "$datos/marca.txt" 'mis ajustes'
+foreach ($modo in 'limpia', 'cero') {
+    $p = Start-Process $setup.FullName -ArgumentList ($argumentos + "/MODO=$modo") -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "La instalación $modo terminó con código $($p.ExitCode)" }
+    if (-not (Test-Path "$dir/PicBrnCraft.exe")) { throw "La instalación $modo no dejó el programa" }
+    if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notcontains $dir) { throw "La instalación $modo no quedó en el PATH" }
+    if ($modo -eq 'limpia' -and -not (Test-Path "$datos/marca.txt")) { throw 'La instalación limpia perdió los datos' }
+}
+if (Test-Path "$datos/marca.txt") { throw 'Empezar de cero no movió los datos' }
+if (-not (Get-ChildItem "$datos.respaldo-*/marca.txt")) { throw 'Empezar de cero no dejó respaldo' }
+
 $p = Start-Process "$dir/unins000.exe" -ArgumentList $opciones -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "El desinstalador terminó con código $($p.ExitCode)" }
 # unins000 se relanza desde %TEMP% y puede tardar un momento en terminar.
