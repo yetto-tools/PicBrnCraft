@@ -159,9 +159,10 @@ begin
     Started := ShellExec('runas', Command, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code)
   else
     Started := Exec(Command, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  // El desinstalador se relanza desde la carpeta temporal: esperar a que borre su registro.
+  // El desinstalador se relanza desde la carpeta temporal y puede seguir después de borrar su registro (todavía ha de
+  // quitar el PATH): no instalar hasta que se borre a sí mismo, que es lo último que hace.
   I := 0;
-  while Started and RegKeyExists(Root, UninstallKey) and (I < 60) do
+  while Started and (RegKeyExists(Root, UninstallKey) or FileExists(Command)) and (I < 60) do
   begin
     Sleep(500);
     I := I + 1;
