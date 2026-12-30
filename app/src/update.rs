@@ -80,6 +80,8 @@ pub fn download(release: &Release) -> Result<PathBuf, String> {
     };
     let name = format!("PicBrnCraft-{}-setup.exe", release.version);
     let dir = crate::settings::data_dir().join("actualizaciones");
+    // Los instaladores de actualizaciones anteriores ya no sirven.
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(&name);
     curl(&["-o", &file.to_string_lossy(), setup])?;

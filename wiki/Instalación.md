@@ -11,6 +11,12 @@ En [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest) elija:
 | `picbrncraft-x.y.z.vsix` | Extensión de VS Code con el programa incluido: `code --install-extension picbrncraft-x.y.z.vsix`. No la abra con doble clic. |
 | `SHA256SUMS.txt` | Sumas para comprobar las descargas. |
 
+Si ya hay una versión instalada, el instalador la muestra y pregunta:
+
+- **Actualizar y conservar lo existente** (recomendado).
+- **Instalación limpia:** quita las versiones anteriores y conserva sus ajustes y chips propios.
+- **Empezar de cero:** además mueve sus ajustes y chips a `%APPDATA%\PicBrnCraft.respaldo-fecha`. No borra nada.
+
 Ni el instalador ni el ejecutable llevan firma digital, así que Windows puede mostrar un aviso.
 
 ## Compilar desde el código
