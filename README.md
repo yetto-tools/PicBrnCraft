@@ -140,7 +140,7 @@ Programa, verifica, lee y borra desde el editor, muestra los fusibles del chip e
   lectura y, si lo cargado pide un valor distinto del del borrado (`3FFF`), la ventana pregunta antes de programar.
   La línea de comandos solo avisa.
 - **PICkit 3:** solo lee y verifica los PIC16F que se programan como el 16F887 y el 16F1829, y solo borra y programa
-  esos dos. No graba el ID ni programa en LVP. Debe tener cargado el firmware de la familia del chip (MPLAB lo carga).
+  esos dos. No graba el ID ni programa en LVP. PicBrnCraft le carga el firmware de la familia del chip (se importa una vez desde `PICKIT3.jar`, de MPLAB X).
   Un programa que escribe la EEPROM al arrancar puede hacer fallar la grabación (con MPLAB pasa igual).
 - Algunos detalles del protocolo son estimaciones. Están marcados en
   [app/MECHANICS.md](app/MECHANICS.md).
