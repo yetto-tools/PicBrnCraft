@@ -82,9 +82,11 @@ En **Configuración** y en **Fusibles**, **ℹ** explica qué hace cada fusible 
 
 | Menú | Contenido |
 |---|---|
-| **Archivo** | HEX, firmware del programador, líneas impares, recientes, importar lista de chips |
-| **Programador** | Operaciones, calibración, tipo de placa, polaridad, voltajes y tiempos, puerto, simulador |
-| **Opciones** | Fusibles, lista de chips, chips propios, comportamiento, modo ICSP |
-| **Ayuda** | Asistentes, notas, protocolo, acerca de |
+| **Archivo** | Cargar, recargar y guardar HEX, recientes, fusionar, corregir líneas impares, limpiar memoria |
+| **Chip** | Lista de chips, fusibles, chips propios, importar desde `.atpack` o `.cid` |
+| **Programador** | Operaciones, tipo de programador, conexión y driver, ajustes de la K150 o firmware del PICkit 3, ICSP, simulador |
+| **Opciones** | Al programar, archivos y visor, comprobar al conectar |
+| **Ventana** | Tema (del sistema, claro, oscuro) e idioma |
+| **Ayuda** | Asistentes, notas, protocolo, actualizaciones, registros, acerca de |
 
 > La **prueba de voltajes** (en Voltajes y tiempos) enciende VCC y VPP. **Saque el chip del zócalo.**

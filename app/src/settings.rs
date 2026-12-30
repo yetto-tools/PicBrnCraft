@@ -43,6 +43,8 @@ pub struct Settings {
     pub verify_after: bool,
     pub erase_first: bool,
     pub keep_cal: bool,
+    /// En un 18F, anotar la fecha en IDLOC2..4 al programar si vienen vacíos.
+    pub stamp_date: bool,
     pub auto_reload: bool,
     /// Guardar también las zonas en blanco.
     pub save_full: bool,
@@ -55,6 +57,8 @@ pub struct Settings {
     pub last_programmed: Option<ProgrammedStamp>,
     /// Probar la conexión (sin voltajes) cuando aparece el adaptador.
     pub auto_check: bool,
+    /// Tema de la ventana: "light", "dark" o "system" (el de Windows).
+    pub theme: String,
     /// Ya se mostró (o se cerró) el asistente de primer uso.
     pub wizard_done: bool,
     /// Preguntar a GitHub por una versión nueva al abrir la ventana.
@@ -97,6 +101,7 @@ impl Default for Settings {
             verify_after: true,
             erase_first: true,
             keep_cal: true,
+            stamp_date: true,
             auto_reload: true,
             save_full: false,
             power_override: String::new(),
@@ -105,6 +110,7 @@ impl Default for Settings {
             last_loaded: None,
             last_programmed: None,
             auto_check: true,
+            theme: "system".into(),
             wizard_done: false,
             check_updates: true,
         }

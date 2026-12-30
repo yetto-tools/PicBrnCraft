@@ -1,6 +1,6 @@
 # Chips propios
 
-Para añadir un PIC que no está en la lista o corregirlo, use los botones bajo el selector o **Opciones › Chips propios**:
+Para añadir un PIC que no está en la lista o corregirlo, use los botones bajo el selector o **Chip › Chips propios**:
 
 | Botón | Qué hace |
 |---|---|
@@ -29,7 +29,7 @@ El chip aparece con ★. Si repite el nombre de uno de la lista base, lo reempla
 
 Microchip publica un paquete por familia (`Microchip.PIC16Fxxx_DFP.*.atpack`, `PIC18Fxxxx`, `PIC18F-K`, `PIC12-16F1xxx`…: son zips con un `edc/PIC<chip>.PIC` por dispositivo). De ahí salen los datos que sí vienen en la hoja de datos: **ID, ROM, EEPROM, palabras de configuración con sus campos y opciones, y los tiempos de programación**. Lo propio de la placa (núcleo, modo de borrado, secuencia de encendido y zócalo) **no** está en el DFP.
 
-En la ventana: **Archivo › Importar chip desde .atpack…**, elija el paquete y el chip. La lista marca con **K150** los chips que admiten los voltajes de la placa y con **PK3** los que PicBrnCraft maneja con el PICkit 3. El zócalo se propone según las patas del encapsulado por defecto: confírmelo, revise los voltajes y pulse **Guardar en mis chips**. Un chip que la K150 dañaría (no admite 13 V) o no sabe programar se guarda **solo para el PICkit 3**, si es de una familia que PicBrnCraft maneja (PIC16F y PIC18F). Desde la línea de comandos:
+En la ventana: **Chip › Importar chip desde .atpack…**, elija el paquete y el chip. La lista marca con **K150** los chips que admiten los voltajes de la placa y con **PK3** los que PicBrnCraft maneja con el PICkit 3. El zócalo se propone según las patas del encapsulado por defecto: confírmelo, revise los voltajes y pulse **Guardar en mis chips**. Un chip que la K150 dañaría (no admite 13 V) o no sabe programar se guarda **solo para el PICkit 3**, si es de una familia que PicBrnCraft maneja (PIC16F y PIC18F). Desde la línea de comandos:
 
 ```powershell
 PicBrnCraft cli import-dfp RUTA --list --only 18F          # qué hay y si la placa puede programarlo

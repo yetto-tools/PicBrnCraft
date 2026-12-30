@@ -958,7 +958,7 @@ impl App {
                         if pk3 {
                             draw_pk3(ui, &chip, self.icsp_mode, chip.lvp_enabled(&self.image.fuses));
                         } else {
-                            draw_socket(ui, &chip, self.icsp_mode);
+                            super::theme::keep(&ui.painter().clone(), || draw_socket(ui, &chip, self.icsp_mode));
                         }
                     });
                     ui.vertical(|ui| {
