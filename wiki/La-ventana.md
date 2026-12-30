@@ -21,6 +21,8 @@ Asistente, Programar, Leer, Verificar HEX, Borrar, Verificar PIC, Cargar, Guarda
 
 Arriba del dibujo, el panel derecho tiene dos pestañas: **Zócalo ZIF** (**Base ZIF** con el PICkit 3) y **Cable ICSP**.
 
+Debajo del selector de chip, las barras **Programa** y **EEPROM** muestran cuánto ocupa lo cargado o leído (al pasar el ratón, lo libre). En los 18F el programa se cuenta en bytes.
+
 ## Configuración
 
 Una tabla por cada palabra de configuración, con **Campo, Opción, Categoría y Ajuste**. Las categorías y los ajustes son los del paquete DFP de Microchip de cada chip; si no está en el equipo se muestran descripciones básicas y un botón para descargarlo.
