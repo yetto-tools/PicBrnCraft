@@ -25,6 +25,7 @@ mod hex_target;
 mod icsp_board;
 mod icsp_view;
 mod inline_edit;
+mod theme;
 mod untested;
 mod updates;
 mod wizard;
@@ -152,6 +153,8 @@ pub struct App {
     /// Programar un .hex que no parece ser del chip elegido, a la espera de confirmación; y su respuesta.
     hex_confirm: Option<(Op, Vec<String>)>,
     hex_accepted: bool,
+    /// El chip cambió: falta preparar el PICkit 3 para él.
+    pk3_prepare: bool,
     /// Texto seleccionado en el registro y línea bajo el último clic derecho.
     log_selection: Option<LogSelection>,
     log_line: Option<String>,
@@ -229,6 +232,7 @@ impl App {
         crate::fonts::install(&cc.egui_ctx);
         setup_style(&cc.egui_ctx);
         let s = Settings::load();
+        theme::set(&s.theme);
         let (chips, source) = crate::cli::load_chips(None, &s);
         let chip_idx = chips
             .iter()
@@ -307,6 +311,7 @@ impl App {
             untested_accepted: false,
             hex_confirm: None,
             hex_accepted: false,
+            pk3_prepare: false,
             log_selection: None,
             log_line: None,
             log_collapsed: false,
@@ -623,6 +628,7 @@ impl App {
             return;
         }
         self.chip_idx = idx;
+        self.pk3_prepare = true;
         let chip = self.chips[idx].clone();
         self.s.chip = chip.name.clone();
         if !self.s.power_override.is_empty() || self.s.delay_override > 0 {
@@ -954,6 +960,10 @@ impl App {
         while let Ok(p) = self.probe_rx.try_recv() {
             latest = Some(p);
         }
+        // Al cambiar de chip el PICkit 3 se prepara ya (carga el firmware de su familia si hace falta).
+        if self.busy.is_none() && std::mem::take(&mut self.pk3_prepare) && self.s.pk3() && !self.s.simulate && self.presence.present {
+            self.start(ctx, Op::Ping);
+        }
         let Some(p) = latest else { return };
         let appeared = p.present && !self.presence.present;
         if !p.present && self.presence.present {
@@ -1127,6 +1137,21 @@ impl App {
         if advanced {
             self.ports = protocol::list_ports_detailed();
             self.show_port = true;
+        }
+    }
+
+    fn pick_pk3_firmware(&mut self) {
+        let dialog = rfd::FileDialog::new().add_filter(t!("Firmware del PICkit 3", "PICkit 3 firmware"), &["jar", "hex"]);
+        let Some(path) = dialog.pick_file() else { return };
+        match crate::pk3_firmware::import(&path) {
+            Ok(families) => {
+                let list = families.iter().map(|f| format!("{f:02}")).collect::<Vec<_>>().join(", ");
+                self.push_log(
+                    tf!("Firmware del PICkit 3 guardado (familias {list})", "PICkit 3 firmware saved (families {list})", list = list),
+                    OKGREEN,
+                );
+            }
+            Err(e) => self.push_log(e, BAD),
         }
     }
 
@@ -1927,27 +1952,30 @@ impl App {
                         self.load_hex(p);
                     }
                 }
-                let open = self.file.is_some() || self.memory_unsaved();
-                if ui.add_enabled(open && self.busy.is_none(), egui::Button::new(t!("Limpiar memoria", "Clear memory"))).clicked() {
+                if ui.button(t!("Recargar", "Reload")).clicked() {
                     ui.close_menu();
-                    self.ask_close_file();
+                    self.reload();
                 }
                 if ui.button(t!("Guardar HEX...", "Save HEX...")).clicked() {
                     ui.close_menu();
                     self.save_hex();
                 }
-                if ui.button(t!("Analizar firmware del programador...", "Analyze programmer firmware...")).clicked() {
-                    ui.close_menu();
-                    if let Some(p) = rfd::FileDialog::new().add_filter(t!("Firmware HEX", "Firmware HEX"), &["hex", "HEX"]).pick_file() {
-                        match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| hexfile::parse_intel_hex(&t)) {
-                            Ok(map) => {
-                                let r = crate::firmware::analyze(&map);
-                                self.push_log(format!("{}: {}", p.display(), r.lines[0]), if r.known.is_some() { OKGREEN } else { BAD });
-                                self.fw_report = Some((p, r));
-                            }
-                            Err(e) => self.push_log(e, BAD),
+                ui.menu_button(t!("Archivos recientes", "Recent files"), |ui| {
+                    let recent = self.s.recent.clone();
+                    if recent.is_empty() {
+                        ui.label(t!("(ninguno)", "(none)"));
+                    }
+                    for r in recent {
+                        if ui.button(&r).clicked() {
+                            ui.close_menu();
+                            self.load_hex(PathBuf::from(r));
                         }
                     }
+                });
+                ui.separator();
+                if ui.button(t!("Fusionar HEX...", "Merge HEX...")).clicked() {
+                    ui.close_menu();
+                    self.merge_hex();
                 }
                 if ui.button(t!("Corregir HEX con líneas impares (como fixhex2)...", "Fix HEX with odd lines (like fixhex2)...")).clicked()
                 {
@@ -1964,35 +1992,55 @@ impl App {
                         }
                     }
                 }
-                if ui.button(t!("Fusionar HEX...", "Merge HEX...")).clicked() {
+                let open = self.file.is_some() || self.memory_unsaved();
+                if ui.add_enabled(open && self.busy.is_none(), egui::Button::new(t!("Limpiar memoria", "Clear memory"))).clicked() {
                     ui.close_menu();
-                    self.merge_hex();
-                }
-                if ui.button(t!("Recargar", "Reload")).clicked() {
-                    ui.close_menu();
-                    self.reload();
-                }
-                if ui.button(t!("Limpiar memoria", "Clear memory")).clicked() {
-                    ui.close_menu();
-                    self.image = Image::blank(self.chip());
-                    self.clear_edits();
-                    self.file = None;
-                    self.file_map = None;
-                    self.sync_fuse_text();
+                    self.ask_close_file();
                 }
                 ui.separator();
-                ui.menu_button(t!("Archivos recientes", "Recent files"), |ui| {
-                    let recent = self.s.recent.clone();
-                    if recent.is_empty() {
-                        ui.label(t!("(ninguno)", "(none)"));
+                if ui.button(t!("Salir", "Exit")).clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button(t!("Chip", "Chip"), |ui| {
+                if ui.button(t!("Ver lista de chips", "Show chip list")).clicked() {
+                    ui.close_menu();
+                    self.show_chip_list = true;
+                }
+                if ui.button(t!("Editar fusibles...", "Edit fuses...")).clicked() {
+                    ui.close_menu();
+                    self.sync_fuse_text();
+                    self.show_fuses = true;
+                }
+                ui.menu_button(t!("Chips propios", "Custom chips"), |ui| {
+                    if ui.button(t!("Nuevo chip vacío...", "New empty chip...")).clicked() {
+                        ui.close_menu();
+                        self.chip_editor = Some(crate::chip_editor::ChipEditor::blank());
                     }
-                    for r in recent {
-                        if ui.button(&r).clicked() {
-                            ui.close_menu();
-                            self.load_hex(PathBuf::from(r));
+                    if ui.button(tf!("Nuevo a partir de {}...", "New based on {}...", self.chip().name)).clicked() {
+                        ui.close_menu();
+                        self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
+                    }
+                    let user: Vec<Chip> = self.chips.iter().filter(|c| c.user).cloned().collect();
+                    if !user.is_empty() {
+                        ui.separator();
+                        ui.label(RichText::new(t!("Editar:", "Edit:")).color(GRAY));
+                        for c in user {
+                            if ui.button(format!("✏ {}", c.name)).clicked() {
+                                ui.close_menu();
+                                self.chip_editor = Some(crate::chip_editor::ChipEditor::new(&c, false));
+                            }
                         }
                     }
+                    ui.separator();
+                    if ui.button(t!("Abrir la carpeta del archivo", "Open the file folder")).clicked() {
+                        ui.close_menu();
+                        let dir = crate::settings::data_dir();
+                        let _ = std::fs::create_dir_all(&dir);
+                        open_folder(&dir);
+                    }
                 });
+                ui.separator();
                 if ui.button(t!("Importar chip desde .atpack...", "Import a chip from an .atpack...")).clicked() {
                     ui.close_menu();
                     self.pick_atpack();
@@ -2029,10 +2077,6 @@ impl App {
                         }
                     }
                 }
-                ui.separator();
-                if ui.button(t!("Salir", "Exit")).clicked() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
             });
             ui.menu_button(t!("Programador", "Programmer"), |ui| {
                 let idle = self.busy.is_none();
@@ -2061,7 +2105,17 @@ impl App {
                 ui.menu_button(t!("Tipo de programador", "Programmer type"), |ui| {
                     self.programmer_choices(ui);
                 });
-                // Lo que sigue es de la placa K150.
+                ui.menu_button(t!("Conexión y driver", "Connection and driver"), |ui| {
+                    if ui.button(t!("Configurar conexión…", "Set up connection…")).clicked() {
+                        ui.close_menu();
+                        self.open_wizard(wizard::Kind::Driver);
+                    }
+                    if ui.button(t!("Ajustes avanzados…", "Advanced settings…")).clicked() {
+                        ui.close_menu();
+                        self.ports = protocol::list_ports_detailed();
+                        self.show_port = true;
+                    }
+                });
                 if !self.s.pk3() {
                     ui.menu_button(t!("Polaridad de reinicio", "Reset polarity"), |ui| {
                         if ui.radio(self.s.dtr_positive, t!("Positiva", "Positive")).clicked() {
@@ -2077,100 +2131,114 @@ impl App {
                         ui.close_menu();
                         self.show_power = true;
                     }
-                    if ui.button(t!("Puerto...", "Port...")).clicked() {
+                    if ui.button(t!("Analizar firmware del programador...", "Analyze programmer firmware...")).clicked() {
                         ui.close_menu();
-                        self.ports = protocol::list_ports_detailed();
-                        self.show_port = true;
+                        if let Some(p) = rfd::FileDialog::new().add_filter(t!("Firmware HEX", "Firmware HEX"), &["hex", "HEX"]).pick_file()
+                        {
+                            match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| hexfile::parse_intel_hex(&t)) {
+                                Ok(map) => {
+                                    let r = crate::firmware::analyze(&map);
+                                    self.push_log(
+                                        format!("{}: {}", p.display(), r.lines[0]),
+                                        if r.known.is_some() { OKGREEN } else { BAD },
+                                    );
+                                    self.fw_report = Some((p, r));
+                                }
+                                Err(e) => self.push_log(e, BAD),
+                            }
+                        }
                     }
+                }
+                if self.s.pk3() && ui.button(t!("Importar firmware del PICkit 3...", "Import PICkit 3 firmware...")).clicked() {
+                    ui.close_menu();
+                    self.pick_pk3_firmware();
+                }
+                ui.separator();
+                ui.checkbox(&mut self.icsp_mode, t!("Modo ICSP", "ICSP mode"));
+                if ui.button(t!("Conexión ICSP...", "ICSP wiring...")).clicked() {
+                    ui.close_menu();
+                    self.show_icsp = true;
                 }
                 if ui.checkbox(&mut self.s.simulate, t!("Usar programador simulado", "Use simulated programmer")).changed() {
                     self.s.save();
                 }
             });
             ui.menu_button(t!("Opciones", "Options"), |ui| {
-                ui.menu_button("Driver", |ui| {
-                    if ui.button(t!("Configurar conexión…", "Set up connection…")).clicked() {
-                        ui.close_menu();
-                        self.open_wizard(wizard::Kind::Driver);
-                    }
-                    if ui.button(t!("Ajustes avanzados…", "Advanced settings…")).clicked() {
-                        ui.close_menu();
-                        self.ports = protocol::list_ports_detailed();
-                        self.show_port = true;
-                    }
-                });
-                ui.checkbox(&mut self.edit_hex, t!("Edición del visor (RW)", "Viewer editing (RW)"));
-                if ui.button(t!("Editar fusibles...", "Edit fuses...")).clicked() {
-                    ui.close_menu();
-                    self.sync_fuse_text();
-                    self.show_fuses = true;
-                }
-                if ui.button(t!("Ver lista de chips", "Show chip list")).clicked() {
-                    ui.close_menu();
-                    self.show_chip_list = true;
-                }
-                ui.menu_button(t!("Chips propios", "Custom chips"), |ui| {
-                    if ui.button(t!("Nuevo chip vacío...", "New empty chip...")).clicked() {
-                        ui.close_menu();
-                        self.chip_editor = Some(crate::chip_editor::ChipEditor::blank());
-                    }
-                    if ui.button(tf!("Nuevo a partir de {}...", "New based on {}...", self.chip().name)).clicked() {
-                        ui.close_menu();
-                        self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
-                    }
-                    let user: Vec<Chip> = self.chips.iter().filter(|c| c.user).cloned().collect();
-                    if !user.is_empty() {
-                        ui.separator();
-                        ui.label(RichText::new(t!("Editar:", "Edit:")).color(GRAY));
-                        for c in user {
-                            if ui.button(format!("✏ {}", c.name)).clicked() {
-                                ui.close_menu();
-                                self.chip_editor = Some(crate::chip_editor::ChipEditor::new(&c, false));
-                            }
-                        }
-                    }
-                    ui.separator();
-                    if ui.button(t!("Abrir la carpeta del archivo", "Open the file folder")).clicked() {
-                        ui.close_menu();
-                        let dir = crate::settings::data_dir();
-                        let _ = std::fs::create_dir_all(&dir);
-                        open_folder(&dir);
-                    }
-                });
-                ui.separator();
                 let mut changed = false;
+                ui.label(RichText::new(t!("Al programar", "When programming")).color(GRAY));
                 changed |= ui.checkbox(&mut self.s.erase_first, t!("Borrar antes de programar", "Erase before programming")).changed();
                 changed |=
                     ui.checkbox(&mut self.s.verify_after, t!("Verificar después de programar", "Verify after programming")).changed();
+                changed |= ui.checkbox(&mut self.s.ignore_blank, t!("Ignorar blank check", "Skip blank check")).changed();
+                changed |= ui
+                    .checkbox(&mut self.s.keep_cal, t!("Conservar calibración original (OSCCAL)", "Keep original calibration (OSCCAL)"))
+                    .changed();
                 changed |= ui
                     .checkbox(
                         &mut self.s.stamp_date,
                         t!("18F: anotar la fecha en el ID (IDLOC2..4)", "18F: write the date to the ID (IDLOC2..4)"),
                     )
                     .changed();
-                changed |= ui.checkbox(&mut self.s.ignore_blank, t!("Ignorar blank check", "Skip blank check")).changed();
-                changed |= ui
-                    .checkbox(&mut self.s.keep_cal, t!("Conservar calibración original (OSCCAL)", "Keep original calibration (OSCCAL)"))
-                    .changed();
+                ui.separator();
+                ui.label(RichText::new(t!("Archivos y visor", "Files and viewer")).color(GRAY));
                 changed |=
                     ui.checkbox(&mut self.s.auto_reload, t!("Recargar el archivo si cambia", "Reload the file when it changes")).changed();
                 changed |= ui.checkbox(&mut self.s.save_full, t!("Guardar también las zonas en blanco", "Also save blank areas")).changed();
+                ui.checkbox(&mut self.edit_hex, t!("Edición del visor (RW)", "Viewer editing (RW)"));
+                ui.separator();
+                ui.label(RichText::new(t!("Programador", "Programmer")).color(GRAY));
                 changed |= ui
                     .checkbox(
                         &mut self.s.auto_check,
                         t!("Comprobar la placa al conectarla (sin voltajes)", "Check the board when plugged in (no voltages)"),
                     )
                     .changed();
-                ui.checkbox(&mut self.icsp_mode, t!("Modo ICSP", "ICSP mode"));
-                if ui.button(t!("Conexión ICSP...", "ICSP wiring...")).clicked() {
-                    ui.close_menu();
-                    self.show_icsp = true;
-                }
                 if changed {
                     self.s.save();
                 }
             });
+            ui.menu_button(t!("Ventana", "Window"), |ui| {
+                ui.menu_button(t!("Tema", "Theme"), |ui| {
+                    let options = [
+                        (t!("Del sistema (el de Windows)", "System (Windows theme)"), theme::SYSTEM),
+                        (t!("Claro", "Light"), theme::LIGHT),
+                        (t!("Oscuro", "Dark"), theme::DARK),
+                    ];
+                    for (label, value) in options {
+                        if ui.radio(self.s.theme == value, label).clicked() {
+                            ui.close_menu();
+                            self.s.theme = value.into();
+                            self.s.save();
+                            theme::set(value);
+                        }
+                    }
+                });
+                self.language_menu(ui, ctx);
+            });
             ui.menu_button(t!("Ayuda", "Help"), |ui| {
+                ui.menu_button(t!("Asistentes", "Wizards"), |ui| {
+                    if ui.button(t!("Configurar el K150 (primer uso)", "Set up the K150 (first use)")).clicked() {
+                        ui.close_menu();
+                        self.open_wizard(wizard::Kind::Setup);
+                    }
+                    if ui.button(t!("Grabar un PIC paso a paso", "Program a PIC step by step")).clicked() {
+                        ui.close_menu();
+                        self.open_wizard(wizard::Kind::Burn);
+                    }
+                    if ui.button(t!("Añadir un chip nuevo", "Add a new chip")).clicked() {
+                        ui.close_menu();
+                        self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
+                    }
+                });
+                if ui.button(t!("Notas 16F887 y chipdata.cid", "Notes on 16F887 and chipdata.cid")).clicked() {
+                    ui.close_menu();
+                    self.show_notes = true;
+                }
+                if ui.button(t!("Protocolo", "Protocol")).clicked() {
+                    ui.close_menu();
+                    self.show_protocol = true;
+                }
+                ui.separator();
                 if ui.button(t!("Buscar actualizaciones...", "Check for updates...")).clicked() {
                     ui.close_menu();
                     self.check_updates(ctx, true);
@@ -2178,7 +2246,6 @@ impl App {
                 if ui.checkbox(&mut self.s.check_updates, t!("Buscar al abrir", "Check on start")).changed() {
                     self.s.save();
                 }
-                ui.separator();
                 if let Some(path) = crate::diagnostics::path() {
                     if ui
                         .button(t!("Copiar ruta del registro", "Copy diagnostics log path"))
@@ -2195,35 +2262,12 @@ impl App {
                     crate::diagnostics::open_dir();
                     ui.close_menu();
                 }
-                ui.menu_button(t!("Asistentes", "Wizards"), |ui| {
-                    if ui.button(t!("Configurar el K150 (primer uso)", "Set up the K150 (first use)")).clicked() {
-                        ui.close_menu();
-                        self.open_wizard(wizard::Kind::Setup);
-                    }
-                    if ui.button(t!("Grabar un PIC paso a paso", "Program a PIC step by step")).clicked() {
-                        ui.close_menu();
-                        self.open_wizard(wizard::Kind::Burn);
-                    }
-                    if ui.button(t!("Añadir un chip nuevo", "Add a new chip")).clicked() {
-                        ui.close_menu();
-                        self.chip_editor = Some(crate::chip_editor::ChipEditor::new(self.chip(), true));
-                    }
-                });
                 ui.separator();
-                if ui.button(t!("Notas 16F887 y chipdata.cid", "Notes on 16F887 and chipdata.cid")).clicked() {
-                    ui.close_menu();
-                    self.show_notes = true;
-                }
-                if ui.button(t!("Protocolo", "Protocol")).clicked() {
-                    ui.close_menu();
-                    self.show_protocol = true;
-                }
                 if ui.button(t!("Acerca de", "About")).clicked() {
                     ui.close_menu();
                     self.show_about = true;
                 }
             });
-            self.language_menu(ui, ctx);
         });
     }
 
@@ -2797,7 +2841,7 @@ impl App {
         } else {
             let zif = !chip.icsp_only && chip.socket_pin1().is_some();
             socket_tabs(ui, "K150", t!("Zócalo ZIF", "ZIF socket"), zif, &mut self.icsp_mode);
-            draw_socket(ui, &chip, self.icsp_mode);
+            theme::keep(&ui.painter().clone(), || draw_socket(ui, &chip, self.icsp_mode));
         }
         ui.add_space(4.0);
         ui.label(RichText::new(tf!("Lista: {}", "List: {}", short(&self.chips_source, 38))).size(11.0).color(GRAY));
@@ -4024,6 +4068,7 @@ fn doc_view(ui: &mut egui::Ui, text: &str) {
 }
 
 fn setup_style(ctx: &egui::Context) {
+    theme::install(ctx);
     let mut v = egui::Visuals::light();
     v.panel_fill = SILVER;
     v.window_fill = Color32::from_rgb(0xE8, 0xE6, 0xE0);
@@ -4143,8 +4188,10 @@ fn draw_pk3(ui: &mut egui::Ui, chip: &Chip, icsp: bool, lvp: bool) {
         let h = (ui.available_height() - 60.0).clamp(230.0, 360.0);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), egui::Sense::hover());
         let p = ui.painter_at(rect);
-        p.rect_filled(rect, 6.0, Color32::from_rgb(0x8C, 0x24, 0x1C));
-        draw_zif(&p, rect, chip, pin1, pins.count, Some(jumpers));
+        theme::keep(&p, || {
+            p.rect_filled(rect, 6.0, Color32::from_rgb(0x8C, 0x24, 0x1C));
+            draw_zif(&p, rect, chip, pin1, pins.count, Some(jumpers));
+        });
         ui.label(
             RichText::new(t!("Compare con la tabla impresa bajo su base.", "Check it against the table printed under your board."))
                 .size(11.0)
@@ -4152,7 +4199,7 @@ fn draw_pk3(ui: &mut egui::Ui, chip: &Chip, icsp: bool, lvp: bool) {
         );
         return;
     }
-    draw_pk3_cable(ui, chip, &pins, lvp);
+    theme::keep(&ui.painter().clone(), || draw_pk3_cable(ui, chip, &pins, lvp));
 }
 
 /// El PICkit 3 de frente con sus seis patas (la 1, junto a la flecha) y a qué pata del chip va cada cable.

@@ -35,6 +35,7 @@ mod notes;
 mod ops;
 mod pk3;
 mod pk3_device;
+mod pk3_firmware;
 mod pk3_table;
 mod pl2303;
 mod protocol;

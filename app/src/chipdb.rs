@@ -494,7 +494,7 @@ pub fn save_user(chips: &[Chip]) -> Result<(), String> {
     }
     let mut text = String::from(
         "; Chips propios de PicBrnCraft (los que la lista base no tiene o que se corrigieron).\r\n\
-         ; Mismo formato que chipdata.cid. Se puede editar desde Opciones → Chips propios.\r\n\r\n",
+         ; Mismo formato que chipdata.cid. Se puede editar desde Chip › Chips propios.\r\n\r\n",
     );
     for c in chips {
         text.push_str(&c.to_cid_block().replace('\n', "\r\n"));
