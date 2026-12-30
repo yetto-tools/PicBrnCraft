@@ -786,12 +786,16 @@ pub fn run(chip: &Chip, op: &Op, power: bool, volts: Option<f32>, accept_unteste
         if let Some(loaded) = loaded.ok().filter(|&family| family != wanted) {
             let image = pk3_firmware::load(wanted)?;
             rep.log(&tf!(
-                "Cargando en el PICkit 3 el firmware de familia {family:02}: tarda unos 20 segundos, no lo desconecte",
-                "Loading the family {family:02} firmware into the PICkit 3: takes about 20 seconds, do not unplug it",
+                "Cargando en el PICkit 3 el firmware de familia {family:02}: tarda unos 20 segundos y se reinicia solo; no lo desconecte",
+                "Loading the family {family:02} firmware into the PICkit 3: takes about 20 seconds and it restarts by itself; do not unplug it",
                 family = wanted
             ));
             rep.progress(0.05, t!("Cargando firmware del PICkit 3", "Loading PICkit 3 firmware"));
-            k.load_firmware(loaded, wanted, &image, std::time::Duration::from_secs(14))?;
+            rep.pk3_loading(true);
+            let result = k.load_firmware(loaded, wanted, &image, std::time::Duration::from_secs(14));
+            rep.pk3_loading(false);
+            result?;
+            rep.log(&tf!("PICkit 3 configurado para el {}", "PICkit 3 set up for the {}", chip.name));
         }
     }
     session(k, chip, op, target, rep)

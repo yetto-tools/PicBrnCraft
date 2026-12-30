@@ -38,7 +38,7 @@ Elija **PICkit 3** en la tarjeta del programador. El panel derecho dibuja dónde
 - **Qué chips:** PIC16F y PIC18F (no los 18F J ni Q, ni los de línea base). Los que no vienen en la lista se añaden con **Chip › Importar chip desde .atpack…**. Leer, verificar y comprobar en blanco son libres; **borrar o programar un chip sin probar pide confirmación**. Probados: 16F887, 16F1829, 18F4550 y 18F45K22.
 - **Límites:** los chips con calibración de fábrica (12F675 y similares) solo se leen.
 - El 18F4550 se probó por **cable ICSP** con un condensador de 100 nF entre cada par VDD–VSS; en la base ZIF sin condensadores no respondió.
-- El PICkit 3 necesita el firmware de la familia del chip (PIC18F, Midrange o Enhanced Midrange). **PicBrnCraft lo carga solo** cuando hace falta (unos 20 segundos; no lo desconecte). Ese firmware es de Microchip y no viene incluido: importe una vez `PICKIT3.jar` con **Importar firmware del PICkit 3**; después no hace falta MPLAB.
+- El PICkit 3 necesita el firmware de la familia del chip (PIC18F, Midrange o Enhanced Midrange). **PicBrnCraft lo carga solo**, al elegir el chip (sale el aviso «Configurando el PICkit 3»; el PICkit 3 se reinicia y es normal que Windows suene como si lo desconectara) o cuando hace falta (unos 20 segundos; no lo desconecte). Ese firmware es de Microchip y no viene incluido: importe una vez `PICKIT3.jar` con **Importar firmware del PICkit 3**; después no hace falta MPLAB.
 - No graba el ID ni programa en LVP.
 - Un programa que escribe la EEPROM al arrancar puede hacer fallar la grabación (con MPLAB pasa igual).
 

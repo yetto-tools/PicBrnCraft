@@ -52,6 +52,7 @@ enum Msg {
     Log(String),
     /// El chip del zócalo no es el elegido (ID leído); llega antes de `Done`.
     IdMismatch(u16),
+    Pk3Loading(bool),
     Done(String, Result<Outcome, String>, f32),
 }
 
@@ -71,6 +72,10 @@ impl Reporter for ChanReporter {
     }
     fn id_mismatch(&mut self, read: u16) {
         let _ = self.tx.send(Msg::IdMismatch(read));
+    }
+    fn pk3_loading(&mut self, loading: bool) {
+        let _ = self.tx.send(Msg::Pk3Loading(loading));
+        self.ctx.request_repaint();
     }
 }
 
@@ -155,6 +160,8 @@ pub struct App {
     hex_accepted: bool,
     /// El chip cambió: falta preparar el PICkit 3 para él.
     pk3_prepare: bool,
+    /// Desde cuándo se carga el firmware del PICkit 3.
+    pk3_loading: Option<Instant>,
     /// Texto seleccionado en el registro y línea bajo el último clic derecho.
     log_selection: Option<LogSelection>,
     log_line: Option<String>,
@@ -312,6 +319,7 @@ impl App {
             hex_confirm: None,
             hex_accepted: false,
             pk3_prepare: false,
+            pk3_loading: None,
             log_selection: None,
             log_line: None,
             log_collapsed: false,
@@ -437,6 +445,7 @@ impl App {
             }
             Ok("config") => app.tab = Tab::Config,
             Ok("eeprom") => app.tab = Tab::Eeprom,
+            Ok("pk3load") if app.shot.is_some() => app.pk3_loading = Some(Instant::now()),
             Ok("setup") => app.open_wizard(wizard::Kind::Setup),
             Ok("burn") => app.open_wizard(wizard::Kind::Burn),
             Ok("driver") => app.open_wizard(wizard::Kind::Driver),
@@ -942,6 +951,30 @@ impl App {
         });
     }
 
+    /// Aviso mientras se le carga el firmware: sin él parece que la app no hace nada o que algo falló.
+    fn pk3_loading_window(&mut self, ctx: &egui::Context) {
+        let Some(since) = self.pk3_loading else { return };
+        // La carga no informa de su avance: la barra sigue el tiempo que suele tardar.
+        self.progress = (since.elapsed().as_secs_f32() / 21.0).min(0.95);
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        readable_modal(ctx, "pk3_loading").show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.vertical_centered(|ui| {
+                ui.spinner();
+                ui.heading(t!("Configurando el PICkit 3", "Setting up the PICkit 3"));
+                ui.label(tf!("Cargando el firmware para el {}.", "Loading the firmware for the {}.", self.chip().name));
+                ui.add_space(6.0);
+                ui.label(t!(
+                    "El PICkit 3 se reiniciará: es normal que Windows suene como si lo desconectara.",
+                    "The PICkit 3 will restart: it is normal for Windows to sound as if it was unplugged."
+                ));
+                ui.label(RichText::new(t!("No lo desconecte (unos 20 segundos).", "Do not unplug it (about 20 seconds).")).strong());
+                ui.add_space(8.0);
+                progress_bar(ui, self.progress, 320.0);
+            });
+        });
+    }
+
     /// Recibe lo que vio el hilo de detección; si el adaptador acaba de aparecer, prueba la
     /// conexión (ping: reinicia la placa y pregunta versión, sin encender voltajes).
     fn poll_presence(&mut self, ctx: &egui::Context) {
@@ -963,6 +996,10 @@ impl App {
         // Al cambiar de chip el PICkit 3 se prepara ya (carga el firmware de su familia si hace falta).
         if self.busy.is_none() && std::mem::take(&mut self.pk3_prepare) && self.s.pk3() && !self.s.simulate && self.presence.present {
             self.start(ctx, Op::Ping);
+        }
+        // Al cargarle el firmware el PICkit 3 se va del USB y vuelve: no es una desconexión.
+        if self.pk3_loading.is_some() {
+            return;
         }
         let Some(p) = latest else { return };
         let appeared = p.present && !self.presence.present;
@@ -1822,12 +1859,14 @@ impl App {
                 }
                 Msg::Log(t) => self.push_log(t, DARK),
                 Msg::IdMismatch(read) => self.id_mismatch = Some(read),
+                Msg::Pk3Loading(on) => self.pk3_loading = on.then(Instant::now),
                 Msg::Done(name, res, secs) => {
                     self.show_log();
                     // Puede haber llegado el paquete de Microchip: la tabla se vuelve a leer.
                     self.config_table = None;
                     self.busy = None;
                     self.rx = None;
+                    self.pk3_loading = None;
                     self.last_time = format!("{secs:.1} s");
                     // Indicador "conectado y listo": la placa respondió con su firmware.
                     match &res {
@@ -2703,6 +2742,30 @@ impl App {
         }
     }
 
+    /// Cuánto del programa y de la EEPROM ocupa lo cargado o leído.
+    fn memory_bars(&self, ui: &mut egui::Ui, chip: &Chip) {
+        let (words, eeprom) = self.image.memory_use(chip);
+        // Como MPLAB: en los 18F el programa se cuenta en bytes.
+        let (per_word, unit) = if chip.family() == crate::chipdb::CoreFamily::Bit16 { (2, "bytes") } else { (1, t!("palabras", "words")) };
+        let rows = [
+            (t!("Programa", "Program"), words * per_word, chip.rom_size as usize * per_word, unit),
+            ("EEPROM", eeprom, chip.eeprom_size as usize, "bytes"),
+        ];
+        for (name, used, total, unit) in rows {
+            if total == 0 {
+                continue;
+            }
+            ui.label(RichText::new(format!("{name}: {used} / {total} {unit}")).color(DARK)).on_hover_text(tf!(
+                "Libre: {} {unit}",
+                "Free: {} {unit}",
+                total.saturating_sub(used),
+                unit = unit
+            ));
+            progress_bar(ui, used as f32 / total as f32, ui.available_width());
+        }
+        ui.add_space(4.0);
+    }
+
     fn chip_panel(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         ui.label(RichText::new(t!("Selector de chip", "Chip selector")).strong());
@@ -2813,6 +2876,7 @@ impl App {
                 }
             });
         };
+        self.memory_bars(ui, &chip);
         // Con poca altura la tabla se pliega para que el dibujo del zócalo quepa entero.
         if ui.ctx().screen_rect().height() < 900.0 {
             let title = tf!("Datos: ROM {} · EEPROM {}", "Data: ROM {} · EEPROM {}", chip.rom_size, chip.eeprom_size);
@@ -2904,7 +2968,7 @@ impl App {
         ui.separator();
         match self.tab {
             Tab::Rom => {
-                let used = self.image.used_rom_words(&chip);
+                let used = self.image.memory_use(&chip).0;
                 ui.label(
                     RichText::new(tf!(
                         "{} de {} palabras con datos{}",
@@ -3843,6 +3907,7 @@ impl eframe::App for App {
         self.chip_id_window(ctx);
         self.icsp_window(ctx);
         self.notice_window(ctx);
+        self.pk3_loading_window(ctx);
         self.update_window(ctx);
         self.close_window(ctx);
         crate::splash::overlay(ctx);
