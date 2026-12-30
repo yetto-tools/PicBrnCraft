@@ -45,6 +45,12 @@ impl Image {
         self.rom.iter().rposition(|&w| w != blank).map(|p| p + 1).unwrap_or(0)
     }
 
+    /// Cuántas palabras de programa y bytes de EEPROM tienen datos (no en blanco): lo que ocupa, como en MPLAB.
+    pub fn memory_use(&self, chip: &Chip) -> (usize, usize) {
+        let blank = chip.family().word_mask();
+        (self.rom.iter().filter(|&&w| w != blank).count(), self.eeprom.iter().filter(|&&b| b != 0xFF).count())
+    }
+
     pub fn used_eeprom_bytes(&self) -> usize {
         self.eeprom.iter().rposition(|&b| b != 0xFF).map(|p| p + 1).unwrap_or(0)
     }
