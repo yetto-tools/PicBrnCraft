@@ -48,9 +48,19 @@ cargo build --release
 
 `release.yml` publica el instalador, el `.zip`, el `.vsix` y las sumas SHA-256. Para probar sin publicar: **Actions › Release › Run workflow**.
 
-El mismo workflow publica también `PicBrnCraft-<versión>-linux-x86_64.tar.gz`, que contiene el ejecutable y la regla
-udev. Linux no necesita un instalador: descomprima el paquete, instale la regla con permisos de administrador y ejecute
-`PicBrnCraft`.
+El mismo workflow publica también el `.deb`, el `.rpm` y el `.tar.gz` de Linux.
+
+## Paquetes Linux
+
+Con podman o docker, desde la raíz del repositorio:
+
+```bash
+app/packaging/linux/build.sh           # compila y deja .deb, .rpm y .tar.gz en dist/
+app/packaging/linux/test-packages.sh   # los instala y prueba en contenedores limpios
+```
+
+Se compila en AlmaLinux 8 para que el binario pida solo glibc 2.28. La receta es `app/packaging/linux/nfpm.yaml`;
+las bibliotecas de ventana y OpenGL se cargan en tiempo de ejecución, así que sus dependencias se declaran ahí a mano.
 
 ## Antes de cambiar el protocolo
 

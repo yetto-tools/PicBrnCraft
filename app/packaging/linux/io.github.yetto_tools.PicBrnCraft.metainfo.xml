@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.yetto_tools.PicBrnCraft</id>
+  <name>PicBrnCraft</name>
+  <summary>PIC microcontroller programmer for K150 boards and PICkit 3</summary>
+  <summary xml:lang="es">Programador de microcontroladores PIC para placas K150 y PICkit 3</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.yetto_tools">
+    <name>yetto-tools</name>
+  </developer>
+  <description>
+    <p>Program, read, verify and erase PIC microcontrollers with K150-compatible boards (P18A protocol) and, for some chips, with a PICkit 3.</p>
+    <p xml:lang="es">Programa, lee, verifica y borra microcontroladores PIC con placas compatibles con K150 (protocolo P18A) y, para algunos chips, con un PICkit 3.</p>
+  </description>
+  <launchable type="desktop-id">PicBrnCraft.desktop</launchable>
+  <url type="homepage">https://github.com/yetto-tools/PicBrnCraft</url>
+  <url type="bugtracker">https://github.com/yetto-tools/PicBrnCraft/issues</url>
+  <provides>
+    <binary>PicBrnCraft</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

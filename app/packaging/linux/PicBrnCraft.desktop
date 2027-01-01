@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=PicBrnCraft
+GenericName=PIC programmer
+GenericName[es]=Programador de PIC
+Comment=Program PIC microcontrollers with K150 boards and PICkit 3
+Comment[es]=Programa microcontroladores PIC con placas K150 y PICkit 3
+Exec=PicBrnCraft
+Icon=picbrncraft
+Terminal=false
+Categories=Development;Electronics;
+Keywords=PIC;K150;PICkit;microcontroller;microcontrolador;HEX;
+StartupWMClass=PicBrnCraft

@@ -1,0 +1,12 @@
+# PicBrnCraft: acceso a los programadores para el usuario de la sesión de escritorio.
+# El número del archivo debe ser menor que 73 (73-seat-late.rules), o «uaccess» no se aplica.
+ACTION=="remove", GOTO="picbrncraft_end"
+
+# PL2303 de la placa K150: USB directo y puerto serie (/dev/ttyUSB*). ModemManager no debe tocarlo.
+SUBSYSTEM=="usb", ATTR{idVendor}=="067b", ATTR{idProduct}=="2303|2304", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="067b", ATTRS{idProduct}=="2303|2304", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+
+# PICkit 3 (HID).
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="04d8", ATTRS{idProduct}=="900a", TAG+="uaccess"
+
+LABEL="picbrncraft_end"

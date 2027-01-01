@@ -73,7 +73,7 @@ simulador no garantiza que funcione igual con otras placas o chips.
 ## Descargar
 
 En [Releases](https://github.com/yetto-tools/PicBrnCraft/releases/latest) están el instalador y la versión portátil
-de Windows, el paquete Linux (`.tar.gz`) y la extensión de VS Code (`.vsix`).
+de Windows, los paquetes de Linux (`.deb`, `.rpm` y `.tar.gz`) y la extensión de VS Code (`.vsix`).
 
 Desde la versión 0.6.5, la app avisa al abrir si hay una nueva (**Ayuda › Buscar actualizaciones**; se puede
 desactivar) y la instalada en Windows se actualiza sola al aceptarlo. La extensión de VS Code se actualiza instalando el
@@ -104,10 +104,8 @@ cargo build --release    # target/release/PicBrnCraft
 cargo test
 ```
 
-Para usar el PL2303 en modo USB directo, instale la regla
-[`app/packaging/linux/99-picbrncraft.rules`](app/packaging/linux/99-picbrncraft.rules) en `/etc/udev/rules.d/`, ejecute
-`sudo udevadm control --reload-rules && sudo udevadm trigger` y reconecte la placa. El modo puerto serie normalmente
-usa `/dev/ttyUSB0`.
+Los paquetes de Linux se generan con `app/packaging/linux/build.sh` (requiere podman o docker) y la instalación se
+explica en [Instalación](wiki/Instalación.md#linux).
 
 ## Uso
 
