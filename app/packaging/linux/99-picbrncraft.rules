@@ -1,4 +1,0 @@
-# PicBrnCraft: permite al usuario de escritorio abrir el PL2303 directamente.
-# Recargue las reglas y reconecte la placa después de instalar este archivo.
-SUBSYSTEM=="usb", ATTR{idVendor}=="067b", ATTR{idProduct}=="2303", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTR{idVendor}=="067b", ATTR{idProduct}=="2304", TAG+="uaccess"

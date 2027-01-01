@@ -66,22 +66,21 @@ jobs:
         run: rustup update stable && rustup default stable
       - name: Pruebas
         run: cargo test --locked
-      - name: Compilar y empaquetar
-        run: |
-          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
-          cargo build --release --locked
-          mkdir -p ../dist/PicBrnCraft
-          cp target/release/PicBrnCraft ../dist/PicBrnCraft/
-          cp packaging/linux/99-picbrncraft.rules ../dist/PicBrnCraft/
-          tar -czf "../dist/PicBrnCraft-${version}-linux-x86_64.tar.gz" -C ../dist/PicBrnCraft PicBrnCraft 99-picbrncraft.rules
+      - name: Paquetes Linux (.deb, .rpm y .tar.gz)
+        run: ./packaging/linux/build.sh
+      - name: Probar los paquetes en Debian, Ubuntu, Rocky, AlmaLinux y Fedora
+        run: ./packaging/linux/test-packages.sh
       - uses: actions/upload-artifact@v7
         with:
           name: PicBrnCraft-linux-release
-          path: dist/PicBrnCraft-*-linux-x86_64.tar.gz
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/PicBrnCraft-*-linux-x86_64.tar.gz
           if-no-files-found: error
       - name: Adjuntar a Release
         if: github.ref_type == 'tag'
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/PicBrnCraft-*-linux-x86_64.tar.gz --clobber
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.deb dist/*.rpm dist/PicBrnCraft-*-linux-x86_64.tar.gz --clobber

@@ -305,7 +305,10 @@ const GUIDE_LINUX: &str = r#"PL2303 directo por USB en Linux
 La app usa nusb y el driver USB del sistema; no hay que instalar WinUSB ni un
 driver de kernel propio. Para permitir el acceso al usuario de escritorio:
 
- 1. Copie 99-picbrncraft.rules a /etc/udev/rules.d/.
+Si instaló el paquete .deb o .rpm, la regla de permisos ya está puesta: solo
+desconecte y vuelva a conectar la placa. Con el .tar.gz:
+
+ 1. Copie 70-picbrncraft.rules a /etc/udev/rules.d/.
  2. Ejecute: sudo udevadm control --reload-rules && sudo udevadm trigger
  3. Desconecte y vuelva a conectar la placa.
 
@@ -319,7 +322,10 @@ const GUIDE_LINUX_EN: &str = r#"Direct PL2303 USB on Linux
 The app uses nusb and the system USB driver; WinUSB and a custom kernel driver
 are not needed. To allow the desktop user to access the device:
 
- 1. Copy 99-picbrncraft.rules to /etc/udev/rules.d/.
+If you installed the .deb or .rpm package, the permission rule is already in
+place: just unplug and reconnect the board. With the .tar.gz:
+
+ 1. Copy 70-picbrncraft.rules to /etc/udev/rules.d/.
  2. Run: sudo udevadm control --reload-rules && sudo udevadm trigger
  3. Unplug and reconnect the board.
 

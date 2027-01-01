@@ -1,0 +1,93 @@
+# Receta de los paquetes .deb y .rpm (https://nfpm.goreleaser.com). La usa build.sh, que deja
+# en «stage/» los archivos ya preparados y define VERSION.
+name: picbrncraft
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: 1
+section: electronics
+priority: optional
+maintainer: "yetto-tools <yetto-tools@users.noreply.github.com>"
+vendor: yetto-tools
+homepage: https://github.com/yetto-tools/PicBrnCraft
+license: MIT
+description: |
+  Programador de microcontroladores PIC para placas K150 y PICkit 3.
+  Ventana y línea de comandos para programar, leer, verificar y borrar.
+
+contents:
+  - src: stage/PicBrnCraft
+    dst: /usr/bin/PicBrnCraft
+    file_info: { mode: 0755 }
+  - src: /usr/bin/PicBrnCraft
+    dst: /usr/bin/picbrncraft
+    type: symlink
+  - src: stage/70-picbrncraft.rules
+    dst: /usr/lib/udev/rules.d/70-picbrncraft.rules
+    file_info: { mode: 0644 }
+  - src: stage/PicBrnCraft.desktop
+    dst: /usr/share/applications/PicBrnCraft.desktop
+    file_info: { mode: 0644 }
+  - src: stage/picbrncraft.png
+    dst: /usr/share/icons/hicolor/256x256/apps/picbrncraft.png
+    file_info: { mode: 0644 }
+  - src: stage/io.github.yetto_tools.PicBrnCraft.metainfo.xml
+    dst: /usr/share/metainfo/io.github.yetto_tools.PicBrnCraft.metainfo.xml
+    file_info: { mode: 0644 }
+  - src: stage/LICENSE
+    dst: /usr/share/doc/picbrncraft/copyright
+    file_info: { mode: 0644 }
+
+scripts:
+  postinstall: stage/postinstall.sh
+  postremove: stage/postinstall.sh
+
+# La ventana abre X11, Wayland y OpenGL en tiempo de ejecución (dlopen): no se detectan solas.
+# «curl» es para el aviso de versiones nuevas.
+overrides:
+  deb:
+    depends:
+      - "libc6 (>= 2.28)"
+      - libgcc-s1
+      - libudev1
+      - libx11-6
+      - libx11-xcb1
+      - libxcursor1
+      - libxi6
+      - libxrandr2
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libgl1
+      - libegl1
+      - libwayland-client0
+      - libwayland-cursor0
+      - libwayland-egl1
+      - curl
+    recommends:
+      - libgl1-mesa-dri
+      - xdg-desktop-portal
+      - xdg-desktop-portal-gtk
+      - fonts-dejavu-core
+  rpm:
+    depends:
+      - "glibc >= 2.28"
+      - libgcc
+      - systemd-libs
+      - libX11
+      - libX11-xcb
+      - libXcursor
+      - libXi
+      - libXrandr
+      - libxkbcommon
+      - libxkbcommon-x11
+      - libglvnd-glx
+      - libglvnd-egl
+      - libwayland-client
+      - libwayland-cursor
+      - libwayland-egl
+      - curl
+    recommends:
+      - mesa-dri-drivers
+      - xdg-desktop-portal
+      - xdg-desktop-portal-gtk
+      - dejavu-sans-fonts
