@@ -1,6 +1,6 @@
 # PicBrnCraft para VS Code
 
-Programa PIC desde VS Code con una placa K150 (16F887 y todas las familias del K150) o, para algunos chips, con un PICkit 3.
+Programa PIC desde VS Code con una placa K150 o, para algunos chips, con un PICkit 3. La compatibilidad depende del chip, del firmware de la placa y de la operación; no se ha comprobado para todas las familias.
 La extensión llama a `PicBrnCraft cli`, el mismo motor que la app de escritorio PicBrnCraft.
 No necesita MicroBrn: PicBrnCraft usa su propia lista de chips.
 
@@ -19,6 +19,8 @@ La extensión incluye `PicBrnCraft.exe` (Windows x64): no hace falta instalar el
 Active `k150.pickit3` para usar un PICkit 3 en modo MPLAB (sin MPLAB instalado) en lugar de la K150. `k150.pickit3Power`
 hace que alimente el circuito y `k150.pickit3Volts` elige el VDD (`0` = el nominal del chip). Lee y verifica los PIC16F
 que se programan como el 16F887 y el 16F1829; borra y programa solo esos dos.
+
+El soporte de PICkit 3 todavía no equivale a todas las funciones ni a todos los dispositivos de MPLAB IPE. Antes de borrar o programar otro modelo, compruebe las restricciones que muestra la aplicación. Con el K150, la segunda palabra de configuración del PIC16F887 no se puede escribir con el firmware K150 analizado; revise el aviso de la aplicación antes de programar.
 
 ## Con PyxPic
 
